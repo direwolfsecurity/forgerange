@@ -1,11 +1,98 @@
+# ===============================
+# ForgeRange .gitignore
+# Backend (FastAPI / Python)
+# Frontend (Next.js / TypeScript)
+# Apache + Linux system noise
+# ===============================
+
+# --- Python ---
 __pycache__/
-.env
-*.pyc
+*.py[cod]
+*$py.class
+*.pyo
+*.pyd
+*.egg-info/
+*.egg
 *.log
-*.pem
-*.crt
+*.db
+*.sqlite3
+
+# Virtual environments
+venv/
+.env/
+env/
+.venv/
+
+# Byte-compiled / temp files
+*.bak
+*.swp
+*.swo
+*.tmp
+*~
+
+# Unit test / coverage
+.coverage
+htmlcov/
+.tox/
+nosetests.xml
+coverage.xml
+*.cover
+*.py,cover
+
+# --- Node / Next.js ---
 node_modules/
-dist/
+.next/
+out/
 build/
+dist/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Environment files
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# IDE files
 .vscode/
+.idea/
+*.iml
+
+# --- OS / Misc ---
 .DS_Store
+Thumbs.db
+
+# --- Apache / Logs ---
+/var/log/apache2/*
+/var/www/html/*
+*.pid
+*.sock
+
+# --- ForgeRange Artifacts ---
+# compiled .so, .pyd, .a, .o
+*.so
+*.a
+*.o
+# database dumps
+*.sql
+*.dump
+# uploaded files
+uploads/
+# generated reports
+reports/
+# local cache
+.cache/
+__pypackages__/
+*.tar.gz
+
+# --- Build outputs ---
+frontend/.next/
+frontend/out/
+frontend/node_modules/
+backend/__pycache__/
+backend/.mypy_cache/
+backend/.pytest_cache/
+

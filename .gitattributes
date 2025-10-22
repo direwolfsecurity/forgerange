@@ -1,0 +1,31 @@
+# Normalize line endings
+* text=auto
+
+# Treat shell scripts as LF (never CRLF)
+*.sh text eol=lf
+*.bash text eol=lf
+
+# Python and JS should use LF too
+*.py text eol=lf
+*.js text eol=lf
+*.ts text eol=lf
+*.tsx text eol=lf
+*.jsx text eol=lf
+
+# Mark binary types
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.zip binary
+*.gz binary
+*.ttf binary
+*.woff binary
+*.woff2 binary
+
+# GitHub linguist overrides (optional)
+*.md linguist-language=Markdown
+*.sql linguist-language=SQL
+
