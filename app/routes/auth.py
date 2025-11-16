@@ -1,49 +1,27 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
-from pydantic import BaseModel, constr
 from app.db import get_db
-from app.models import User, RoleType
-from app.utils.security import hash_password, verify_password, create_access_token
+from app.models.base_models import User
+from app.schemas.auth import LoginRequest, Token
+from app.core.security import verify_password, create_access_token
+from app.schemas.user import UserOut
+from app.core.security import get_current_user
 
-router = APIRouter()
+router = APIRouter(tags=["Auth"])
 
-# ---------- Request Models ----------
-class RegisterRequest(BaseModel):
-    handle: constr(min_length=3, max_length=32)
-    password: constr(min_length=6, max_length=72)
+@router.post("/login", response_model=Token)
+def login(data: LoginRequest, db: Session = Depends(get_db)):
+    user = db.query(User).filter(User.username == data.username).first()
 
-class LoginRequest(BaseModel):
-    handle: constr(min_length=3, max_length=32)
-    password: constr(min_length=6, max_length=72)
-
-# ---------- Routes ----------
-@router.post("/register", status_code=201)
-def register_user(data: RegisterRequest, db: Session = Depends(get_db)):
-    handle = data.handle.strip()
-    password = data.password
-
-    existing = db.query(User).filter(User.handle == handle).first()
-    if existing:
-        raise HTTPException(status_code=400, detail="Handle already exists")
-
-    hashed_pw = hash_password(password[:72])
-    user = User(handle=handle, password_hash=hashed_pw, role=RoleType.player)
-    db.add(user)
-    db.commit()
-    db.refresh(user)
-
-    return {"id": str(user.id), "handle": user.handle}
-
-
-@router.post("/login")
-def login_user(data: LoginRequest, db: Session = Depends(get_db)):
-    handle = data.handle.strip()
-    password = data.password
-
-    user = db.query(User).filter(User.handle == handle).first()
-    if not user or not verify_password(password[:72], user.password_hash):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
+    if not user or not verify_password(data.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Invalid username or password")
 
     token = create_access_token({"sub": str(user.id)})
-    return {"access_token": token, "token_type": "bearer"}
 
+    return Token(access_token=token)
+
+
+
+@router.get("/whoami", response_model=UserOut)
+def whoami(current_user=Depends(get_current_user)):
+    return current_user

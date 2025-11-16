@@ -1,83 +1,196 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/* ============================================================
+   SYSTEM: THEME + TAILWIND VARIABLE BINDINGS
+   ============================================================ */
+@custom-variant dark (&:is(.dark *));
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+}
+
+/* ============================================================
+   BASE COLOR VARIABLES (LIGHT MODE)
+   ============================================================ */
+:root {
+  --radius: 0.625rem;
+
+  --background: #000;
+  --foreground: #d0ffd0;
+
+  --sidebar: #050505;
+  --sidebar-foreground: #e5ffe5;
+  --sidebar-primary: #00ff66;
+  --sidebar-primary-foreground: #000;
+  --sidebar-accent: #162e16;
+  --sidebar-accent-foreground: #caffca;
+  --sidebar-border: #0a0a0a;
+  --sidebar-ring: #00ff66aa;
+
+  --border: #1a1a1a;
+  --input: #111;
+  --ring: #00ff66;
+}
+
+/* ============================================================
+   DARK MODE OVERRIDES
+   ============================================================ */
+.dark {
+  --background: #020202;
+  --foreground: #e0ffe0;
+
+  --sidebar: #040404;
+  --sidebar-foreground: #d4ffd4;
+  --sidebar-primary: #00ff66;
+  --sidebar-primary-foreground: #001500;
+
+  --sidebar-border: #0a0a0a;
+}
+
+/* ============================================================
+   POWER MODE HEX BACKGROUND 9000
+   Tailwind v4 Safe - Glowing Cyber Grid
+   ============================================================ */
+
+.hex-grid-bg {
+  position: relative;
+  z-index: 0;
+}
+
+.hex-grid-bg > * {
+  position: relative;
+  z-index: 10;
+}
+
+.hex-grid-bg::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+
+  /* Opacity tuned for your dark theme */
+  opacity: 0.12;
+
+  /* Green glow halo */
+  filter: drop-shadow(0 0 6px #00ff6680);
+
+  /* High-res SVG hex pattern */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='190' viewBox='0 0 220 190'%3E%3Cg stroke='%2300ff66' stroke-width='1' fill='none' opacity='0.55'%3E%3Cpolygon points='55,0 165,0 220,95 165,190 55,190 0,95'/%3E%3C/g%3E%3C/svg%3E");
+
+  background-size: 240px 210px;
+  background-repeat: repeat;
+
+  z-index: 1;
 }
 
 
-
-@layer base {
-  :root {
-    --background: 0 0% 100%;
-    --foreground: 0 0% 3.9%;
-    --card: 0 0% 100%;
-    --card-foreground: 0 0% 3.9%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 0 0% 3.9%;
-    --primary: 0 0% 9%;
-    --primary-foreground: 0 0% 98%;
-    --secondary: 0 0% 96.1%;
-    --secondary-foreground: 0 0% 9%;
-    --muted: 0 0% 96.1%;
-    --muted-foreground: 0 0% 45.1%;
-    --accent: 0 0% 96.1%;
-    --accent-foreground: 0 0% 9%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 0 0% 89.8%;
-    --input: 0 0% 89.8%;
-    --ring: 0 0% 3.9%;
-    --chart-1: 12 76% 61%;
-    --chart-2: 173 58% 39%;
-    --chart-3: 197 37% 24%;
-    --chart-4: 43 74% 66%;
-    --chart-5: 27 87% 67%;
-    --radius: 0.5rem;
-  }
-  .dark {
-    --background: 0 0% 3.9%;
-    --foreground: 0 0% 98%;
-    --card: 0 0% 3.9%;
-    --card-foreground: 0 0% 98%;
-    --popover: 0 0% 3.9%;
-    --popover-foreground: 0 0% 98%;
-    --primary: 0 0% 98%;
-    --primary-foreground: 0 0% 9%;
-    --secondary: 0 0% 14.9%;
-    --secondary-foreground: 0 0% 98%;
-    --muted: 0 0% 14.9%;
-    --muted-foreground: 0 0% 63.9%;
-    --accent: 0 0% 14.9%;
-    --accent-foreground: 0 0% 98%;
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 0 0% 14.9%;
-    --input: 0 0% 14.9%;
-    --ring: 0 0% 83.1%;
-    --chart-1: 220 70% 50%;
-    --chart-2: 160 60% 45%;
-    --chart-3: 30 80% 55%;
-    --chart-4: 280 65% 60%;
-    --chart-5: 340 75% 55%;
-  }
+@keyframes gridFloat {
+  0%   { transform: translate(0px,0px);}
+  50%  { transform: translate(-18px,-14px);}
+  100% { transform: translate(0px,0px);}
 }
 
+/* =====================================================================
+   POWER MODE 1 — ACTIVE MODE
+   ===================================================================== */
 
+.power-active .hex-grid-bg::before {
+  opacity: 0.12;
+  filter: drop-shadow(0 0 6px #00ffaa66)
+          drop-shadow(0 0 10px #00ffcc33);
+  animation: gridPulseActive 6s ease-in-out infinite;
+}
+
+@keyframes gridPulseActive {
+  0%   { opacity: 0.08; transform: scale(1) rotate(0deg); }
+  50%  { opacity: 0.16; transform: scale(1.04) rotate(0.8deg); }
+  100% { opacity: 0.08; transform: scale(1) rotate(0deg); }
+}
+
+/* =====================================================================
+   POWER MODE 2 — UNDER ATTACK
+   ===================================================================== */
+
+.power-attack .hex-grid-bg::before {
+  opacity: 0.24;
+  filter: drop-shadow(0 0 8px #ff0033aa)
+          drop-shadow(0 0 16px #ff005588);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='140' viewBox='0 0 160 140'%3E%3Cg stroke='%23ff0033' stroke-width='1.4' fill='none'%3E%3Cpolygon points='40,4 120,4 160,70 120,136 40,136 0,70'/%3E%3C/g%3E%3C/svg%3E");
+  animation: gridAttack 2.2s cubic-bezier(.4,0,.6,1) infinite;
+}
+
+@keyframes gridAttack {
+  0%   { opacity: 0.10; transform: translate(0px,0px) scale(1);}
+  20%  { opacity: 0.35; transform: translate(-4px,2px) scale(1.05);}
+  40%  { opacity: 0.18; transform: translate(2px,-4px) scale(0.97);}
+  60%  { opacity: 0.33; transform: translate(-2px,2px) scale(1.02);}
+  100% { opacity: 0.10; transform: translate(0px,0px) scale(1);}
+}
+
+/* Optional screen shake during attack */
+.power-attack .hex-grid-bg {
+  animation: screenShake 0.25s infinite;
+}
+
+@keyframes screenShake {
+  0%   { transform: translate(0px,0px); }
+  25%  { transform: translate(2px,-2px); }
+  50%  { transform: translate(-3px,1px); }
+  75%  { transform: translate(2px,2px); }
+  100% { transform: translate(0px,0px); }
+}
+
+/* =====================================================================
+   POWER MODE 3 — STEALTH MODE (Dark purple hacker grid)
+   ===================================================================== */
+
+.power-stealth .hex-grid-bg::before {
+  opacity: 0.10;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='140' viewBox='0 0 160 140'%3E%3Cg stroke='%238600ff' stroke-width='1.1' fill='none'%3E%3Cpolygon points='40,4 120,4 160,70 120,136 40,136 0,70'/%3E%3C/g%3E%3C/svg%3E");
+
+  filter: drop-shadow(0 0 4px #7a00ff88)
+          drop-shadow(0 0 10px #5200cc66);
+
+  animation: stealthFade 12s ease-in-out infinite;
+}
+
+@keyframes stealthFade {
+  0%   { opacity: 0.02; }
+  50%  { opacity: 0.12; }
+  100% { opacity: 0.02; }
+}
+
+/* =====================================================================
+   BASE TAILWIND RESET
+   ===================================================================== */
 
 @layer base {
   * {
-    @apply border-border;
+    border-color: var(--border);
+    outline-color: var(--ring);
+    outline-width: 1px;
+    outline-offset: 0;
   }
   body {
     @apply bg-background text-foreground;
   }
 }
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
-
-/* shadcn/ui base tweaks */
-:root { color-scheme: light dark; }
 
