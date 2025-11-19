@@ -12,21 +12,26 @@ from app.routes import users
 from app.routes import user_admin
 from app.routes import event
 from app.routes import target as target_routes
-from app.routes import router_device
-from app.routes import resource_type
-from app.routes import resource_generator
-from app.routes import bank_account
-from app.routes import transaction
-from app.routes import team_resource_inventory
-from app.routes import resource_transaction
-from app.routes import service_check_log
-from app.routes import chat_message
+from app.routes import proxmox
+from app.routes import auth_me
+from app.routes import organizations
+
+
+#from app.routes import router_device
+#from app.routes import resource_type
+#from app.routes import resource_generator
+#from app.routes import bank_account
+#from app.routes import transaction
+#from app.routes import team_resource_inventory
+#from app.routes import resource_transaction
+#from app.routes import service_check_log
+#from app.routes import chat_message
 
 # NEW anchor route
-from app.routes import anchor as anchor_routes
+from app.routes import anchors as anchor_routes
 
 # (team and submission might still exist; keep if present)
-from app.routes import team
+from app.routes import teams
 from app.routes import submission
 
 # ----------------------------------------
@@ -43,38 +48,43 @@ app.add_middleware(
         "http://localhost:3000",
         "http://127.0.0.1:3000",
     ],
-    allow_origin_regex=r"http://192\.168\.100\.\d{1,3}(:\d+)?",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
+
+# ----------------------------------------
+# ROUTES
+# ----------------------------------------
 # ----------------------------------------
 # ROUTES
 # ----------------------------------------
 
-# Auth / Users
+# Put ALL API routes under /api
 app.include_router(auth.router, prefix="/api/auth", tags=["Auth"])
 app.include_router(users.router, prefix="/api/users", tags=["Users"])
+app.include_router(teams.router, prefix="/api/teams", tags=["Teams"])
+app.include_router(anchor_routes.router, prefix="/api/anchors", tags=["Anchors"])
+app.include_router(event.router, prefix="/api/events", tags=["Events"])
+app.include_router(target_routes.router, prefix="/api/targets", tags=["Targets"])
+app.include_router(proxmox.router, prefix="/api/proxmox", tags=["Proxmox"])
+app.include_router(organizations.router, prefix="/api/orgs", tags=["Organizations"])
 
-# NEW ANCHORS ENDPOINT
-app.include_router(anchor_routes.router)
+#app.include_router(router_device.router, prefix="/api/router-devices")
+#app.include_router(resource_type.router, prefix="/api/resource-types")
+#app.include_router(resource_generator.router, prefix="/api/generators")
+#app.include_router(bank_account.router, prefix="/api/bank")
+#app.include_router(transaction.router, prefix="/api/transactions")
+#app.include_router(team_resource_inventory.router, prefix="/api/team-inventory")
+#app.include_router(resource_transaction.router, prefix="/api/resource-tx")
+#app.include_router(service_check_log.router, prefix="/api/check-logs")
+#app.include_router(chat_message.router, prefix="/api/chat")
+#app.include_router(user_admin.router, prefix="/api/admin")
+#app.include_router(submission.router, prefix="/api/submissions")
+app.include_router(auth_me.router, prefix="/api/auth", tags=["Auth"])
 
-# Base routes still active
-app.include_router(team.router)
-app.include_router(submission.router)
-app.include_router(event.router)
-app.include_router(target_routes.router)
-app.include_router(router_device.router)
-app.include_router(resource_type.router)
-app.include_router(resource_generator.router)
-app.include_router(bank_account.router)
-app.include_router(transaction.router)
-app.include_router(team_resource_inventory.router)
-app.include_router(resource_transaction.router)
-app.include_router(service_check_log.router)
-app.include_router(chat_message.router)
-app.include_router(user_admin.router)
+
 
 # ----------------------------------------
 # Health

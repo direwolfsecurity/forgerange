@@ -15,4 +15,5 @@ from .base_models import (
     XapiVerb,
     RoleType,
     EventPhase,
+    ProxmoxNode,
 )

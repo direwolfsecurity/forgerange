@@ -5,7 +5,7 @@ from app.schemas.target import TargetOut, TargetCreate, TargetUpdate
 from app.crud import target as target_crud
 from app.core.security import get_current_user, get_current_admin
 
-router = APIRouter(prefix="/targets", tags=["Targets"])
+router = APIRouter(tags=["Targets"])
 
 
 # ---------------------------------------------------

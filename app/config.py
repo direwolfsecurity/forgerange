@@ -11,4 +11,7 @@ class Settings:
     SERVICE_NAME = os.getenv("SERVICE_NAME", "ForgeRange")
     ENVIRONMENT = os.getenv("ENVIRONMENT", "dev")
 
+    # ADD THIS:
+    FORGERANGE_FERNET_KEY = os.getenv("FORGERANGE_FERNET_KEY")
+
 settings = Settings()

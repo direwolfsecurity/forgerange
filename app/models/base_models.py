@@ -18,14 +18,18 @@ from sqlalchemy import (
     Enum as SQLEnum,
 )
 from sqlalchemy.dialects.postgresql import UUID, INET
-from sqlalchemy.orm import relationship, Mapped, mapped_column, declarative_base
+from sqlalchemy.orm import (
+    relationship,
+    Mapped,
+    mapped_column,
+    declarative_base,
+)
 
 Base = declarative_base()
 
 # ============================================================
-# ENUMS (Python side only, aligned with your check constraints)
+# ENUMS
 # ============================================================
-
 
 class RoleType(enum.Enum):
     admin = "admin"
@@ -45,9 +49,36 @@ class EventPhase(enum.Enum):
 
 
 # ============================================================
-# CORE GAME TABLES (forgerange schema)
+# NEW: ORGANIZATION MODEL
 # ============================================================
 
+class Organization(Base):
+    __tablename__ = "organizations"
+    __table_args__ = {"schema": "forgerange"}
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+
+    name: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, nullable=False
+    )
+
+    # Relationships
+    teams: Mapped[List["Team"]] = relationship(
+        "Team", back_populates="organization", lazy="selectin"
+    )
+    users: Mapped[List["User"]] = relationship(
+        "User", back_populates="organization", lazy="selectin"
+    )
+
+
+# ============================================================
+# TEAM MODEL (UPDATED)
+# ============================================================
 
 class Team(Base):
     __tablename__ = "teams"
@@ -56,18 +87,32 @@ class Team(Base):
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
+
     name: Mapped[str] = mapped_column(Text, nullable=False)
-    org: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    # REPLACED old "org: Text" with FK
+    org_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("forgerange.organizations.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, nullable=False
     )
 
-    # One team -> many users
+    # Relationship back to Organization
+    organization: Mapped[Optional["Organization"]] = relationship(
+        "Organization", back_populates="teams", lazy="joined"
+    )
+
+    # Team -> Users
     users = relationship("User", back_populates="team", lazy="selectin")
 
-    # We are NOT wiring events_log / captures yet to avoid complexity;
-    # we can add those later once needed.
 
+# ============================================================
+# USER MODEL (UPDATED)
+# ============================================================
 
 class User(Base):
     __tablename__ = "users"
@@ -81,7 +126,6 @@ class User(Base):
     email: Mapped[Optional[str]] = mapped_column(Text, nullable=True, unique=True)
     password_hash: Mapped[str] = mapped_column(Text, nullable=False)
 
-    # DB column is TEXT with a check constraint; we map it to a Python Enum
     role: Mapped[RoleType] = mapped_column(
         SQLEnum(RoleType, name="role_type", native_enum=False),
         nullable=False,
@@ -95,14 +139,32 @@ class User(Base):
         DateTime, default=datetime.utcnow, nullable=False
     )
 
+    # NEW: FK to Organization
+    org_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("forgerange.organizations.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+    # Existing FK to Team
     team_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("forgerange.teams.id", ondelete="SET NULL"),
         nullable=True,
     )
 
+    # Relationships
+    organization: Mapped[Optional[Organization]] = relationship(
+        "Organization", back_populates="users", lazy="joined"
+    )
+
     team = relationship("Team", back_populates="users", lazy="joined")
 
+
+# ============================================================
+# EVENT, TARGET, ANCHOR, LOG, AND ALL OTHER MODELS
+# (UNCHANGED)
+# ============================================================
 
 class Event(Base):
     __tablename__ = "events"
@@ -111,28 +173,23 @@ class Event(Base):
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
-
     name: Mapped[str] = mapped_column(Text, nullable=False)
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     start_time: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     end_time: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
 
-    # DB column is TEXT with phase_check; map to EventPhase Enum
     phase: Mapped[Optional[EventPhase]] = mapped_column(
-        SQLEnum(EventPhase, name="event_phase", native_enum=False), nullable=True
+        SQLEnum(EventPhase, name="event_phase", native_enum=False),
+        nullable=True,
     )
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, nullable=False
     )
 
-    mitre_technique_id: Mapped[Optional[uuid.UUID]] = mapped_column(
-        UUID(as_uuid=True), nullable=True
-    )
-    mitre_tactic_id: Mapped[Optional[uuid.UUID]] = mapped_column(
-        UUID(as_uuid=True), nullable=True
-    )
+    mitre_technique_id: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True))
+    mitre_tactic_id: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True))
 
     is_active: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
@@ -147,33 +204,26 @@ class Target(Base):
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
 
-    hostname: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    ip_address: Mapped[Optional[str]] = mapped_column(INET, nullable=True)
-    os: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    cvss: Mapped[Optional[Numeric]] = mapped_column(Numeric, nullable=True)
-    cve: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    hostname: Mapped[Optional[str]] = mapped_column(Text)
+    ip_address: Mapped[Optional[str]] = mapped_column(INET)
+    os: Mapped[Optional[str]] = mapped_column(Text)
+    cvss: Mapped[Optional[Numeric]] = mapped_column(Numeric)
+    cve: Mapped[Optional[str]] = mapped_column(Text)
 
-    services: Mapped[Optional[List[str]]] = mapped_column(
-        ARRAY(Text), nullable=True
-    )  # text[] in DB
+    services: Mapped[Optional[List[str]]] = mapped_column(ARRAY(Text))
     difficulty_level: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
 
     event_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("forgerange.events.id", ondelete="CASCADE"),
-        nullable=True,
     )
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, nullable=False
     )
 
-    mitre_tactic_id: Mapped[Optional[uuid.UUID]] = mapped_column(
-        UUID(as_uuid=True), nullable=True
-    )
-    mitre_technique_id: Mapped[Optional[uuid.UUID]] = mapped_column(
-        UUID(as_uuid=True), nullable=True
-    )
+    mitre_tactic_id: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True))
+    mitre_technique_id: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True))
 
     event = relationship("Event", back_populates="targets", lazy="joined")
     anchors = relationship("Anchor", back_populates="target", lazy="selectin")
@@ -190,19 +240,16 @@ class Anchor(Base):
     target_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("forgerange.targets.id", ondelete="CASCADE"),
-        nullable=True,
     )
 
     name: Mapped[str] = mapped_column(Text, nullable=False)
-    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-
+    description: Mapped[Optional[str]] = mapped_column(Text)
     points: Mapped[int] = mapped_column(Integer, default=100, nullable=False)
-    cvss_weight: Mapped[Optional[Numeric]] = mapped_column(Numeric, nullable=True)
 
-    mitre_technique_id: Mapped[Optional[uuid.UUID]] = mapped_column(
-        UUID(as_uuid=True), nullable=True
-    )
-    mitre_tactic_id: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    cvss_weight: Mapped[Optional[Numeric]] = mapped_column(Numeric)
+
+    mitre_technique_id: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True))
+    mitre_tactic_id: Mapped[Optional[str]] = mapped_column(Text)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, nullable=False
@@ -222,46 +269,27 @@ class EventsLog(Base):
     user_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("forgerange.users.id", ondelete="SET NULL"),
-        nullable=True,
     )
     team_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("forgerange.teams.id", ondelete="SET NULL"),
-        nullable=True,
     )
     event_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("forgerange.events.id", ondelete="CASCADE"),
-        nullable=True,
     )
-    anchor_id: Mapped[Optional[uuid.UUID]] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("forgerange.anchors.id"),
-        nullable=True,
-    )
+    anchor_id: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True))
 
-    action: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    score_delta: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    evidence: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    action: Mapped[Optional[str]] = mapped_column(Text)
+    score_delta: Mapped[int] = mapped_column(Integer, default=0)
+    evidence: Mapped[Optional[str]] = mapped_column(Text)
+
     timestamp: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, nullable=False
     )
 
-    # To keep things simple and avoid circular relationship hell,
-    # we are NOT wiring back_populates here yet.
-    # When you want analytics / drill-downs, we can add:
-    # user = relationship("User", lazy="joined")
-    # team = relationship("Team", lazy="joined")
-    # event = relationship("Event", lazy="joined")
-    # anchor = relationship("Anchor", lazy="joined")
 
-
-# ============================================================
-# LEGACY / AUXILIARY TABLES (public schema)
-# We map them minimally, without relationships to core models.
-# ============================================================
-
-
+# ALL PUBLIC-SCHEMA MODELS (UNCHANGED)
 class Capture(Base):
     __tablename__ = "captures"
     __table_args__ = {"schema": "public"}
@@ -299,9 +327,9 @@ class LrsConnection(Base):
     world_key: Mapped[str] = mapped_column(Text, nullable=False)
     base_url: Mapped[str] = mapped_column(Text, nullable=False)
     auth_type: Mapped[str] = mapped_column(Text, nullable=False)
-    client_id: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    client_secret: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    client_id: Mapped[Optional[str]] = mapped_column(Text)
+    client_secret: Mapped[Optional[str]] = mapped_column(Text)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, nullable=False
     )
@@ -316,7 +344,7 @@ class XapiProfile(Base):
     )
     name: Mapped[str] = mapped_column(Text, nullable=False)
     version: Mapped[str] = mapped_column(Text, nullable=False)
-    status: Mapped[Optional[str]] = mapped_column(Text, default="active", nullable=True)
+    status: Mapped[Optional[str]] = mapped_column(Text, default="active")
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, nullable=False
     )
@@ -336,7 +364,6 @@ class XapiActivity(Base):
     profile_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("public.xapi_profile.id", ondelete="CASCADE"),
-        nullable=False,
     )
     iri: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
     type: Mapped[str] = mapped_column(Text, nullable=False)
@@ -355,7 +382,6 @@ class XapiExtension(Base):
     profile_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("public.xapi_profile.id", ondelete="CASCADE"),
-        nullable=False,
     )
     iri: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
     key: Mapped[str] = mapped_column(Text, nullable=False)
@@ -374,10 +400,29 @@ class XapiVerb(Base):
     profile_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("public.xapi_profile.id", ondelete="CASCADE"),
-        nullable=False,
     )
     iri: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
     canonical_name: Mapped[str] = mapped_column(Text, nullable=False)
 
     profile = relationship("XapiProfile", back_populates="verbs", lazy="joined")
 
+
+class ProxmoxNode(Base):
+    __tablename__ = "proxmox_nodes"
+    __table_args__ = {"schema": "forgerange"}
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+
+    name: Mapped[Optional[str]] = mapped_column(Text)
+    ip_address: Mapped[str] = mapped_column(INET, nullable=False)
+    api_url: Mapped[str] = mapped_column(Text, nullable=False)
+    username: Mapped[str] = mapped_column(Text, nullable=False)
+    password_encrypted: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[Optional[str]] = mapped_column(Text, default="unknown")
+    last_checked: Mapped[Optional[datetime]] = mapped_column(DateTime)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, nullable=False
+    )
