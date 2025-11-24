@@ -31,11 +31,12 @@ Base = declarative_base()
 # ENUMS
 # ============================================================
 
-class RoleType(enum.Enum):
+class RoleType(str, enum.Enum):
     admin = "admin"
     instructor = "instructor"
     player = "player"
     observer = "observer"
+
 
 
 class EventPhase(enum.Enum):

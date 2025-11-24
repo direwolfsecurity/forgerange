@@ -4,7 +4,7 @@ from passlib.context import CryptContext
 from fastapi import HTTPException, status, Depends
 from fastapi.security import HTTPBearer
 from sqlalchemy.orm import Session
-
+from app.models.base_models import RoleType
 from cryptography.fernet import Fernet, InvalidToken
 
 from app.db import get_db
@@ -76,9 +76,12 @@ def get_current_user(
 
 
 def get_current_admin(user: User = Depends(get_current_user)):
-    if user.role.name != "admin":
+    print("### LOADED SECURITY FILE:", __file__)
+
+    if user.role is not RoleType.admin:
         raise HTTPException(status_code=403, detail="Admin privileges required")
     return user
+
 
 
 # ================================================================

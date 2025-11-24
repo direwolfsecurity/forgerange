@@ -1,5 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Response, Request
 from sqlalchemy.orm import Session
+from jose import jwt, JWTError
+from uuid import UUID
 
 from app.db import get_db
 from app.models.base_models import User
@@ -7,24 +9,22 @@ from app.schemas.auth import LoginRequest, Token
 from app.schemas.users import UserOut
 from app.core.security import (
     verify_password,
-    create_access_token
+    create_access_token,
+    SECRET_KEY,
+    ALGORITHM,
 )
-from jose import jwt, JWTError
-from datetime import datetime
-from uuid import UUID
-from app.core.security import SECRET_KEY, ALGORITHM
 
 router = APIRouter(tags=["Auth"])
 
 
 # ================================================================
-# LOGIN — sets HttpOnly cookie + returns access token
+# LOGIN — Sets HttpOnly cookie + returns access token
 # ================================================================
 @router.post("/login", response_model=Token)
 def login(
     data: LoginRequest,
-    response: Response,          # <-- MUST be here, no default
-    db: Session = Depends(get_db)
+    response: Response,
+    db: Session = Depends(get_db),
 ):
     user = db.query(User).filter(User.username == data.username).first()
 
@@ -33,29 +33,30 @@ def login(
 
     token = create_access_token({"sub": str(user.id)})
 
-    # This WILL WORK now — response is real, not None
+    # HttpOnly cookie for browser auth
     response.set_cookie(
         key="session",
         value=token,
         httponly=True,
-        secure=False,     # OK for HTTP (non-HTTPS dev)
-        samesite="lax",   # correct for your setup
-        max_age=60*60*24, 
+        secure=False,        # True only behind HTTPS
+        samesite="lax",
+        max_age=60 * 60 * 24,
         path="/",
     )
 
     return Token(access_token=token)
 
+
 # ================================================================
-# AUTH HELPERS — token from cookie OR Bearer
+# TOKEN EXTRACTION (Cookie first, then Authorization header)
 # ================================================================
 def extract_token(request: Request):
-    # Try cookie first
+    # Prefer session cookie
     cookie_token = request.cookies.get("session")
     if cookie_token:
         return cookie_token
 
-    # Then Authorization header
+    # Fall back to Authorization header
     auth_header = request.headers.get("Authorization")
     if auth_header and auth_header.startswith("Bearer "):
         return auth_header.split(" ")[1]
@@ -63,14 +64,18 @@ def extract_token(request: Request):
     return None
 
 
+# ================================================================
+# AUTHENTICATED USER RESOLUTION
+# ================================================================
 def get_current_user(
     request: Request,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
 ):
     token = extract_token(request)
     if not token:
         raise HTTPException(status_code=401, detail="Authentication required")
 
+    # Decode JWT
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
         user_id = payload.get("sub")
@@ -79,11 +84,13 @@ def get_current_user(
     except JWTError:
         raise HTTPException(status_code=401, detail="Invalid token")
 
+    # Validate UUID
     try:
         uuid = UUID(user_id)
-    except ValueError:
+    except Exception:
         raise HTTPException(status_code=401, detail="Invalid token format")
 
+    # Query user
     user = db.query(User).filter(User.id == uuid).first()
     if not user:
         raise HTTPException(status_code=401, detail="User not found")
@@ -96,4 +103,23 @@ def get_current_user(
 # ================================================================
 @router.get("/me", response_model=UserOut)
 def whoami(current_user: User = Depends(get_current_user)):
+    """
+    Return a fully serialized user that matches UserOut exactly.
+    Pydantic will convert RoleType enums to strings automatically.
+    """
     return current_user
+
+
+# ================================================================
+# LOGOUT — Deletes session cookie
+# ================================================================
+@router.delete("/logout")
+def logout_route(response: Response):
+    response.delete_cookie(
+        key="session",
+        httponly=True,
+        secure=False,
+        samesite="lax",
+        path="/",
+    )
+    return {"status": "logged_out"}
