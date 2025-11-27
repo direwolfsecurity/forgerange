@@ -78,7 +78,7 @@ class Organization(Base):
 
 
 # ============================================================
-# TEAM MODEL (UPDATED)
+# TEAM MODEL (UPDATED WITH LOGO UPLOAD)
 # ============================================================
 
 class Team(Base):
@@ -90,8 +90,9 @@ class Team(Base):
     )
 
     name: Mapped[str] = mapped_column(Text, nullable=False)
+    logo_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    color: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
-    # REPLACED old "org: Text" with FK
     org_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("forgerange.organizations.id", ondelete="SET NULL"),
@@ -102,18 +103,22 @@ class Team(Base):
         DateTime, default=datetime.utcnow, nullable=False
     )
 
-    # Relationship back to Organization
     organization: Mapped[Optional["Organization"]] = relationship(
         "Organization", back_populates="teams", lazy="joined"
     )
 
-    # Team -> Users
-    users = relationship("User", back_populates="team", lazy="selectin")
+    # NEW — team memberships (replaces team.users relationship)
+    members: Mapped[List["TeamMember"]] = relationship(
+        "TeamMember",
+        back_populates="team",
+        lazy="selectin",
+        cascade="all, delete-orphan",
+    )
+# ============================================================
+# USER MODEL (UPDATED WITH ORG FK AND MULTI-ROLE SUPPORT)
+# ============================================================
 
 
-# ============================================================
-# USER MODEL (UPDATED)
-# ============================================================
 
 class User(Base):
     __tablename__ = "users"
@@ -127,10 +132,18 @@ class User(Base):
     email: Mapped[Optional[str]] = mapped_column(Text, nullable=True, unique=True)
     password_hash: Mapped[str] = mapped_column(Text, nullable=False)
 
+    # Legacy single-role (kept for backward compatibility)
     role: Mapped[RoleType] = mapped_column(
         SQLEnum(RoleType, name="role_type", native_enum=False),
         nullable=False,
         default=RoleType.player,
+    )
+
+    # NEW — multiple platform-level roles
+    platform_roles: Mapped[List[str]] = mapped_column(
+        ARRAY(Text),
+        nullable=False,
+        default=list,
     )
 
     created_at: Mapped[datetime] = mapped_column(
@@ -140,26 +153,116 @@ class User(Base):
         DateTime, default=datetime.utcnow, nullable=False
     )
 
-    # NEW: FK to Organization
+    # FK to Organization
     org_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("forgerange.organizations.id", ondelete="SET NULL"),
         nullable=True,
     )
 
-    # Existing FK to Team
-    team_id: Mapped[Optional[uuid.UUID]] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("forgerange.teams.id", ondelete="SET NULL"),
-        nullable=True,
-    )
+    # Avatar settings
+    avatar_variant: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    avatar_color: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     # Relationships
-    organization: Mapped[Optional[Organization]] = relationship(
+    organization: Mapped[Optional["Organization"]] = relationship(
         "Organization", back_populates="users", lazy="joined"
     )
 
-    team = relationship("Team", back_populates="users", lazy="joined")
+    # NEW — relationship to team memberships
+    team_memberships: Mapped[List["TeamMember"]] = relationship(
+        "TeamMember",
+        back_populates="user",
+        lazy="selectin",
+        cascade="all, delete-orphan",
+    )
+# ============================================================
+# TEAM ROLE MODEL  (INT-BASED — BEST PRACTICE)
+# ============================================================
+class TeamRole(Base):
+    __tablename__ = "team_roles"
+    __table_args__ = {"schema": "forgerange"}
+
+    id: Mapped[int] = mapped_column(
+        Integer, primary_key=True, autoincrement=True
+    )
+
+    name: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    members: Mapped[List["TeamMember"]] = relationship(
+        "TeamMember",
+        back_populates="team_role",
+        lazy="selectin",
+    )
+# ============================================================
+# TEAM MEMBER MODEL (FIXED: team_role_id is INT)
+# ============================================================
+class TeamMember(Base):
+    __tablename__ = "team_members"
+    __table_args__ = {"schema": "forgerange"}
+
+    # UUID primary key
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), 
+        primary_key=True, 
+        default=uuid.uuid4
+    )
+
+    # TEAM (UUID FK)
+    team_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("forgerange.teams.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+    # USER (UUID FK)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("forgerange.users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+    # TEAM ROLE (INT FK — FIXED!)
+    team_role_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        ForeignKey("forgerange.team_roles.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+    # When user joined team
+    joined_at: Mapped[datetime] = mapped_column(
+        DateTime, 
+        default=datetime.utcnow, 
+        nullable=False
+    )
+
+    # -----------------------------------------------------------
+    # RELATIONSHIPS
+    # -----------------------------------------------------------
+
+    # Parent team
+    team: Mapped["Team"] = relationship(
+        "Team",
+        back_populates="members",
+        lazy="joined",
+    )
+
+    # User on team
+    user: Mapped["User"] = relationship(
+        "User",
+        back_populates="team_memberships",
+        lazy="joined",
+    )
+
+    # Role (optional)
+    team_role: Mapped[Optional["TeamRole"]] = relationship(
+        "TeamRole",
+        back_populates="members",
+        lazy="selectin",
+    )
+
+
 
 
 # ============================================================
@@ -306,16 +409,6 @@ class Capture(Base):
     time_spent_ms: Mapped[int] = mapped_column(Integer, nullable=False)
     posted_to_lrs: Mapped[bool] = mapped_column(Boolean, nullable=False)
 
-
-class TeamMember(Base):
-    __tablename__ = "team_members"
-    __table_args__ = {"schema": "public"}
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    team_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
-    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
-    role_in_team: Mapped[str] = mapped_column(Text, nullable=False)
-    joined_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
 
 
 class LrsConnection(Base):

@@ -4,8 +4,9 @@ from uuid import UUID
 
 from app.db import get_db
 from app.core.security import get_current_user, hash_password
-from app.models.base_models import User, Organization, Team, RoleType
+from app.models.base_models import User, Organization, Team, RoleType, TeamMember
 from app.schemas.users import UserCreate, UserOut, UserUpdate, UserPasswordUpdate
+
 
 router = APIRouter(tags=["Users"])
 
@@ -21,20 +22,47 @@ def list_users(
     """
     - Admin: sees ALL users
     - Instructor: sees only users in their org
-    - Others: forbidden
     """
-    if current_user.role is RoleType.admin:
-        return db.query(User).order_by(User.username.asc()).all()
 
-    if current_user.role is RoleType.instructor:
-        return (
+    # --------------------------
+    # Admin → get all users
+    # --------------------------
+    if current_user.role is RoleType.admin:
+        users = (
+            db.query(User)
+            .order_by(User.username.asc())
+            .all()
+        )
+
+    # --------------------------
+    # Instructor → only same org
+    # --------------------------
+    elif current_user.role is RoleType.instructor:
+        users = (
             db.query(User)
             .filter(User.org_id == current_user.org_id)
             .order_by(User.username.asc())
             .all()
         )
 
-    raise HTTPException(status_code=403, detail="Not enough permissions")
+    else:
+        raise HTTPException(status_code=403, detail="Not enough permissions")
+
+    # --------------------------
+    # Attach computed team list
+    # --------------------------
+    for u in users:
+        memberships = (
+            db.query(TeamMember)
+            .filter(TeamMember.user_id == u.id)
+            .all()
+        )
+
+        # Create dynamic attribute "teams" on the model instance
+        u.teams = [m.team for m in memberships]
+
+    return users
+
 
 
 # ============================================================
@@ -71,18 +99,6 @@ def create_user(
         if not org:
             raise HTTPException(status_code=400, detail="Invalid organization ID")
 
-    # Validate team
-    if data.team_id:
-        team = db.query(Team).filter(Team.id == data.team_id).first()
-        if not team:
-            raise HTTPException(status_code=400, detail="Invalid team ID")
-
-        if org and team.org_id != org.id:
-            raise HTTPException(
-                status_code=400,
-                detail="Team does not belong to the specified organization",
-            )
-
     # Duplicate username/email checks
     if db.query(User).filter(User.username == data.username).first():
         raise HTTPException(status_code=400, detail="Username already exists")
@@ -95,9 +111,19 @@ def create_user(
         username=data.username,
         email=data.email,
         password_hash=hash_password(data.password),
+
+        # legacy single-role
         role=data.role,
+
+        # NEW: multiple platform roles
+        platform_roles=data.platform_roles or ["player"],
+
+        # org assignment
         org_id=data.org_id,
-        team_id=data.team_id,
+
+        # NEW avatar fields
+        avatar_variant=data.avatar_variant,
+        avatar_color=data.avatar_color,
     )
 
     db.add(new_user)
@@ -121,18 +147,24 @@ def get_user(
 
     # RBAC
     if current_user.role is RoleType.admin:
+        memberships = db.query(TeamMember).filter(TeamMember.user_id == user.id).all()
+        user.teams = [m.team for m in memberships]
+
         return user
 
     if current_user.role is RoleType.instructor:
         if user.org_id != current_user.org_id:
             raise HTTPException(status_code=403, detail="Not enough permissions")
+        memberships = db.query(TeamMember).filter(TeamMember.user_id == user.id).all()
+        user.teams = [m.team for m in memberships]
+
         return user
 
     raise HTTPException(status_code=403, detail="Not enough permissions")
 
 
 # ============================================================
-# UPDATE USER (non-password fields only)
+# UPDATE USER
 # ============================================================
 @router.put("/{user_id}", response_model=UserOut)
 def update_user(
@@ -155,17 +187,29 @@ def update_user(
         raise HTTPException(status_code=403, detail="Not enough permissions")
 
     # Update safe fields
+    if data.username is not None:
+        user.username = data.username
+
     if data.email is not None:
         user.email = data.email
 
+    # legacy single-role
     if data.role is not None:
         user.role = data.role
+
+    # NEW: platform roles list
+    if data.platform_roles is not None:
+        user.platform_roles = data.platform_roles
 
     if data.org_id is not None:
         user.org_id = data.org_id
 
-    if data.team_id is not None:
-        user.team_id = data.team_id
+    # NEW avatar fields
+    if data.avatar_variant is not None:
+        user.avatar_variant = data.avatar_variant
+
+    if data.avatar_color is not None:
+        user.avatar_color = data.avatar_color
 
     db.commit()
     db.refresh(user)
@@ -173,7 +217,7 @@ def update_user(
 
 
 # ============================================================
-# RESET PASSWORD (dedicated endpoint)
+# RESET PASSWORD
 # ============================================================
 @router.put("/{user_id}/password", status_code=status.HTTP_204_NO_CONTENT)
 def reset_password(
@@ -182,11 +226,6 @@ def reset_password(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """
-    Admin: can reset any password
-    Instructor: can reset only inside their org
-    Players/observers: forbidden
-    """
     user = db.query(User).filter(User.id == user_id).first()
 
     if not user:
@@ -232,5 +271,4 @@ def delete_user(
 
     db.delete(user)
     db.commit()
-
     return None

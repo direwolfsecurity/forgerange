@@ -1,3 +1,4 @@
+# app/routes/auth.py
 from fastapi import APIRouter, Depends, HTTPException, Response, Request
 from sqlalchemy.orm import Session
 from jose import jwt, JWTError
@@ -18,7 +19,7 @@ router = APIRouter(tags=["Auth"])
 
 
 # ================================================================
-# LOGIN — Sets HttpOnly cookie + returns access token
+# LOGIN — Sets HttpOnly "session" cookie + returns access token
 # ================================================================
 @router.post("/login", response_model=Token)
 def login(
@@ -33,7 +34,13 @@ def login(
 
     token = create_access_token({"sub": str(user.id)})
 
-    # HttpOnly cookie for browser auth
+    # DEV SETTINGS (HTTP):
+    #  - secure=False so cookies work over http://
+    #  - samesite="lax" is fine for form-based login + same-site navigation
+    #
+    # For production behind HTTPS:
+    #  - secure=True
+    #  - samesite="none"
     response.set_cookie(
         key="session",
         value=token,
@@ -51,12 +58,12 @@ def login(
 # TOKEN EXTRACTION (Cookie first, then Authorization header)
 # ================================================================
 def extract_token(request: Request):
-    # Prefer session cookie
+    # Prefer HttpOnly cookie "session"
     cookie_token = request.cookies.get("session")
     if cookie_token:
         return cookie_token
 
-    # Fall back to Authorization header
+    # Fall back to Authorization: Bearer <token>
     auth_header = request.headers.get("Authorization")
     if auth_header and auth_header.startswith("Bearer "):
         return auth_header.split(" ")[1]
@@ -105,7 +112,6 @@ def get_current_user(
 def whoami(current_user: User = Depends(get_current_user)):
     """
     Return a fully serialized user that matches UserOut exactly.
-    Pydantic will convert RoleType enums to strings automatically.
     """
     return current_user
 
@@ -118,7 +124,7 @@ def logout_route(response: Response):
     response.delete_cookie(
         key="session",
         httponly=True,
-        secure=False,
+        secure=False,   # Mirror login flags
         samesite="lax",
         path="/",
     )

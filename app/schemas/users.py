@@ -2,7 +2,7 @@
 
 from datetime import datetime
 from uuid import UUID
-from typing import Optional
+from typing import Optional, List
 
 from pydantic import BaseModel, EmailStr
 
@@ -16,9 +16,20 @@ class UserCreate(BaseModel):
     username: str
     email: Optional[EmailStr] = None
     password: str
+
+    # Legacy single-role (still supported)
     role: RoleType = RoleType.player
+
+    # NEW: multiple platform-level roles
+    platform_roles: Optional[List[str]] = None
+
+    # Organization
     org_id: Optional[UUID] = None
-    team_id: Optional[UUID] = None
+
+    # NEW: avatar settings
+    avatar_variant: Optional[str] = None
+    avatar_color: Optional[str] = None
+
 
 
 # ------------------------------------------------------------
@@ -27,9 +38,20 @@ class UserCreate(BaseModel):
 class UserUpdate(BaseModel):
     username: Optional[str] = None
     email: Optional[EmailStr] = None
+
+    # Legacy single-role
     role: Optional[RoleType] = None
+
+    # NEW: multiple platform roles
+    platform_roles: Optional[List[str]] = None
+
+    # Organization
     org_id: Optional[UUID] = None
-    team_id: Optional[UUID] = None
+
+    # NEW: avatar settings
+    avatar_variant: Optional[str] = None
+    avatar_color: Optional[str] = None
+
 
 
 # ------------------------------------------------------------
@@ -37,6 +59,19 @@ class UserUpdate(BaseModel):
 # ------------------------------------------------------------
 class UserPasswordUpdate(BaseModel):
     password: str
+
+# ------------------------------------------------------------
+# TEAM MINI (used in UserOut)
+# ------------------------------------------------------------
+class UserTeamMini(BaseModel):
+    id: UUID
+    name: str
+    color: Optional[str] = None
+    logo_url: Optional[str] = None
+    org_id: Optional[UUID] = None
+
+    class Config:
+        from_attributes = True
 
 
 # ------------------------------------------------------------
@@ -48,9 +83,15 @@ class UserOut(BaseModel):
     email: Optional[EmailStr] = None
     role: RoleType
     org_id: Optional[UUID] = None
-    team_id: Optional[UUID] = None
     created_at: datetime
     updated_at: datetime
 
+    avatar_variant: Optional[str] = None
+    avatar_color: Optional[str] = None
+
+    # NEW — multiple teams via join table
+    teams: list[UserTeamMini] = []
+
     class Config:
         from_attributes = True
+

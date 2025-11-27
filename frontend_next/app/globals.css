@@ -1,0 +1,476 @@
+/* ============================================================
+   FORGERANGE GLOBAL THEME — COMPLETE BRAND FOUNDATION
+   ============================================================ */
+
+/* Tailwind + animation imports */
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/* Enable dark variant */
+@custom-variant dark (&:is(.dark *));
+
+/* ============================================================
+   ROOT VARIABLES — BRAND COLORS, GRADIENTS, NEUTRALS, STATUS
+   Extracted directly from forgerange_transparent.png
+   ============================================================ */
+
+:root {
+  /* Brand Gradient Stops */
+  --fr-orange: #ff7a1f;
+  --fr-orange-mid: #ff9a42;
+  --fr-blue-mid: #3ba4ff;
+  --fr-blue: #1c89ff;
+
+  /* Primary Gradient */
+  --fr-gradient: linear-gradient(135deg, var(--fr-orange), var(--fr-blue));
+
+  /* Dark Neutrals (Logo Background) */
+  --fr-bg: #070b14;
+  --fr-bg-alt: #0e1525;
+  --fr-card: #121a2c;
+  --fr-border: #273044;
+
+  /* Text System */
+  --fr-text: #e8edf7;
+  --fr-text-muted: #9ca6be;
+
+  /* Status Colors */
+  --fr-success: #3dd68c;
+  --fr-warning: #ffc857;
+  --fr-error: #ff4e4e;
+
+  /* Radius scale */
+  --radius: 0.75rem;
+
+  /* ============================================================
+     SHADCN SEMANTIC TOKENS (DARK DEFAULT)
+     ============================================================ */
+
+  --background: var(--fr-bg);
+  --foreground: var(--fr-text);
+
+  --card: var(--fr-card);
+  --card-foreground: var(--fr-text);
+
+  --popover: var(--fr-card);
+  --popover-foreground: var(--fr-text);
+
+  --primary: var(--fr-blue);
+  --primary-foreground: #05070d;
+
+  --secondary: var(--fr-orange);
+  --secondary-foreground: #05070d;
+
+  --muted: var(--fr-bg-alt);
+  --muted-foreground: var(--fr-text-muted);
+
+  --accent: var(--fr-blue-mid);
+  --accent-foreground: #f8fafc;
+
+  --destructive: var(--fr-error);
+  --destructive-foreground: #05070d;
+
+  --border: var(--fr-border);
+  --input: var(--fr-border);
+  --ring: var(--fr-blue);
+
+  /* Sidebar System */
+  --sidebar: var(--fr-bg-alt);
+  --sidebar-foreground: var(--fr-text);
+  --sidebar-primary: var(--fr-blue);
+  --sidebar-primary-foreground: #05070d;
+  --sidebar-accent: var(--fr-orange);
+  --sidebar-accent-foreground: #05070d;
+  --sidebar-border: var(--fr-border);
+  --sidebar-ring: var(--fr-blue-mid);
+
+  /* Chart System (Brand Harmonized) */
+  --chart-1: var(--fr-orange);
+  --chart-2: var(--fr-blue);
+  --chart-3: var(--fr-orange-mid);
+  --chart-4: var(--fr-blue-mid);
+  --chart-5: #ffd285;
+}
+
+/* ============================================================
+   @theme inline map — connects CSS Vars to Tailwind tokens
+   ============================================================ */
+
+@theme inline {
+  /* Background & Foreground */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+
+  /* Fonts */
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+
+  /* Sidebar Tokens */
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  /* Charts */
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+
+  /* Borders / Inputs / Rings */
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+
+  /* Semantic Color Mapping */
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-destructive: var(--destructive);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+
+  /* Radius Scale */
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+/* ============================================================
+   LIGHT THEME (Optional)
+   ============================================================ */
+
+.light,
+[data-theme="light"] {
+  --background: #f7f9fc;
+  --foreground: #1a1d26;
+
+  --card: #ffffff;
+  --card-foreground: #1a1d26;
+
+  --popover: #ffffff;
+  --popover-foreground: #1a1d26;
+
+  --primary: var(--fr-blue);
+  --primary-foreground: #ffffff;
+
+  --secondary: var(--fr-orange);
+  --secondary-foreground: #ffffff;
+
+  --muted: #eef2f9;
+  --muted-foreground: #5c667f;
+
+  --accent: var(--fr-blue-mid);
+  --accent-foreground: #05070d;
+
+  --destructive: #e54848;
+  --border: #d5d9e0;
+  --input: #d5d9e0;
+  --ring: var(--fr-blue-mid);
+}
+
+/* ============================================================
+   DARK MODE OVERRIDES
+   ============================================================ */
+
+.dark {
+  /* Already dark branded by default */
+}
+
+/* ============================================================
+   BASE STYLES
+   ============================================================ */
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+}
+
+/* ============================================================
+   HEXAGON UTILITIES — FIXED + PRODUCTION READY
+   ============================================================ */
+
+.fr-hex,
+.hex {
+  clip-path: polygon(
+    25% 0%,
+    75% 0%,
+    100% 50%,
+    75% 100%,
+    25% 100%,
+    0% 50%
+  );
+  overflow: hidden;           /* <-- FIXED: ensures images do not leak */
+}
+
+.fr-hex-wrap {
+  position: relative;
+  overflow: hidden;           /* <-- FIXED: wrapper containment */
+}
+
+.fr-hex-wrap::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  pointer-events: none;
+}
+/* ============================================================
+   TEAM COLOR GLOW — FINAL, FULLY COMPATIBLE
+   ============================================================ */
+
+.fr-team-glow {
+  position: relative;
+  --glow-color: var(--team-color, #1c89ff);
+
+  filter:
+    drop-shadow(0 0 8px var(--glow-color))
+    drop-shadow(0 0 16px var(--glow-color));
+
+  transition: filter 0.25s ease;
+}
+
+.fr-team-glow:hover {
+  filter:
+    drop-shadow(0 0 12px var(--glow-color))
+    drop-shadow(0 0 24px var(--glow-color));
+}
+
+/* ============================================================
+   FORGERANGE NEON PALETTE PACK — GLOWS, BORDERS, GRADIENTS
+   ============================================================ */
+
+/* ---------------------------------
+   1. NEON GLOW STRENGTH TIERS
+   --------------------------------- */
+.fr-glow-soft {
+  filter: drop-shadow(0 0 4px var(--glow-color, var(--fr-blue)));
+}
+.fr-glow {
+  filter: drop-shadow(0 0 8px var(--glow-color, var(--fr-blue)))
+          drop-shadow(0 0 12px var(--glow-color, var(--fr-blue)));
+}
+.fr-glow-hard {
+  filter: drop-shadow(0 0 14px var(--glow-color, var(--fr-blue)))
+          drop-shadow(0 0 26px var(--glow-color, var(--fr-blue)));
+}
+
+/* Hover intensifiers */
+.fr-glow:hover,
+.fr-glow-soft:hover,
+.fr-glow-hard:hover {
+  filter: drop-shadow(0 0 18px var(--glow-color, var(--fr-blue)))
+          drop-shadow(0 0 32px var(--glow-color, var(--fr-blue)));
+}
+
+
+/* ---------------------------------
+   2. PRESET COLOR GLOW VARIANTS
+   (You can assign these using className)
+   --------------------------------- */
+.glow-blue   { --glow-color: var(--fr-blue); }
+.glow-orange { --glow-color: var(--fr-orange); }
+.glow-green  { --glow-color: var(--fr-success); }
+.glow-yellow { --glow-color: var(--fr-warning); }
+.glow-red    { --glow-color: var(--fr-error); }
+.glow-brand  { --glow-color: var(--fr-blue-mid); }
+
+/* Example:
+     <div class="fr-glow glow-orange">...</div>
+*/
+
+
+/* ---------------------------------
+   3. NEON BORDER HELPERS
+   --------------------------------- */
+.fr-border-neon {
+  border: 1px solid var(--border-color, var(--fr-blue));
+  box-shadow:
+    0 0 6px var(--border-color, var(--fr-blue)),
+    inset 0 0 4px var(--border-color, var(--fr-blue));
+}
+
+.border-blue   { --border-color: var(--fr-blue); }
+.border-orange { --border-color: var(--fr-orange); }
+.border-green  { --border-color: var(--fr-success); }
+.border-red    { --border-color: var(--fr-error); }
+
+
+/* ---------------------------------
+   4. BACKGROUND GRADIENT HELPERS
+   --------------------------------- */
+.bg-fr-gradient {
+  background: linear-gradient(
+    135deg,
+    var(--fr-orange),
+    var(--fr-blue)
+  );
+}
+
+.bg-fr-gradient-soft {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--fr-orange) 60%, transparent),
+    color-mix(in srgb, var(--fr-blue) 60%, transparent)
+  );
+}
+
+
+/* ---------------------------------
+   5. MUTED STATE VARIANTS
+   --------------------------------- */
+.fr-muted-1 { opacity: 0.85; }
+.fr-muted-2 { opacity: 0.65; }
+.fr-muted-3 { opacity: 0.45; }
+
+/* Safe fade */
+.fr-hover-bright:hover { opacity: 1; }
+
+/* ---------------------------------
+   6. HEX-GLOW INTEGRATION (optional)
+   --------------------------------- */
+
+.fr-hex-glow {
+  position: relative;
+}
+
+.fr-hex-glow::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: inherit;
+  background: var(--team-color, var(--fr-blue));
+  filter: blur(20px);
+  opacity: 0.5;
+  z-index: -1;
+  transition: opacity 0.25s ease, filter 0.25s ease;
+}
+
+.fr-hex-glow:hover::after {
+  filter: blur(28px);
+  opacity: 0.9;
+}
+/* ============================================================
+   FORGERANGE — NEON BUTTON SYSTEM + HOVER PHYSICS
+   ============================================================ */
+
+/* ---------------------------------------
+   BASE NEON BUTTON (universal utility)
+   --------------------------------------- */
+.fr-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+
+  padding: 0.45rem 1.05rem;
+  border-radius: 0.65rem;
+
+  font-weight: 600;
+  font-size: 0.875rem;
+  letter-spacing: 0.3px;
+
+  background: rgba(0,0,0,0.35);
+  border: 1px solid var(--btn-color, var(--fr-blue));
+  color: var(--btn-color, var(--fr-blue));
+
+  transition:
+    transform 0.22s cubic-bezier(.22,1,.36,1),
+    filter 0.22s ease,
+    border-color 0.22s ease,
+    background-color 0.22s ease,
+    color 0.22s ease;
+}
+
+/* ---------------------------------------
+   Hover Physics (lift + glow)
+   --------------------------------------- */
+.fr-btn:hover {
+  transform: translateY(-3px) scale(1.03);
+  filter: drop-shadow(0 0 6px var(--btn-color))
+          drop-shadow(0 0 14px var(--btn-color));
+  background-color: rgba(0,0,0,0.55);
+}
+
+/* Active press (squish) */
+.fr-btn:active {
+  transform: translateY(0px) scale(0.98);
+  filter: drop-shadow(0 0 2px var(--btn-color));
+  background-color: rgba(0,0,0,0.3);
+}
+
+/* Disabled */
+.fr-btn:disabled {
+  opacity: 0.45;
+  filter: none;
+  cursor: not-allowed;
+  transform: none;
+}
+
+
+/* ---------------------------------------
+   COLOR PRESETS 
+   --------------------------------------- */
+.fr-btn-blue   { --btn-color: var(--fr-blue); }
+.fr-btn-orange { --btn-color: var(--fr-orange); }
+.fr-btn-green  { --btn-color: var(--fr-success); }
+.fr-btn-yellow { --btn-color: var(--fr-warning); }
+.fr-btn-red    { --btn-color: var(--fr-error); }
+.fr-btn-brand  { --btn-color: var(--fr-blue-mid); }
+
+/* ---------------------------------------
+   SOLID VARIANT (filled neon button)
+   --------------------------------------- */
+.fr-btn-solid {
+  color: #05070d;
+  background-color: var(--btn-color);
+  border-color: var(--btn-color);
+}
+
+.fr-btn-solid:hover {
+  background-color: color-mix(in srgb, var(--btn-color) 90%, white);
+  filter: drop-shadow(0 0 10px var(--btn-color))
+          drop-shadow(0 0 22px var(--btn-color));
+}
+
+/* ---------------------------------------
+   HEXAGON BUTTON VARIANT 
+   --------------------------------------- */
+.fr-btn-hex {
+  clip-path: polygon(
+    25% 0%,
+    75% 0%,
+    100% 50%,
+    75% 100%,
+    25% 100%,
+    0% 50%
+  );
+  padding: 1rem 1.6rem;
+  background: rgba(0,0,0,0.35);
+  border: 1px solid var(--btn-color);
+  transition: all 0.25s ease;
+}
+
+.fr-btn-hex:hover {
+  background: rgba(0,0,0,0.55);
+  transform: translateY(-4px) scale(1.04);
+  filter: drop-shadow(0 0 10px var(--btn-color))
+          drop-shadow(0 0 22px var(--btn-color));
+}
