@@ -1,21 +1,23 @@
 # app/routes/auth.py
-from fastapi import APIRouter, Depends, HTTPException, Response, Request
+
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.orm import Session
-from jose import jwt, JWTError
-from uuid import UUID
 
 from app.db import get_db
-from app.models.base_models import User
+from app.models import User
 from app.schemas.auth import LoginRequest, Token
 from app.schemas.users import UserOut
 from app.core.security import (
     verify_password,
     create_access_token,
-    SECRET_KEY,
-    ALGORITHM,
+    get_current_user,
 )
 
-router = APIRouter(tags=["Auth"])
+router = APIRouter(
+    prefix="/api",
+    tags=["auth"],
+)
+
 
 
 # ================================================================
@@ -52,57 +54,6 @@ def login(
     )
 
     return Token(access_token=token)
-
-
-# ================================================================
-# TOKEN EXTRACTION (Cookie first, then Authorization header)
-# ================================================================
-def extract_token(request: Request):
-    # Prefer HttpOnly cookie "session"
-    cookie_token = request.cookies.get("session")
-    if cookie_token:
-        return cookie_token
-
-    # Fall back to Authorization: Bearer <token>
-    auth_header = request.headers.get("Authorization")
-    if auth_header and auth_header.startswith("Bearer "):
-        return auth_header.split(" ")[1]
-
-    return None
-
-
-# ================================================================
-# AUTHENTICATED USER RESOLUTION
-# ================================================================
-def get_current_user(
-    request: Request,
-    db: Session = Depends(get_db),
-):
-    token = extract_token(request)
-    if not token:
-        raise HTTPException(status_code=401, detail="Authentication required")
-
-    # Decode JWT
-    try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        user_id = payload.get("sub")
-        if not user_id:
-            raise HTTPException(status_code=401, detail="Invalid token")
-    except JWTError:
-        raise HTTPException(status_code=401, detail="Invalid token")
-
-    # Validate UUID
-    try:
-        uuid = UUID(user_id)
-    except Exception:
-        raise HTTPException(status_code=401, detail="Invalid token format")
-
-    # Query user
-    user = db.query(User).filter(User.id == uuid).first()
-    if not user:
-        raise HTTPException(status_code=401, detail="User not found")
-
-    return user
 
 
 # ================================================================

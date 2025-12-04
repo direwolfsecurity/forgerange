@@ -1,71 +1,107 @@
+# app/core/security.py
+
 from datetime import datetime, timedelta
+from uuid import UUID
+
+from fastapi import HTTPException, Depends, Request
+from fastapi.security import HTTPBearer
 from jose import jwt, JWTError
 from passlib.context import CryptContext
-from fastapi import HTTPException, status, Depends
-from fastapi.security import HTTPBearer
 from sqlalchemy.orm import Session
-from app.models.base_models import RoleType
 from cryptography.fernet import Fernet, InvalidToken
 
 from app.db import get_db
-from app.models.base_models import User
+from app.models import User, RoleType
 from app.config import settings
 
-SECRET_KEY = "CHANGE_THIS_TO_A_LONG_RANDOM_SECRET"
-ALGORITHM = "HS256"
+
+# ================================================================
+#  CONFIG
+# ================================================================
+
+# JWT config is now sourced from config.py / environment
+SECRET_KEY = settings.JWT_SECRET
+ALGORITHM = settings.JWT_ALGORITHM
+
+if not SECRET_KEY:
+    raise RuntimeError(
+        "JWT_SECRET is not set in the environment or .env file. "
+        "Set JWT_SECRET before starting the ForgeRange backend."
+    )
+
 ACCESS_TOKEN_EXPIRE_MINUTES = 60
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
-
 oauth2_scheme = HTTPBearer()
 
 
 # ================================================================
-#  JWT AUTHENTICATION
+#  PASSWORD HASHING
 # ================================================================
-def verify_password(plain_password, hashed_password):
+def verify_password(plain_password: str, hashed_password: str) -> bool:
     return pwd_context.verify(plain_password, hashed_password)
 
 
-def hash_password(password):
+def hash_password(password: str) -> str:
     return pwd_context.hash(password)
 
 
-def create_access_token(data: dict, expires_delta: timedelta = None):
+# ================================================================
+#  JWT ACCESS TOKENS
+# ================================================================
+def create_access_token(data: dict, expires_delta: timedelta | None = None) -> str:
     to_encode = data.copy()
-    expire = datetime.utcnow() + (expires_delta if expires_delta else timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES))
+    expire = datetime.utcnow() + (
+        expires_delta if expires_delta else timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    )
     to_encode.update({"exp": expire})
     return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
 
 
-from fastapi import Request
+# ================================================================
+#  CURRENT USER / ADMIN HELPERS
+# ================================================================
+def _extract_token_from_request(request: Request) -> str | None:
+    """
+    Consistently extract the JWT token from:
+      1. HttpOnly 'session' cookie
+      2. Authorization: Bearer <token>
+    """
+    # 1. Cookie
+    token = request.cookies.get("session")
+    if token:
+        return token
+
+    # 2. Authorization header
+    auth_header = request.headers.get("Authorization")
+    if auth_header and auth_header.startswith("Bearer "):
+        return auth_header.split(" ", 1)[1]
+
+    return None
+
 
 def get_current_user(
     request: Request,
-    db: Session = Depends(get_db)
-):
-    # 1. Try cookie first
-    token = request.cookies.get("session")
-
-    # 2. If no cookie, try Authorization: Bearer
-    if not token:
-        auth_header = request.headers.get("Authorization")
-        if auth_header and auth_header.startswith("Bearer "):
-            token = auth_header.split(" ")[1]
-
+    db: Session = Depends(get_db),
+) -> User:
+    token = _extract_token_from_request(request)
     if not token:
         raise HTTPException(status_code=401, detail="Authentication required")
 
+    # Decode JWT
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        user_id: str = payload.get("sub")
-        if user_id is None:
+        user_id = payload.get("sub")
+        if not user_id:
             raise HTTPException(status_code=401, detail="Invalid token")
     except JWTError:
         raise HTTPException(status_code=401, detail="Invalid token")
 
-    from uuid import UUID
-    user_uuid = UUID(user_id)
+    # Validate UUID
+    try:
+        user_uuid = UUID(user_id)
+    except Exception:
+        raise HTTPException(status_code=401, detail="Invalid token format")
 
     user = db.query(User).filter(User.id == user_uuid).first()
     if not user:
@@ -74,21 +110,18 @@ def get_current_user(
     return user
 
 
-
-def get_current_admin(user: User = Depends(get_current_user)):
-    print("### LOADED SECURITY FILE:", __file__)
-
-    if user.role is not RoleType.admin:
+def get_current_admin(user: User = Depends(get_current_user)) -> User:
+    """
+    Require that the current user has the admin role.
+    """
+    if user.role != RoleType.admin:
         raise HTTPException(status_code=403, detail="Admin privileges required")
     return user
-
 
 
 # ================================================================
 #  FERNET ENCRYPTION FOR PROXMOX PASSWORD STORAGE
 # ================================================================
-
-# Validate configuration first
 if not settings.FORGERANGE_FERNET_KEY:
     raise RuntimeError("FORGERANGE_FERNET_KEY is not set in .env or environment variables")
 

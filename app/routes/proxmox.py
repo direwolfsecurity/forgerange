@@ -1,97 +1,163 @@
+# app/routes/proxmox.py
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
+
 from app.db import get_db
+from app.models import ProxmoxNode
 from app.schemas.proxmox import (
     ProxmoxNodeOut,
     ProxmoxNodeCreate,
     ProxmoxNodeUpdate,
 )
-from app.crud import proxmox as proxmox_crud
-from app.core.security import get_current_admin, fernet_decrypt
+from app.core.security import get_current_admin, fernet_encrypt, fernet_decrypt
 
 import requests
 from datetime import datetime
 
-router = APIRouter(tags=["Proxmox"])
+router = APIRouter(
+    prefix="/api/proxmox",
+    tags=["Proxmox"],
+)
 
 
-# ---------------------------------------------------
-# LIST
-# ---------------------------------------------------
-@router.get("/", response_model=list[ProxmoxNodeOut], dependencies=[Depends(get_current_admin)])
+
+# =======================================================
+# LIST NODES
+# =======================================================
+@router.get("", response_model=list[ProxmoxNodeOut], dependencies=[Depends(get_current_admin)])
 def list_nodes(skip: int = 0, limit: int = 100, db: Session = Depends(get_db)):
-    return proxmox_crud.get_nodes(db, skip, limit)
+    nodes = (
+        db.query(ProxmoxNode)
+        .order_by(ProxmoxNode.created_at.desc())
+        .offset(skip)
+        .limit(limit)
+        .all()
+    )
+    return nodes
 
 
-# ---------------------------------------------------
-# READ SINGLE
-# ---------------------------------------------------
+# =======================================================
+# GET SINGLE NODE
+# =======================================================
 @router.get("/{node_id}", response_model=ProxmoxNodeOut, dependencies=[Depends(get_current_admin)])
 def get_node(node_id: str, db: Session = Depends(get_db)):
-    return proxmox_crud.get_node(db, node_id)
+    node = db.query(ProxmoxNode).filter(ProxmoxNode.id == node_id).first()
+    if not node:
+        raise HTTPException(status_code=404, detail="Proxmox node not found")
+    return node
 
 
-# ---------------------------------------------------
-# CREATE
-# ---------------------------------------------------
-@router.post("/", response_model=ProxmoxNodeOut, status_code=201, dependencies=[Depends(get_current_admin)])
+# =======================================================
+# CREATE NODE  (FIXED: FORCE STRING CONVERSION)
+# =======================================================
+@router.post("", response_model=ProxmoxNodeOut, status_code=201, dependencies=[Depends(get_current_admin)])
 def create_node(data: ProxmoxNodeCreate, db: Session = Depends(get_db)):
-    return proxmox_crud.create_node(db, data)
+
+    encrypted_pw = fernet_encrypt(data.password)
+
+    node = ProxmoxNode(
+        name=data.name,
+        ip_address=str(data.ip_address),   # <-- FIXED
+        api_url=str(data.api_url),         # <-- FIXED
+        username=data.username,
+        password_encrypted=encrypted_pw,
+        status="unknown",
+    )
+
+    db.add(node)
+    db.commit()
+    db.refresh(node)
+    return node
 
 
-# ---------------------------------------------------
-# UPDATE
-# ---------------------------------------------------
+# =======================================================
+# UPDATE NODE  (FIXED: STRINGIFY URL + IP)
+# =======================================================
 @router.put("/{node_id}", response_model=ProxmoxNodeOut, dependencies=[Depends(get_current_admin)])
 def update_node(node_id: str, data: ProxmoxNodeUpdate, db: Session = Depends(get_db)):
-    return proxmox_crud.update_node(db, node_id, data)
+
+    node = db.query(ProxmoxNode).filter(ProxmoxNode.id == node_id).first()
+    if not node:
+        raise HTTPException(status_code=404, detail="Proxmox node not found")
+
+    update_data = data.dict(exclude_unset=True)
+
+    # Encrypt password if updated
+    if "password" in update_data:
+        update_data["password_encrypted"] = fernet_encrypt(update_data.pop("password"))
+
+    # FIX: Convert IPvAnyAddress and AnyHttpUrl → strings
+    if "ip_address" in update_data:
+        update_data["ip_address"] = str(update_data["ip_address"])
+
+    if "api_url" in update_data:
+        update_data["api_url"] = str(update_data["api_url"])
+
+    # Apply updates
+    for key, value in update_data.items():
+        setattr(node, key, value)
+
+    db.commit()
+    db.refresh(node)
+    return node
 
 
-# ---------------------------------------------------
-# DELETE
-# ---------------------------------------------------
+# =======================================================
+# DELETE NODE
+# =======================================================
 @router.delete("/{node_id}", dependencies=[Depends(get_current_admin)])
 def delete_node(node_id: str, db: Session = Depends(get_db)):
-    proxmox_crud.delete_node(db, node_id)
+
+    node = db.query(ProxmoxNode).filter(ProxmoxNode.id == node_id).first()
+    if not node:
+        raise HTTPException(status_code=404, detail="Proxmox node not found")
+
+    db.delete(node)
+    db.commit()
     return {"detail": "Deleted"}
 
 
-# ---------------------------------------------------
+# =======================================================
 # TEST CONNECTION
-# ---------------------------------------------------
+# =======================================================
 @router.post("/{node_id}/test", dependencies=[Depends(get_current_admin)])
 def test_node_connection(node_id: str, db: Session = Depends(get_db)):
 
-    node = proxmox_crud.get_node(db, node_id)
+    node = db.query(ProxmoxNode).filter(ProxmoxNode.id == node_id).first()
+    if not node:
+        raise HTTPException(status_code=404, detail="Proxmox node not found")
 
-    # Decrypt stored password
+    # Attempt to decrypt password
     try:
         password = fernet_decrypt(node.password_encrypted)
     except Exception:
+        node.status = "decrypt_failed"
+        node.last_checked = datetime.utcnow()
+        db.commit()
         raise HTTPException(status_code=500, detail="Failed to decrypt password")
 
-    # Build Proxmox login request
+    # Build Proxmox login URL
     url = f"{node.api_url}/access/ticket"
-    payload = {
-        "username": node.username,
-        "password": password
-    }
+    payload = {"username": node.username, "password": password}
 
     try:
         response = requests.post(url, data=payload, verify=False, timeout=5)
     except Exception as e:
-        proxmox_crud.update_node(db, node_id, ProxmoxNodeUpdate(status="unreachable"))
+        node.status = "unreachable"
+        node.last_checked = datetime.utcnow()
+        db.commit()
         raise HTTPException(status_code=503, detail=f"Connection failed: {e}")
 
     if response.status_code != 200:
-        proxmox_crud.update_node(db, node_id, ProxmoxNodeUpdate(status="auth_failed"))
+        node.status = "auth_failed"
+        node.last_checked = datetime.utcnow()
+        db.commit()
         raise HTTPException(status_code=401, detail="Authentication failed")
 
     # Success
-    proxmox_crud.update_node(
-        db,
-        node_id,
-        ProxmoxNodeUpdate(status="online", last_checked=datetime.utcnow())
-    )
+    node.status = "online"
+    node.last_checked = datetime.utcnow()
+    db.commit()
 
     return {"detail": "Connection OK", "status": "online"}

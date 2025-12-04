@@ -6,7 +6,7 @@ from typing import Optional, List
 
 from pydantic import BaseModel, EmailStr
 
-from app.models.base_models import RoleType
+from app.models import RoleType
 
 
 # ------------------------------------------------------------

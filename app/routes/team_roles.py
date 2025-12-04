@@ -5,20 +5,24 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.core.security import get_current_admin
-from app.models.base_models import TeamRole
+from app.models import TeamRole
 from app.schemas.team_roles import (
     TeamRoleCreate,
     TeamRoleUpdate,
     TeamRoleOut,
 )
 
-router = APIRouter(tags=["Team Roles"])
+router = APIRouter(
+    prefix="/api/team-roles",
+    tags=["team_roles"],
+)
+
 
 
 # ============================================================
 # LIST TEAM ROLES
 # ============================================================
-@router.get("/", response_model=list[TeamRoleOut])
+@router.get("", response_model=list[TeamRoleOut])
 def list_team_roles(
     admin=Depends(get_current_admin),
     db: Session = Depends(get_db),
@@ -33,7 +37,7 @@ def list_team_roles(
 # ============================================================
 # CREATE TEAM ROLE
 # ============================================================
-@router.post("/", response_model=TeamRoleOut, status_code=status.HTTP_201_CREATED)
+@router.post("", response_model=TeamRoleOut, status_code=status.HTTP_201_CREATED)
 def create_team_role(
     data: TeamRoleCreate,
     admin=Depends(get_current_admin),

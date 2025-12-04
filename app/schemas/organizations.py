@@ -2,8 +2,48 @@
 
 from pydantic import BaseModel, Field
 from uuid import UUID
-from typing import Optional
+from typing import Optional, List
 from datetime import datetime
+
+
+# ============================================================
+# Nested user output for team members
+# ============================================================
+
+class OrgUserOut(BaseModel):
+    id: UUID
+    username: str
+    email: Optional[str] = None
+
+    class Config:
+        from_attributes = True
+
+
+# ============================================================
+# Nested team member output
+# ============================================================
+
+class OrgTeamMemberOut(BaseModel):
+    id: UUID                 # TeamMember.id
+    user: OrgUserOut         # The actual user object
+
+    class Config:
+        from_attributes = True
+
+
+# ============================================================
+# Nested team output for organizations
+# ============================================================
+
+class OrgTeamOut(BaseModel):
+    id: UUID
+    name: str
+    color: Optional[str] = None
+
+    members: List[OrgTeamMemberOut] = []
+
+    class Config:
+        from_attributes = True
 
 
 # ============================================================
@@ -33,12 +73,15 @@ class OrgUpdate(BaseModel):
 
 
 # ============================================================
-# Output
+# Output (FINAL)
 # ============================================================
 
 class OrgOut(OrgBase):
     id: UUID
     created_at: datetime
+
+    # NEW: expose teams + nested members + their users
+    teams: List[OrgTeamOut] = []
 
     class Config:
         from_attributes = True

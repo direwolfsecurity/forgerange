@@ -17,10 +17,14 @@ from PIL import Image
 
 from app.db import get_db
 from app.core.security import get_current_admin
-from app.models.base_models import Team, Organization
+from app.models import Team, Organization
 from app.schemas.teams import TeamCreate, TeamUpdate, TeamOut
 
-router = APIRouter(tags=["Teams"])
+router = APIRouter(
+    prefix="/api/teams",
+    tags=["Teams"],
+)
+
 
 # Directory used for team logo uploads
 UPLOAD_DIR = Path("/opt/forgerange/uploads/team-logos")
@@ -30,7 +34,7 @@ UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 # ============================================================
 # LIST TEAMS
 # ============================================================
-@router.get("/", response_model=list[TeamOut])
+@router.get("", response_model=list[TeamOut])
 def list_teams(
     admin=Depends(get_current_admin),
     db: Session = Depends(get_db),
@@ -41,7 +45,7 @@ def list_teams(
 # ============================================================
 # CREATE TEAM  (org REQUIRED)
 # ============================================================
-@router.post("/", response_model=TeamOut, status_code=status.HTTP_201_CREATED)
+@router.post("", response_model=TeamOut, status_code=status.HTTP_201_CREATED)
 def create_team(
     data: TeamCreate,
     admin=Depends(get_current_admin),

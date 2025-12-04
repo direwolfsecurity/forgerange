@@ -1,20 +1,26 @@
+# app/routes/users.py
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from uuid import UUID
 
 from app.db import get_db
 from app.core.security import get_current_user, hash_password
-from app.models.base_models import User, Organization, Team, RoleType, TeamMember
+from app.models import User, Organization, Team, RoleType, TeamMember
 from app.schemas.users import UserCreate, UserOut, UserUpdate, UserPasswordUpdate
 
 
-router = APIRouter(tags=["Users"])
+router = APIRouter(
+    prefix="/api/users",
+    tags=["Users"],
+)
+
 
 
 # ============================================================
 # LIST USERS
 # ============================================================
-@router.get("/", response_model=list[UserOut])
+@router.get("", response_model=list[UserOut])
 def list_users(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -27,7 +33,7 @@ def list_users(
     # --------------------------
     # Admin → get all users
     # --------------------------
-    if current_user.role is RoleType.admin:
+    if current_user.role == RoleType.admin:
         users = (
             db.query(User)
             .order_by(User.username.asc())
@@ -37,7 +43,7 @@ def list_users(
     # --------------------------
     # Instructor → only same org
     # --------------------------
-    elif current_user.role is RoleType.instructor:
+    elif current_user.role == RoleType.instructor:
         users = (
             db.query(User)
             .filter(User.org_id == current_user.org_id)
@@ -57,18 +63,16 @@ def list_users(
             .filter(TeamMember.user_id == u.id)
             .all()
         )
-
         # Create dynamic attribute "teams" on the model instance
         u.teams = [m.team for m in memberships]
 
     return users
 
 
-
 # ============================================================
 # CREATE USER
 # ============================================================
-@router.post("/", response_model=UserOut, status_code=status.HTTP_201_CREATED)
+@router.post("", response_model=UserOut, status_code=status.HTTP_201_CREATED)
 def create_user(
     data: UserCreate,
     db: Session = Depends(get_db),
@@ -80,9 +84,9 @@ def create_user(
     Players/observers: forbidden
     """
     # Role enforcement
-    if current_user.role is RoleType.admin:
+    if current_user.role == RoleType.admin:
         pass
-    elif current_user.role is RoleType.instructor:
+    elif current_user.role == RoleType.instructor:
         if data.org_id != current_user.org_id:
             raise HTTPException(status_code=403, detail="Not enough permissions")
     else:
@@ -146,18 +150,16 @@ def get_user(
         raise HTTPException(status_code=404, detail="User not found")
 
     # RBAC
-    if current_user.role is RoleType.admin:
+    if current_user.role == RoleType.admin:
         memberships = db.query(TeamMember).filter(TeamMember.user_id == user.id).all()
         user.teams = [m.team for m in memberships]
-
         return user
 
-    if current_user.role is RoleType.instructor:
+    if current_user.role == RoleType.instructor:
         if user.org_id != current_user.org_id:
             raise HTTPException(status_code=403, detail="Not enough permissions")
         memberships = db.query(TeamMember).filter(TeamMember.user_id == user.id).all()
         user.teams = [m.team for m in memberships]
-
         return user
 
     raise HTTPException(status_code=403, detail="Not enough permissions")
@@ -178,9 +180,9 @@ def update_user(
         raise HTTPException(status_code=404, detail="User not found")
 
     # RBAC
-    if current_user.role is RoleType.admin:
+    if current_user.role == RoleType.admin:
         pass
-    elif current_user.role is RoleType.instructor:
+    elif current_user.role == RoleType.instructor:
         if user.org_id != current_user.org_id:
             raise HTTPException(status_code=403, detail="Not enough permissions")
     else:
@@ -232,9 +234,9 @@ def reset_password(
         raise HTTPException(status_code=404, detail="User not found")
 
     # RBAC
-    if current_user.role is RoleType.admin:
+    if current_user.role == RoleType.admin:
         pass
-    elif current_user.role is RoleType.instructor:
+    elif current_user.role == RoleType.instructor:
         if user.org_id != current_user.org_id:
             raise HTTPException(status_code=403, detail="Not enough permissions")
     else:
@@ -261,9 +263,9 @@ def delete_user(
         raise HTTPException(status_code=404, detail="User not found")
 
     # RBAC
-    if current_user.role is RoleType.admin:
+    if current_user.role == RoleType.admin:
         pass
-    elif current_user.role is RoleType.instructor:
+    elif current_user.role == RoleType.instructor:
         if user.org_id != current_user.org_id:
             raise HTTPException(status_code=403, detail="Not enough permissions")
     else:

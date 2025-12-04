@@ -6,14 +6,17 @@ from uuid import UUID
 
 from app.db import get_db
 from app.core.security import get_current_admin
-from app.models.base_models import Team, User, TeamMember, TeamRole
+from app.models import Team, User, TeamMember, TeamRole
 from app.schemas.team_members import (
     TeamMemberCreate,
     TeamMemberUpdate,
     TeamMemberOut,
 )
+router = APIRouter(
+    prefix="/api/teams",
+    tags=["Team Members"],
+)
 
-router = APIRouter(tags=["Team Members"], prefix="/teams")
 
 
 # ============================================================
