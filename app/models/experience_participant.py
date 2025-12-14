@@ -1,0 +1,43 @@
+# app/models/experience_participant.py
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+
+from sqlalchemy import Text, DateTime, ForeignKey
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .base import Base
+
+
+class ExperienceParticipant(Base):
+    __tablename__ = "experience_participants"
+    __table_args__ = {"schema": "forgerange"}
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+
+    experience_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("forgerange.experiences.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+    participant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("forgerange.participants.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+    role: Mapped[str] = mapped_column(Text, nullable=False, default="player")
+
+    joined_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=datetime.utcnow, nullable=False
+    )
+    left_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    experience = relationship("Experience", back_populates="participants")
+    participant = relationship("Participant", back_populates="experiences")

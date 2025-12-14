@@ -1,43 +1,38 @@
-# app/models/target.py
-
+from uuid import uuid4
+from sqlalchemy import (
+    Column, String, Text, Boolean, DateTime, Float
+)
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import relationship
 from datetime import datetime
-from typing import Optional, List
-import uuid
-
-from sqlalchemy import Text, DateTime, Numeric, Integer, ForeignKey, ARRAY
-from sqlalchemy.dialects.postgresql import UUID, INET
-from sqlalchemy.orm import Mapped, mapped_column, relationship
-
 from .base import Base
+
 
 class Target(Base):
     __tablename__ = "targets"
     __table_args__ = {"schema": "forgerange"}
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
 
-    hostname: Mapped[Optional[str]] = mapped_column(Text)
-    ip_address: Mapped[Optional[str]] = mapped_column(INET)
-    os: Mapped[Optional[str]] = mapped_column(Text)
-    cvss: Mapped[Optional[Numeric]] = mapped_column(Numeric)
-    cve: Mapped[Optional[str]] = mapped_column(Text)
+    name = Column(String, nullable=False)
+    description = Column(Text, nullable=True)
+    target_type = Column(String, nullable=False)
 
-    services: Mapped[Optional[List[str]]] = mapped_column(ARRAY(Text))
-    difficulty_level: Mapped[int] = mapped_column(Integer, default=1)
+    latitude = Column(Float, nullable=True)
+    longitude = Column(Float, nullable=True)
 
-    event_id: Mapped[Optional[uuid.UUID]] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("forgerange.events.id", ondelete="CASCADE"),
-    )
+    is_active = Column(Boolean, nullable=False, default=True)
 
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime, default=datetime.utcnow, nullable=False
-    )
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow)
 
-    mitre_tactic_id: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True))
-    mitre_technique_id: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True))
+    # Relationships
+    industries = relationship("TargetIndustry", back_populates="target", cascade="all, delete-orphan")
+    services = relationship("TargetService", back_populates="target", cascade="all, delete-orphan")
+    cves = relationship("TargetCVE", back_populates="target", cascade="all, delete-orphan")
 
-    event = relationship("Event", back_populates="targets", lazy="joined")
-    anchors = relationship("Anchor", back_populates="target", lazy="selectin")
+    proxmox_metadata = relationship("ProxmoxTargetMetadata", uselist=False, back_populates="target", cascade="all, delete-orphan")
+    ics_metadata = relationship("ICSTargetMetadata", uselist=False, back_populates="target", cascade="all, delete-orphan")
+
+    scoring = relationship("TargetScoring", uselist=False, back_populates="target", cascade="all, delete-orphan")
+    mitre = relationship("TargetMITRE", back_populates="target", cascade="all, delete-orphan")

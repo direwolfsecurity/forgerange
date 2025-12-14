@@ -16,27 +16,21 @@ class Event(Base):
     __tablename__ = "events"
     __table_args__ = {"schema": "forgerange"}
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    name = mapped_column(Text, nullable=False)
+    description = mapped_column(Text)
 
-    name: Mapped[str] = mapped_column(Text, nullable=False)
-    description: Mapped[Optional[str]] = mapped_column(Text)
+    start_time = mapped_column(DateTime)
+    end_time = mapped_column(DateTime)
 
-    start_time: Mapped[Optional[datetime]] = mapped_column(DateTime)
-    end_time: Mapped[Optional[datetime]] = mapped_column(DateTime)
+    phase = mapped_column(SQLEnum(EventPhase, name="event_phase", native_enum=False))
 
-    phase: Mapped[Optional[EventPhase]] = mapped_column(
-        SQLEnum(EventPhase, name="event_phase", native_enum=False)
-    )
+    created_at = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
 
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime, default=datetime.utcnow, nullable=False
-    )
+    mitre_technique_id = mapped_column(UUID(as_uuid=True))
+    mitre_tactic_id = mapped_column(UUID(as_uuid=True))
 
-    mitre_technique_id: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True))
-    mitre_tactic_id: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True))
+    is_active = mapped_column(Boolean, default=False, nullable=False)
 
-    is_active: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-
-    targets = relationship("Target", back_populates="event", lazy="selectin")
+    # IMPORTANT:
+    # Event should ONLY have a relationship to Experience, NOT TargetInstance

@@ -10,6 +10,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base
 
+
 class ProxmoxNode(Base):
     __tablename__ = "proxmox_nodes"
     __table_args__ = {"schema": "forgerange"}

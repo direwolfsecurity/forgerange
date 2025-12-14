@@ -10,9 +10,22 @@ from .team_role import TeamRole
 from .team_member import TeamMember
 from .user import User
 
-# Range domain
-from .event import Event
+# Target system (must come BEFORE Event)
 from .target import Target
+from .industry import Industry
+from .service import Service
+from .cve import CVE
+from .target_industry import TargetIndustry
+from .target_service import TargetService
+from .target_cve import TargetCVE
+from .target_scoring import TargetScoring
+from .target_mitre import TargetMITRE
+
+from .ics_metadata import ICSTargetMetadata
+from .proxmox_target_metadata import ProxmoxTargetMetadata
+
+# Range domain (Event depends on Target)
+from .event import Event
 from .anchor import Anchor
 from .events_log import EventsLog
 
@@ -28,6 +41,14 @@ from .xapi_verb import XapiVerb
 
 # Infra
 from .proxmox_node import ProxmoxNode
+
+# NEW: Experience architecture
+from .experience import Experience
+from .participant import Participant
+from .experience_participant import ExperienceParticipant
+from .target_instance import TargetInstance
+from .experience_assignment import ExperienceAssignment
+
 
 __all__ = [
     "Base",
@@ -49,4 +70,11 @@ __all__ = [
     "XapiExtension",
     "XapiVerb",
     "ProxmoxNode",
+    # New:
+    "Experience",
+    "Participant",
+    "ExperienceParticipant",
+    "TargetInstance",
+    "ExperienceAssignment",
 ]
+
