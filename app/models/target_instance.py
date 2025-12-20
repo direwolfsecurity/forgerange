@@ -1,6 +1,7 @@
 # app/models/target_instance.py
 
 from __future__ import annotations
+from typing import TYPE_CHECKING
 
 import uuid
 from datetime import datetime

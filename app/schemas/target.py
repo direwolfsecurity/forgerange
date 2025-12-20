@@ -1,38 +1,56 @@
 from uuid import UUID
 from datetime import datetime
-from pydantic import BaseModel, IPvAnyAddress
-from typing import List
+from typing import Optional, List
+
+from pydantic import BaseModel
+
 
 class TargetBase(BaseModel):
-    hostname: str | None = None
-    ip_address: IPvAnyAddress | None = None
-    os: str | None = None
-    cvss: float | None = None
-    cve: str | None = None
-    services: List[str] | None = None
-    difficulty_level: int = 1
-    event_id: UUID | None = None
-    mitre_tactic_id: UUID | None = None
-    mitre_technique_id: UUID | None = None
+    """
+    Core universal target fields, aligned with the `targets` table.
+    """
+    name: str
+    description: Optional[str] = None
+    target_type: str
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    is_active: bool = True
+
 
 class TargetCreate(TargetBase):
-    pass
+    """
+    Payload for creating a target.
+    Allows optional initial industry assignments.
+    """
+    industry_ids: Optional[List[UUID]] = None
+
 
 class TargetUpdate(BaseModel):
-    hostname: str | None = None
-    ip_address: IPvAnyAddress | None = None
-    os: str | None = None
-    cvss: float | None = None
-    cve: str | None = None
-    services: List[str] | None = None
-    difficulty_level: int | None = None
-    event_id: UUID | None = None
-    mitre_tactic_id: UUID | None = None
-    mitre_technique_id: UUID | None = None
+    """
+    Payload for updating a target.
+    All fields optional to support partial updates.
+    """
+    name: Optional[str] = None
+    description: Optional[str] = None
+    target_type: Optional[str] = None
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    is_active: Optional[bool] = None
+
+    # Replace industries if provided
+    industry_ids: Optional[List[UUID]] = None
+
 
 class TargetOut(TargetBase):
+    """
+    Read model for targets.
+    For now this includes the core fields and timestamps.
+    Nested metadata (industries, services, etc.) will be added later
+    as dedicated read models once the relationships are finalized.
+    """
     id: UUID
     created_at: datetime
+    updated_at: datetime
 
     class Config:
         from_attributes = True

@@ -49,6 +49,10 @@ from .experience_participant import ExperienceParticipant
 from .target_instance import TargetInstance
 from .experience_assignment import ExperienceAssignment
 
+from .anchor import Anchor
+from .anchor_rule import AnchorRule
+from .anchor_award import AnchorAward
+
 
 __all__ = [
     "Base",

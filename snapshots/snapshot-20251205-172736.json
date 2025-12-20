@@ -1,0 +1,534 @@
+{
+  "entries": [
+    {
+      "hash": "181fc3219105",
+      "path": "LICENSE.md"
+    },
+    {
+      "hash": "ed67733d86d7",
+      "path": "README.md"
+    },
+    {
+      "hash": "3a6e9b16c595",
+      "path": "app/README.md"
+    },
+    {
+      "hash": "e3b0c44298fc",
+      "path": "app/__init__.py"
+    },
+    {
+      "hash": "1c466278af02",
+      "path": "app/config.py"
+    },
+    {
+      "hash": "5afe6726bd92",
+      "path": "app/core/security.py"
+    },
+    {
+      "hash": "3f329711024b",
+      "path": "app/db.py"
+    },
+    {
+      "hash": "79f56e2f54df",
+      "path": "app/main.py"
+    },
+    {
+      "hash": "c049fed6ef0d",
+      "path": "app/models/__init__.py"
+    },
+    {
+      "hash": "0062f1e42f74",
+      "path": "app/models/anchor.py"
+    },
+    {
+      "hash": "1aa9d14f873d",
+      "path": "app/models/base.py"
+    },
+    {
+      "hash": "18b141c1d665",
+      "path": "app/models/capture.py"
+    },
+    {
+      "hash": "2ae6024e106a",
+      "path": "app/models/enums.py"
+    },
+    {
+      "hash": "07ded2026ecc",
+      "path": "app/models/event.py"
+    },
+    {
+      "hash": "f343eacb41e3",
+      "path": "app/models/events_log.py"
+    },
+    {
+      "hash": "6b40483b0ad4",
+      "path": "app/models/lrs_connection.py"
+    },
+    {
+      "hash": "393fab08c6d2",
+      "path": "app/models/organization.py"
+    },
+    {
+      "hash": "23ef127f7a87",
+      "path": "app/models/proxmox_node.py"
+    },
+    {
+      "hash": "87282402a6a8",
+      "path": "app/models/target.py"
+    },
+    {
+      "hash": "9fd1ee424f04",
+      "path": "app/models/team.py"
+    },
+    {
+      "hash": "78c91b8a9152",
+      "path": "app/models/team_member.py"
+    },
+    {
+      "hash": "bcffa54fcebc",
+      "path": "app/models/team_role.py"
+    },
+    {
+      "hash": "9ad1883a3939",
+      "path": "app/models/user.py"
+    },
+    {
+      "hash": "45cf40ba3695",
+      "path": "app/models/xapi_activity.py"
+    },
+    {
+      "hash": "2e9868ee4736",
+      "path": "app/models/xapi_extension.py"
+    },
+    {
+      "hash": "3f388b7b034f",
+      "path": "app/models/xapi_profile.py"
+    },
+    {
+      "hash": "7def01e4eba8",
+      "path": "app/models/xapi_verb.py"
+    },
+    {
+      "hash": "8e15906c3c4a",
+      "path": "app/models_bridge.py"
+    },
+    {
+      "hash": "b1ab68682e32",
+      "path": "app/routes/_utils.py"
+    },
+    {
+      "hash": "333e62c700a0",
+      "path": "app/routes/anchors.py"
+    },
+    {
+      "hash": "6f282884a0bc",
+      "path": "app/routes/auth.py"
+    },
+    {
+      "hash": "7d89ba7446bd",
+      "path": "app/routes/event.py"
+    },
+    {
+      "hash": "1c043e68eb84",
+      "path": "app/routes/organizations.py"
+    },
+    {
+      "hash": "87808619e44a",
+      "path": "app/routes/proxmox.py"
+    },
+    {
+      "hash": "c2173399f520",
+      "path": "app/routes/target.py"
+    },
+    {
+      "hash": "45c0099682dc",
+      "path": "app/routes/team_members.py"
+    },
+    {
+      "hash": "198ce68fe179",
+      "path": "app/routes/team_roles.py"
+    },
+    {
+      "hash": "57f3db543ae5",
+      "path": "app/routes/teams.py"
+    },
+    {
+      "hash": "7459478f0f21",
+      "path": "app/routes/users.py"
+    },
+    {
+      "hash": "69bacbc2e210",
+      "path": "app/schemas/anchor.py"
+    },
+    {
+      "hash": "3b2cd9919285",
+      "path": "app/schemas/auth.py"
+    },
+    {
+      "hash": "7d4c68f3dda5",
+      "path": "app/schemas/event.py"
+    },
+    {
+      "hash": "e8c5ac406171",
+      "path": "app/schemas/organizations.py"
+    },
+    {
+      "hash": "8a0b855fa5b7",
+      "path": "app/schemas/proxmox.py"
+    },
+    {
+      "hash": "0364d50a47ca",
+      "path": "app/schemas/target.py"
+    },
+    {
+      "hash": "7eb3d38967d1",
+      "path": "app/schemas/team_members.py"
+    },
+    {
+      "hash": "875d1e5e8f9e",
+      "path": "app/schemas/team_roles.py"
+    },
+    {
+      "hash": "c8e839ef755f",
+      "path": "app/schemas/teams.py"
+    },
+    {
+      "hash": "aa934aa46ecc",
+      "path": "app/schemas/users.py"
+    },
+    {
+      "hash": "752c171769b1",
+      "path": "app/utils/email_validation.py"
+    },
+    {
+      "hash": "2070272ec4b6",
+      "path": "app/utils/security.py"
+    },
+    {
+      "hash": "e3e76734278f",
+      "path": "docs/agentic_cheat_sheet.md"
+    },
+    {
+      "hash": "60b55ff7df79",
+      "path": "frontend/README.md"
+    },
+    {
+      "hash": "8397663f8ee0",
+      "path": "frontend/app/admin/AdminShell.tsx"
+    },
+    {
+      "hash": "1aeefe44c795",
+      "path": "frontend/app/admin/layout.tsx"
+    },
+    {
+      "hash": "c5a9e51a4ec9",
+      "path": "frontend/app/admin/organizations/page.tsx"
+    },
+    {
+      "hash": "caec7b0cc2ac",
+      "path": "frontend/app/admin/page.tsx"
+    },
+    {
+      "hash": "d4140f502832",
+      "path": "frontend/app/admin/proxmox/page.tsx"
+    },
+    {
+      "hash": "54e9904e02b4",
+      "path": "frontend/app/admin/team_roles/page.tsx"
+    },
+    {
+      "hash": "76edfe284218",
+      "path": "frontend/app/admin/teams/[team_id]/page.tsx"
+    },
+    {
+      "hash": "2bcdbb83ee1d",
+      "path": "frontend/app/admin/teams/page.tsx"
+    },
+    {
+      "hash": "05adbb38cfcb",
+      "path": "frontend/app/admin/users/page.tsx"
+    },
+    {
+      "hash": "a2a41cc00999",
+      "path": "frontend/app/layout.tsx"
+    },
+    {
+      "hash": "c4bd8ad8ae8a",
+      "path": "frontend/app/login/page.tsx"
+    },
+    {
+      "hash": "6f2bcc778b78",
+      "path": "frontend/app/page.tsx"
+    },
+    {
+      "hash": "049358878645",
+      "path": "frontend/components.json"
+    },
+    {
+      "hash": "2b36d36bec97",
+      "path": "frontend/components/admin/AdminSidebar.tsx"
+    },
+    {
+      "hash": "4f4897316474",
+      "path": "frontend/components/forge-identicons.tsx"
+    },
+    {
+      "hash": "f74e8d91c79c",
+      "path": "frontend/components/hex/HexTile.tsx"
+    },
+    {
+      "hash": "6542bcc2acc0",
+      "path": "frontend/components/hex/HexTileGrid.tsx"
+    },
+    {
+      "hash": "075edb273edc",
+      "path": "frontend/components/hex/HexTileSmall.tsx"
+    },
+    {
+      "hash": "91cdf7ffd2f5",
+      "path": "frontend/components/navigation/AdminSidebar.tsx"
+    },
+    {
+      "hash": "6b64b14bc68c",
+      "path": "frontend/components/navigation/AdminTopbar.tsx"
+    },
+    {
+      "hash": "040e45a59d55",
+      "path": "frontend/components/navigation/UserMenu.tsx"
+    },
+    {
+      "hash": "43f10c0a31b0",
+      "path": "frontend/components/ui/ForgeSelect.tsx"
+    },
+    {
+      "hash": "7251e973cc68",
+      "path": "frontend/components/ui/accordion.tsx"
+    },
+    {
+      "hash": "e8672934f1c3",
+      "path": "frontend/components/ui/avatar.tsx"
+    },
+    {
+      "hash": "e7455feb113b",
+      "path": "frontend/components/ui/badge.tsx"
+    },
+    {
+      "hash": "c164e6da20f6",
+      "path": "frontend/components/ui/button.tsx"
+    },
+    {
+      "hash": "ada87f3943b0",
+      "path": "frontend/components/ui/card.tsx"
+    },
+    {
+      "hash": "491a87bfae8f",
+      "path": "frontend/components/ui/dialog-base.tsx"
+    },
+    {
+      "hash": "256fa86d5889",
+      "path": "frontend/components/ui/dialog.tsx"
+    },
+    {
+      "hash": "0c9464ed4f95",
+      "path": "frontend/components/ui/drawer-base.tsx"
+    },
+    {
+      "hash": "ed9b17027eff",
+      "path": "frontend/components/ui/drawer.tsx"
+    },
+    {
+      "hash": "e1564b091236",
+      "path": "frontend/components/ui/dropdown-menu.tsx"
+    },
+    {
+      "hash": "b41b4b10f5e1",
+      "path": "frontend/components/ui/form.tsx"
+    },
+    {
+      "hash": "e2f98d1b8d5b",
+      "path": "frontend/components/ui/input.tsx"
+    },
+    {
+      "hash": "9ec42c8a57e8",
+      "path": "frontend/components/ui/label.tsx"
+    },
+    {
+      "hash": "301147707395",
+      "path": "frontend/components/ui/neon-button.tsx"
+    },
+    {
+      "hash": "08e567b3d938",
+      "path": "frontend/components/ui/pagination.tsx"
+    },
+    {
+      "hash": "1c5d0b242d05",
+      "path": "frontend/components/ui/scroll-area.tsx"
+    },
+    {
+      "hash": "862cfaa50496",
+      "path": "frontend/components/ui/select-base.tsx"
+    },
+    {
+      "hash": "3131feefa094",
+      "path": "frontend/components/ui/select-shadcn.tsx"
+    },
+    {
+      "hash": "935587cf082d",
+      "path": "frontend/components/ui/select.tsx"
+    },
+    {
+      "hash": "e9dddbd8dbbc",
+      "path": "frontend/components/ui/separator.tsx"
+    },
+    {
+      "hash": "3d6a560c635f",
+      "path": "frontend/components/ui/sheet-base.tsx"
+    },
+    {
+      "hash": "cbabd8cd322f",
+      "path": "frontend/components/ui/sheet.tsx"
+    },
+    {
+      "hash": "17f2390d98e8",
+      "path": "frontend/components/ui/switch.tsx"
+    },
+    {
+      "hash": "96072211d450",
+      "path": "frontend/components/ui/table-toolbar.tsx"
+    },
+    {
+      "hash": "3b555589bd78",
+      "path": "frontend/components/ui/table.tsx"
+    },
+    {
+      "hash": "c2e6dfef75a5",
+      "path": "frontend/components/ui/tabs.tsx"
+    },
+    {
+      "hash": "2645233eedc3",
+      "path": "frontend/components/ui/textarea.tsx"
+    },
+    {
+      "hash": "cbc12f408644",
+      "path": "frontend/components/ui/tooltip.tsx"
+    },
+    {
+      "hash": "361e33efc8f8",
+      "path": "frontend/lib/api/auth.ts"
+    },
+    {
+      "hash": "594893487665",
+      "path": "frontend/lib/api/client.ts"
+    },
+    {
+      "hash": "f388494ae5fc",
+      "path": "frontend/lib/api/index.ts"
+    },
+    {
+      "hash": "b314080e589b",
+      "path": "frontend/lib/api/orgs.ts"
+    },
+    {
+      "hash": "0131a4939aa9",
+      "path": "frontend/lib/api/proxmox.ts"
+    },
+    {
+      "hash": "c44deb1f90e7",
+      "path": "frontend/lib/api/team_members.ts"
+    },
+    {
+      "hash": "64583ed2b337",
+      "path": "frontend/lib/api/team_roles.ts"
+    },
+    {
+      "hash": "10e0e0a14c41",
+      "path": "frontend/lib/api/teams.ts"
+    },
+    {
+      "hash": "62f2123a3389",
+      "path": "frontend/lib/api/users.ts"
+    },
+    {
+      "hash": "ec0a78748db0",
+      "path": "frontend/lib/identicons.ts"
+    },
+    {
+      "hash": "0e80dc8658ca",
+      "path": "frontend/lib/nav/admin-nav.ts"
+    },
+    {
+      "hash": "08e8c9475ab7",
+      "path": "frontend/lib/types.ts"
+    },
+    {
+      "hash": "7c8c3dfc0cdd",
+      "path": "frontend/lib/utils.ts"
+    },
+    {
+      "hash": "14d501217632",
+      "path": "frontend/lib/validation.ts"
+    },
+    {
+      "hash": "0c98d8b0e502",
+      "path": "frontend/middleware.ts"
+    },
+    {
+      "hash": "7ad303e40d4f",
+      "path": "frontend/next-env.d.ts"
+    },
+    {
+      "hash": "db3ef02082bc",
+      "path": "frontend/next.config.ts"
+    },
+    {
+      "hash": "a02c87928dfd",
+      "path": "frontend/package-lock.json"
+    },
+    {
+      "hash": "b97b29590cb4",
+      "path": "frontend/package.json"
+    },
+    {
+      "hash": "5ccbe911fc04",
+      "path": "frontend/tailwind.config.ts"
+    },
+    {
+      "hash": "e2b57048d11d",
+      "path": "frontend/tsconfig.json"
+    },
+    {
+      "hash": "4cc4c23e54fb",
+      "path": "migrations/env.py"
+    },
+    {
+      "hash": "7c5e68b547b5",
+      "path": "migrations/versions/9331419e32d6_initial_baseline_rebuild.py"
+    },
+    {
+      "hash": "d47f861cebe5",
+      "path": "migrations/versions/fb6245e2cc35_make_user_name_email_nullable.py"
+    },
+    {
+      "hash": "0714aec779d1",
+      "path": "package-lock.json"
+    },
+    {
+      "hash": "7d27cf9c700e",
+      "path": "scripts/assert_backend.py"
+    },
+    {
+      "hash": "9207ed8fd573",
+      "path": "scripts/snapshot.py"
+    },
+    {
+      "hash": "f3ebdeba8ad6",
+      "path": "snapshots/snapshot-20251204-144846.json"
+    },
+    {
+      "hash": "a02111a7d8e5",
+      "path": "specs/api_spec.md"
+    }
+  ],
+  "generated_at": "2025-12-05T17:27:36.940452Z",
+  "root": "/opt/forgerange"
+}

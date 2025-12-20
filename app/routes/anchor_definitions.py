@@ -1,0 +1,102 @@
+# app/routes/anchor_definitions.py
+
+from uuid import UUID
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+from sqlalchemy import select
+
+from app.db import get_db
+from app.core.security import get_current_admin
+from app.models.anchor import Anchor
+from app.models.experience import Experience
+from app.schemas.anchor_definition import (
+    AnchorDefinitionOut,
+    AnchorDefinitionCreate,
+    AnchorDefinitionUpdate,
+)
+
+router = APIRouter(
+    prefix="/api/anchors",
+    tags=["Anchors"],
+)
+
+
+@router.get(
+    "/experiences/{experience_id}",
+    response_model=list[AnchorDefinitionOut],
+)
+def list_anchors_for_experience(
+    experience_id: UUID,
+    db: Session = Depends(get_db),
+    _user=Depends(get_current_admin),
+):
+    rows = db.execute(
+        select(Anchor)
+        .where(Anchor.experience_id == experience_id)
+        .order_by(Anchor.created_at.asc())
+    ).scalars().all()
+
+    return [
+        AnchorDefinitionOut.model_validate(r, from_attributes=True)
+        for r in rows
+    ]
+
+
+@router.post(
+    "",
+    response_model=AnchorDefinitionOut,
+    status_code=201,
+)
+def create_anchor_definition(
+    data: AnchorDefinitionCreate,
+    db: Session = Depends(get_db),
+    _user=Depends(get_current_admin),
+):
+    # Ensure experience exists
+    if not db.execute(
+        select(Experience.id).where(Experience.id == data.experience_id)
+    ).first():
+        raise HTTPException(status_code=400, detail="Unknown experience_id")
+
+    # Enforce unique (experience_id, key)
+    exists = db.execute(
+        select(Anchor.id).where(
+            Anchor.experience_id == data.experience_id,
+            Anchor.key == data.key,
+        )
+    ).first()
+
+    if exists:
+        raise HTTPException(
+            status_code=409,
+            detail="Anchor key already exists for this experience",
+        )
+
+    anchor = Anchor(**data.model_dump())
+    db.add(anchor)
+    db.commit()
+    db.refresh(anchor)
+
+    return AnchorDefinitionOut.model_validate(anchor, from_attributes=True)
+
+
+@router.patch(
+    "/{anchor_id}",
+    response_model=AnchorDefinitionOut,
+)
+def update_anchor_definition(
+    anchor_id: UUID,
+    data: AnchorDefinitionUpdate,
+    db: Session = Depends(get_db),
+    _user=Depends(get_current_admin),
+):
+    anchor = db.get(Anchor, anchor_id)
+    if not anchor:
+        raise HTTPException(status_code=404, detail="Anchor not found")
+
+    for k, v in data.model_dump(exclude_unset=True).items():
+        setattr(anchor, k, v)
+
+    db.commit()
+    db.refresh(anchor)
+    return AnchorDefinitionOut.model_validate(anchor, from_attributes=True)

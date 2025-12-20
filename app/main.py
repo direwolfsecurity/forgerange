@@ -10,13 +10,23 @@ from fastapi.staticfiles import StaticFiles
 from app.routes import auth
 from app.routes import users
 from app.routes import teams
-from app.routes import anchors as anchor_routes
+from app.routes import anchor_definitions as anchor_routes
 from app.routes import event
-from app.routes import target as target_routes
+from app.routes import targets
 from app.routes import proxmox
 from app.routes import organizations
 from app.routes import team_roles
 from app.routes import team_members
+from app.routes import dictionaries
+# Ensure model modules import so SQLAlchemy registers them
+from app.models import Experience, Participant, ExperienceParticipant, TargetInstance, ExperienceAssignment
+from app.routes import experiences, participants, experience_assignments
+from app.routes import target_templates, target_instances
+from app.routes import provision
+from app.routes.evidence import router as evidence_router
+from app.routes.anchor_awards import router as anchor_awards_router
+from app.routes.anchor_definitions import router as anchor_definitions_router
+from app.routes.anchors_read import router as anchors_read_router
 
 app = FastAPI(title="ForgeRange Backend", version="2.2")
 
@@ -65,13 +75,25 @@ app.mount(
 app.include_router(auth.router, tags=["Auth"])
 app.include_router(users.router, tags=["Users"])
 app.include_router(teams.router, tags=["Teams"])
-app.include_router(anchor_routes.router, tags=["Anchors"])
+#app.include_router(anchor_routes.router, tags=["Anchors"])
 app.include_router(event.router, tags=["Events"])
-app.include_router(target_routes.router, tags=["Targets"])
+app.include_router(targets.router, tags=["Targets"])
 app.include_router(proxmox.router, tags=["Proxmox"])
 app.include_router(organizations.router, tags=["Organizations"])
 app.include_router(team_roles.router, tags=["Team Roles"])
 app.include_router(team_members.router, tags=["Team Members"])
+app.include_router(dictionaries.router, tags=["Dictionaries"])
+app.include_router(experiences.router)
+app.include_router(participants.router)
+app.include_router(experience_assignments.router)
+app.include_router(target_templates.router)
+app.include_router(target_instances.router)
+app.include_router(provision.router)
+app.include_router(evidence_router)
+app.include_router(anchor_awards_router)
+app.include_router(anchor_definitions_router)
+app.include_router(anchors_read_router)
+
 
 
 # ----------------------------------------
