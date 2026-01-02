@@ -9,6 +9,9 @@ from jose import jwt, JWTError
 from passlib.context import CryptContext
 from sqlalchemy.orm import Session
 from cryptography.fernet import Fernet, InvalidToken
+from typing import Iterable, Callable, TypeVar, Optional
+from fastapi import HTTPException, status
+from sqlalchemy.orm import Query
 
 from app.db import get_db
 from app.models import User, RoleType
@@ -117,6 +120,61 @@ def get_current_admin(user: User = Depends(get_current_user)) -> User:
     if user.role != RoleType.admin:
         raise HTTPException(status_code=403, detail="Admin privileges required")
     return user
+
+T = TypeVar("T")
+
+def require_roles(*allowed_roles: RoleType) -> Callable[[User], User]:
+    """
+    Dependency factory:
+      current_user = Depends(require_roles(RoleType.admin, RoleType.instructor))
+    """
+    def _dep(user: User = Depends(get_current_user)) -> User:
+        if user.role not in allowed_roles:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Insufficient privileges",
+            )
+        return user
+    return _dep
+
+
+def is_admin(user: User) -> bool:
+    return user.role == RoleType.admin
+
+
+def require_user_has_org(user: User) -> None:
+    # If org_id can ever be null (e.g., superadmin), decide policy here.
+    if getattr(user, "org_id", None) is None and not is_admin(user):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="User is not assigned to an organization",
+        )
+
+
+def require_same_org(resource_org_id: UUID, user: User) -> None:
+    """
+    Enforce org boundary. Use 404 to avoid leaking existence across orgs.
+    """
+    if is_admin(user):
+        return
+    require_user_has_org(user)
+    if resource_org_id != user.org_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+
+
+def scoped_query(db: Session, model, user: User) -> Query:
+    """
+    Apply org scoping to collection queries where the model has org_id.
+    Admin gets full visibility. Instructor gets org-only. Others denied.
+    """
+    if is_admin(user):
+        return db.query(model)
+
+    if user.role == RoleType.instructor:
+        require_user_has_org(user)
+        return db.query(model).filter(model.org_id == user.org_id)
+
+    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
 
 
 # ================================================================

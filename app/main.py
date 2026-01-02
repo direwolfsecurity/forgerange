@@ -27,6 +27,13 @@ from app.routes.evidence import router as evidence_router
 from app.routes.anchor_awards import router as anchor_awards_router
 from app.routes.anchor_definitions import router as anchor_definitions_router
 from app.routes.anchors_read import router as anchors_read_router
+from app.routes.read import anchors as read_anchors
+from app.routes import anchor_awards
+from app.routes.read import anchor_proposals as read_anchor_proposals
+from app.routes.read import skills as read_skills
+
+
+
 
 app = FastAPI(title="ForgeRange Backend", version="2.2")
 
@@ -72,7 +79,8 @@ app.mount(
 # ----------------------------------------
 # ROUTER MOUNT POINTS
 # ----------------------------------------
-app.include_router(auth.router, tags=["Auth"])
+#app.include_router(auth.router, tags=["Auth"])
+app.include_router(auth.router)
 app.include_router(users.router, tags=["Users"])
 app.include_router(teams.router, tags=["Teams"])
 #app.include_router(anchor_routes.router, tags=["Anchors"])
@@ -93,7 +101,10 @@ app.include_router(evidence_router)
 app.include_router(anchor_awards_router)
 app.include_router(anchor_definitions_router)
 app.include_router(anchors_read_router)
-
+app.include_router(read_anchors.router)
+app.include_router(anchor_awards.router)
+app.include_router(read_anchor_proposals.router)
+app.include_router(read_skills.router)
 
 
 # ----------------------------------------

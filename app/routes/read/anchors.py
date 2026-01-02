@@ -1,0 +1,175 @@
+# app/routes/read/anchors.py
+
+from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
+from sqlalchemy import text
+from uuid import UUID
+
+from app.db import get_db
+from app.core.security import require_roles
+from app.models.enums import RoleType
+from app.schemas.read.anchors import (
+    AnchorProgressOut,
+    AnchorTraceRowOut,
+    ExperienceStateOut,
+)
+
+router = APIRouter(prefix="/api/read", tags=["read"])
+
+
+@router.get(
+    "/experiences/{experience_id}/participants/{participant_id}/anchors",
+    response_model=list[AnchorProgressOut],
+)
+def get_anchor_progress(
+    experience_id: UUID,
+    participant_id: UUID,
+    db: Session = Depends(get_db),
+    _user=Depends(require_roles(RoleType.admin, RoleType.instructor)),
+):
+    query = text("""
+        SELECT
+            a.id                         AS anchor_id,
+            a.key                        AS anchor_key,
+            a.name                       AS anchor_name,
+            a.description                AS anchor_description,
+
+            (aa.id IS NOT NULL)          AS awarded,
+            aa.awarded_at                AS awarded_at,
+
+            aa.evidence_record_id        AS evidence_record_id,
+            er.statement_timestamp       AS evidence_statement_timestamp,
+
+            COUNT(ar.id)                 AS rule_count
+
+        FROM anchors a
+
+        LEFT JOIN anchor_awards aa
+            ON aa.anchor_id = a.id
+           AND aa.participant_id = :participant_id
+
+        LEFT JOIN evidence_records er
+            ON er.id = aa.evidence_record_id
+
+        LEFT JOIN anchor_rules ar
+            ON ar.anchor_id = a.id
+
+        WHERE a.experience_id = :experience_id
+          AND a.enabled = TRUE
+
+        GROUP BY
+            a.id,
+            a.key,
+            a.name,
+            a.description,
+            aa.id,
+            aa.awarded_at,
+            aa.evidence_record_id,
+            er.statement_timestamp
+
+        ORDER BY a.created_at ASC;
+    """)
+
+    return db.execute(
+        query,
+        {
+            "experience_id": experience_id,
+            "participant_id": participant_id,
+        },
+    ).mappings().all()
+
+
+@router.get(
+    "/anchor-awards/{anchor_award_id}/trace",
+    response_model=list[AnchorTraceRowOut],
+)
+def get_anchor_trace(
+    anchor_award_id: UUID,
+    db: Session = Depends(get_db),
+    _user=Depends(require_roles(RoleType.admin, RoleType.instructor)),
+):
+    query = text("""
+        SELECT
+            aa.id                     AS anchor_award_id,
+            aa.awarded_at,
+
+            a.id                      AS anchor_id,
+            a.key                     AS anchor_key,
+            a.name                    AS anchor_name,
+
+            er.id                     AS evidence_record_id,
+            er.verb_iri,
+            er.object_iri,
+            er.statement_timestamp,
+            er.target_instance_id,
+
+            ar.id                     AS rule_id,
+            ar.match_verb_iri,
+            ar.match_object_iri_prefix,
+            ar.target_instance_id     AS rule_target_instance_id,
+            ar.require_target_instance_id
+
+        FROM anchor_awards aa
+
+        JOIN anchors a
+            ON a.id = aa.anchor_id
+
+        LEFT JOIN evidence_records er
+            ON er.id = aa.evidence_record_id
+
+        LEFT JOIN anchor_rules ar
+            ON ar.anchor_id = a.id
+
+        WHERE aa.id = :anchor_award_id
+        ORDER BY ar.created_at ASC;
+    """)
+
+    return db.execute(
+        query,
+        {"anchor_award_id": anchor_award_id},
+    ).mappings().all()
+
+
+@router.get(
+    "/experiences/{experience_id}/participants/{participant_id}/state",
+    response_model=ExperienceStateOut,
+)
+def get_experience_state(
+    experience_id: UUID,
+    participant_id: UUID,
+    db: Session = Depends(get_db),
+    _user=Depends(require_roles(RoleType.admin, RoleType.instructor)),
+):
+    query = text("""
+        SELECT
+            CASE
+                WHEN NOT EXISTS (
+                    SELECT 1
+                    FROM evidence_records er
+                    WHERE er.experience_id = :experience_id
+                      AND er.participant_id = :participant_id
+                )
+                THEN 'not_started'
+
+                WHEN EXISTS (
+                    SELECT 1
+                    FROM anchor_awards aa
+                    JOIN anchors a
+                      ON a.id = aa.anchor_id
+                    WHERE a.experience_id = :experience_id
+                      AND a.key = 'completion'
+                      AND aa.participant_id = :participant_id
+                )
+                THEN 'completed'
+
+                ELSE 'in_progress'
+            END AS experience_state;
+    """)
+
+    return db.execute(
+        query,
+        {
+            "experience_id": experience_id,
+            "participant_id": participant_id,
+        },
+    ).mappings().one()

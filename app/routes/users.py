@@ -1,14 +1,26 @@
-# app/routes/users.py
+from __future__ import annotations
+
+from uuid import UUID
+from typing import Dict, List
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.orm import Session
-from uuid import UUID
+from sqlalchemy.orm import Session, joinedload
 
 from app.db import get_db
 from app.core.security import get_current_user, hash_password
-from app.models import User, Organization, Team, RoleType, TeamMember
-from app.schemas.users import UserCreate, UserOut, UserUpdate, UserPasswordUpdate
-
+from app.core.policies import (
+    assert_platform_admin,
+    assert_can_read_directory,
+    assert_can_write_directory,
+    assert_org_context_or_platform_admin,
+)
+from app.models import User, Organization, RoleType, TeamMember
+from app.schemas.users import (
+    UserCreate,
+    UserOut,
+    UserUpdate,
+    UserPasswordUpdate,
+)
 
 router = APIRouter(
     prefix="/api/users",
@@ -16,116 +28,121 @@ router = APIRouter(
 )
 
 
+# ------------------------------------------------------------
+# Helper: attach teams
+# ------------------------------------------------------------
+
+def _attach_teams(db: Session, users: list[User]) -> None:
+    if not users:
+        return
+
+    user_ids = [u.id for u in users]
+
+    memberships = (
+        db.query(TeamMember)
+        .options(joinedload(TeamMember.team))
+        .filter(TeamMember.user_id.in_(user_ids))
+        .all()
+    )
+
+    teams_by_user: Dict[UUID, List] = {}
+    for m in memberships:
+        teams_by_user.setdefault(m.user_id, []).append(m.team)
+
+    for u in users:
+        u.teams = teams_by_user.get(u.id, [])
+
 
 # ============================================================
-# LIST USERS
+# GET /api/users — list users
 # ============================================================
+
 @router.get("", response_model=list[UserOut])
 def list_users(
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
 ):
-    """
-    - Admin: sees ALL users
-    - Instructor: sees only users in their org
-    """
+    # Allow org-scoped users OR platform admin
+    assert_org_context_or_platform_admin(user)
 
-    # --------------------------
-    # Admin → get all users
-    # --------------------------
-    if current_user.role == RoleType.admin:
+    # Platform admin sees all users
+    try:
+        assert_platform_admin(user)
+        users = db.query(User).order_by(User.username.asc()).all()
+    except HTTPException:
+        # Org-scoped directory read
+        assert_can_read_directory(user=user, org_id=user.org_id)
+
         users = (
             db.query(User)
+            .filter(User.org_id == user.org_id)
             .order_by(User.username.asc())
             .all()
         )
 
-    # --------------------------
-    # Instructor → only same org
-    # --------------------------
-    elif current_user.role == RoleType.instructor:
-        users = (
-            db.query(User)
-            .filter(User.org_id == current_user.org_id)
-            .order_by(User.username.asc())
-            .all()
-        )
-
-    else:
-        raise HTTPException(status_code=403, detail="Not enough permissions")
-
-    # --------------------------
-    # Attach computed team list
-    # --------------------------
-    for u in users:
-        memberships = (
-            db.query(TeamMember)
-            .filter(TeamMember.user_id == u.id)
-            .all()
-        )
-        # Create dynamic attribute "teams" on the model instance
-        u.teams = [m.team for m in memberships]
-
+    _attach_teams(db, users)
     return users
 
 
+
 # ============================================================
-# CREATE USER
+# POST /api/users — create user
 # ============================================================
+
 @router.post("", response_model=UserOut, status_code=status.HTTP_201_CREATED)
 def create_user(
     data: UserCreate,
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
 ):
-    """
-    Admin: create users in ANY org
-    Instructor: create users ONLY inside their org
-    Players/observers: forbidden
-    """
-    # Role enforcement
-    if current_user.role == RoleType.admin:
-        pass
-    elif current_user.role == RoleType.instructor:
-        if data.org_id != current_user.org_id:
+    assert_org_context_or_platform_admin(user)
+
+    try:
+        # Platform admin: must specify org
+        assert_platform_admin(user)
+        if not data.org_id:
+            raise HTTPException(
+                status_code=400,
+                detail="Organization is required for platform admin",
+            )
+        target_org_id = data.org_id
+    except HTTPException:
+        # Org-scoped directory write
+        assert_can_write_directory(user=user, org_id=user.org_id)
+
+        if data.org_id and data.org_id != user.org_id:
             raise HTTPException(status_code=403, detail="Not enough permissions")
-    else:
-        raise HTTPException(status_code=403, detail="Not enough permissions")
+
+        if data.role == RoleType.admin:
+            raise HTTPException(status_code=403, detail="Not enough permissions")
+
+        target_org_id = user.org_id
+
 
     # Validate organization
-    org = None
-    if data.org_id:
+    if target_org_id:
         org = (
             db.query(Organization)
-            .filter(Organization.id == data.org_id)
+            .filter(Organization.id == target_org_id)
             .first()
         )
         if not org:
             raise HTTPException(status_code=400, detail="Invalid organization ID")
 
-    # Duplicate username/email checks
+    # Uniqueness checks
     if db.query(User).filter(User.username == data.username).first():
         raise HTTPException(status_code=400, detail="Username already exists")
 
     if data.email and db.query(User).filter(User.email == data.email).first():
         raise HTTPException(status_code=400, detail="Email already exists")
 
-    # Create user
     new_user = User(
         username=data.username,
         email=data.email,
         password_hash=hash_password(data.password),
-
-        # legacy single-role
         role=data.role,
-
-        # NEW: multiple platform roles
         platform_roles=data.platform_roles or ["player"],
-
-        # org assignment
-        org_id=data.org_id,
-
-        # NEW avatar fields
+        org_id=target_org_id,
         avatar_variant=data.avatar_variant,
         avatar_color=data.avatar_color,
     )
@@ -137,140 +154,128 @@ def create_user(
 
 
 # ============================================================
-# GET USER
+# GET /api/users/{user_id}
 # ============================================================
+
 @router.get("/{user_id}", response_model=UserOut)
 def get_user(
     user_id: UUID,
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
 ):
-    user = db.query(User).filter(User.id == user_id).first()
-    if not user:
+    assert_org_context_or_platform_admin(user)
+
+    target = db.query(User).filter(User.id == user_id).first()
+    if not target:
         raise HTTPException(status_code=404, detail="User not found")
 
-    # RBAC
-    if current_user.role == RoleType.admin:
-        memberships = db.query(TeamMember).filter(TeamMember.user_id == user.id).all()
-        user.teams = [m.team for m in memberships]
-        return user
-
-    if current_user.role == RoleType.instructor:
-        if user.org_id != current_user.org_id:
+    # Platform admin OR org-scoped read
+    try:
+        assert_platform_admin(user)
+    except HTTPException:
+        if target.org_id != user.org_id:
             raise HTTPException(status_code=403, detail="Not enough permissions")
-        memberships = db.query(TeamMember).filter(TeamMember.user_id == user.id).all()
-        user.teams = [m.team for m in memberships]
-        return user
 
-    raise HTTPException(status_code=403, detail="Not enough permissions")
+        assert_can_read_directory(user=user, org_id=user.org_id)
+
+    _attach_teams(db, [target])
+    return target
 
 
 # ============================================================
-# UPDATE USER
+# PUT /api/users/{user_id}
 # ============================================================
+
 @router.put("/{user_id}", response_model=UserOut)
 def update_user(
     user_id: UUID,
     data: UserUpdate,
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
 ):
-    user = db.query(User).filter(User.id == user_id).first()
-    if not user:
+    assert_org_context_or_platform_admin(user)
+
+    target = db.query(User).filter(User.id == user_id).first()
+    if not target:
         raise HTTPException(status_code=404, detail="User not found")
 
-    # RBAC
-    if current_user.role == RoleType.admin:
-        pass
-    elif current_user.role == RoleType.instructor:
-        if user.org_id != current_user.org_id:
+    try:
+        assert_platform_admin(user)
+    except HTTPException:
+        if target.org_id != user.org_id:
             raise HTTPException(status_code=403, detail="Not enough permissions")
-    else:
-        raise HTTPException(status_code=403, detail="Not enough permissions")
 
-    # Update safe fields
-    if data.username is not None:
-        user.username = data.username
+        assert_can_write_directory(user=user, org_id=user.org_id)
 
-    if data.email is not None:
-        user.email = data.email
+        if data.org_id is not None and data.org_id != user.org_id:
+            raise HTTPException(status_code=403, detail="Not enough permissions")
 
-    # legacy single-role
-    if data.role is not None:
-        user.role = data.role
+        if data.role == RoleType.admin:
+            raise HTTPException(status_code=403, detail="Not enough permissions")
 
-    # NEW: platform roles list
-    if data.platform_roles is not None:
-        user.platform_roles = data.platform_roles
-
-    if data.org_id is not None:
-        user.org_id = data.org_id
-
-    # NEW avatar fields
-    if data.avatar_variant is not None:
-        user.avatar_variant = data.avatar_variant
-
-    if data.avatar_color is not None:
-        user.avatar_color = data.avatar_color
+    for field, value in data.model_dump(exclude_unset=True).items():
+        setattr(target, field, value)
 
     db.commit()
-    db.refresh(user)
-    return user
+    db.refresh(target)
+    return target
 
 
 # ============================================================
-# RESET PASSWORD
+# PUT /api/users/{user_id}/password
 # ============================================================
+
 @router.put("/{user_id}/password", status_code=status.HTTP_204_NO_CONTENT)
 def reset_password(
     user_id: UUID,
     data: UserPasswordUpdate,
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
 ):
-    user = db.query(User).filter(User.id == user_id).first()
+    assert_org_context_or_platform_admin(user)
 
-    if not user:
+    target = db.query(User).filter(User.id == user_id).first()
+    if not target:
         raise HTTPException(status_code=404, detail="User not found")
 
-    # RBAC
-    if current_user.role == RoleType.admin:
-        pass
-    elif current_user.role == RoleType.instructor:
-        if user.org_id != current_user.org_id:
+    try:
+        assert_platform_admin(user)
+    except HTTPException:
+        if target.org_id != user.org_id:
             raise HTTPException(status_code=403, detail="Not enough permissions")
-    else:
-        raise HTTPException(status_code=403, detail="Not enough permissions")
 
-    user.password_hash = hash_password(data.password)
+        assert_can_write_directory(user=user, org_id=user.org_id)
 
+    target.password_hash = hash_password(data.password)
     db.commit()
     return None
 
 
 # ============================================================
-# DELETE USER
+# DELETE /api/users/{user_id}
 # ============================================================
+
 @router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_user(
     user_id: UUID,
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
 ):
-    user = db.query(User).filter(User.id == user_id).first()
-
-    if not user:
+    target = db.query(User).filter(User.id == user_id).first()
+    if not target:
         raise HTTPException(status_code=404, detail="User not found")
 
-    # RBAC
-    if current_user.role == RoleType.admin:
-        pass
-    elif current_user.role == RoleType.instructor:
-        if user.org_id != current_user.org_id:
+    try:
+        assert_platform_admin(user)
+    except HTTPException:
+        if target.org_id != user.org_id:
             raise HTTPException(status_code=403, detail="Not enough permissions")
-    else:
-        raise HTTPException(status_code=403, detail="Not enough permissions")
 
-    db.delete(user)
+        assert_can_write_directory(user=user, org_id=user.org_id)
+
+        if target.role == RoleType.admin:
+            raise HTTPException(status_code=403, detail="Not enough permissions")
+
+    db.delete(target)
     db.commit()
     return None

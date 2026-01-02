@@ -52,6 +52,8 @@ from .experience_assignment import ExperienceAssignment
 from .anchor import Anchor
 from .anchor_rule import AnchorRule
 from .anchor_award import AnchorAward
+from .anchor_award_proposal import AnchorAwardProposal  # noqa: F401
+from .skills_progress_state import SkillProgressState
 
 
 __all__ = [

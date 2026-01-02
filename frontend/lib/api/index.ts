@@ -8,6 +8,8 @@ import { teamRolesApi } from "./team_roles";
 import { teamMembersApi } from "./team_members";
 import { proxmoxApi } from "./proxmox";
 import { targetInstancesApi } from "./targetInstances";
+import { readAnchorsApi } from "./readAnchors";
+import * as readApi from "./read";
 
 
 export const api = {
@@ -19,6 +21,8 @@ export const api = {
   ...teamMembersApi,
   ...proxmoxApi,
   ...targetInstancesApi,
+  ...readAnchorsApi,
+  ...readApi,
 };
 
 export * from "./client";

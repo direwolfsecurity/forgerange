@@ -24,11 +24,12 @@ export interface TargetInstance {
   is_persistent: boolean;
   reset_policy?: string | null;
 
-  metadata_json?: Record<string, any> | null;
+  metadata_json?: Record<string, unknown> | null;
 
   created_at?: string;
   updated_at?: string;
 }
+
 
 /* =========================
  * API

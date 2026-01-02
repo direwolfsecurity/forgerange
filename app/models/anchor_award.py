@@ -6,6 +6,7 @@ from datetime import datetime
 from sqlalchemy import Text, DateTime, ForeignKey
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.dialects.postgresql import JSONB
 
 from .base import Base
 
@@ -44,6 +45,8 @@ class AnchorAward(Base):
     )
 
     notes: Mapped[str | None] = mapped_column(Text)
+
+    context_json: Mapped[dict | None] = mapped_column(JSONB)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

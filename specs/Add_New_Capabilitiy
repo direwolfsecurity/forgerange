@@ -1,0 +1,103 @@
+✅ 🔒 NOTE FOR THE LIB DIRECTORY (IMPORTANT – KEEP THIS)
+
+When adding a new capability domain (like Orgs), ALL of the following must be updated:
+
+1️⃣ lib/nav/navRegistry.ts
+
+Extend the Capability union type
+
+| "org:read"
+| "org:manage"
+
+2️⃣ lib/capabilities/resolveCapabilities.ts
+
+Add org:* to ALL_CAPABILITIES
+
+Add org caps to role presets (instructor, admin)
+
+Prune org:* when !orgId
+
+3️⃣ lib/capabilities/<domain>.ts
+
+Create domain helpers (canReadOrgs, canManageOrgs)
+
+Pages must never inline capability logic
+
+👉 This is now the official ForgeRange V2 capability onboarding checklist.
+
+📋 🔒 THE CHECKLIST (LOCK THIS IN)
+
+ForgeRange V2 Capability Conversion Checklist
+
+Backend
+Backend Policy Layer
+
+⬜ Every domain has semantic helpers in core/policies.py
+
+⬜ Routes never call assert_has_capability directly
+
+⬜ No require_roles in v2 routes
+
+Backend Routes
+
+⬜ get_current_user only
+
+⬜ Capability helpers + scope IDs
+
+⬜ Platform-only actions explicit
+
+⬜ Remove require_roles
+
+⬜ Use get_current_user
+
+⬜ Enforce assert_has_capability
+
+⬜ Enforce assert_same_org
+
+⬜ Platform-only → assert_platform_admin
+
+Lib
+
+⬜ Add <domain>.ts helpers
+
+⬜ Update Capability union
+
+⬜ Update resolveCapabilities presets
+
+Nav
+
+⬜ Gate visibility with capabilities
+
+⬜ No role checks
+
+⬜ No duplication
+
+Frontend
+
+⬜ Use useAppShell()
+
+⬜ Derive booleans via helpers
+
+⬜ Gate UI only
+
+⬜ Backend remains authoritative
+Teams – Create Flow
+
+⬜ Org selection shown only to platform admins
+
+⬜ Non-admins never see org picker
+
+⬜ org_id only sent when explicitly chosen
+
+⬜ Backend never guesses org for super_admin
+Users – API Layer
+
+⬜ CreateUser does not require org_id
+
+⬜ Backend decides org unless explicitly provided
+
+⬜ Platform admin must provide org
+
+⬜ Password changes are isolated to /password
+
+⬜ Frontend never guesses tenancy rules

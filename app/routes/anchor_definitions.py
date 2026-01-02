@@ -6,9 +6,13 @@ from sqlalchemy.orm import Session
 from sqlalchemy import select
 
 from app.db import get_db
-from app.core.security import get_current_admin
+from app.core.security import (
+    require_roles,
+    require_same_org,
+)
 from app.models.anchor import Anchor
 from app.models.experience import Experience
+from app.models.enums import RoleType
 from app.schemas.anchor_definition import (
     AnchorDefinitionOut,
     AnchorDefinitionCreate,
@@ -28,8 +32,14 @@ router = APIRouter(
 def list_anchors_for_experience(
     experience_id: UUID,
     db: Session = Depends(get_db),
-    _user=Depends(get_current_admin),
+    current_user=Depends(require_roles(RoleType.admin, RoleType.instructor)),
 ):
+    exp = db.get(Experience, experience_id)
+    if not exp:
+        return []
+
+    require_same_org(exp.org_id, current_user)
+
     rows = db.execute(
         select(Anchor)
         .where(Anchor.experience_id == experience_id)
@@ -50,15 +60,14 @@ def list_anchors_for_experience(
 def create_anchor_definition(
     data: AnchorDefinitionCreate,
     db: Session = Depends(get_db),
-    _user=Depends(get_current_admin),
+    current_user=Depends(require_roles(RoleType.admin, RoleType.instructor)),
 ):
-    # Ensure experience exists
-    if not db.execute(
-        select(Experience.id).where(Experience.id == data.experience_id)
-    ).first():
+    exp = db.get(Experience, data.experience_id)
+    if not exp:
         raise HTTPException(status_code=400, detail="Unknown experience_id")
 
-    # Enforce unique (experience_id, key)
+    require_same_org(exp.org_id, current_user)
+
     exists = db.execute(
         select(Anchor.id).where(
             Anchor.experience_id == data.experience_id,
@@ -88,11 +97,17 @@ def update_anchor_definition(
     anchor_id: UUID,
     data: AnchorDefinitionUpdate,
     db: Session = Depends(get_db),
-    _user=Depends(get_current_admin),
+    current_user=Depends(require_roles(RoleType.admin, RoleType.instructor)),
 ):
     anchor = db.get(Anchor, anchor_id)
     if not anchor:
         raise HTTPException(status_code=404, detail="Anchor not found")
+
+    exp = db.get(Experience, anchor.experience_id)
+    if not exp:
+        raise HTTPException(status_code=404, detail="Experience not found")
+
+    require_same_org(exp.org_id, current_user)
 
     for k, v in data.model_dump(exclude_unset=True).items():
         setattr(anchor, k, v)

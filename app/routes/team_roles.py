@@ -4,8 +4,9 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.core.security import get_current_admin
+from app.core.security import require_roles
 from app.models import TeamRole
+from app.models.enums import RoleType
 from app.schemas.team_roles import (
     TeamRoleCreate,
     TeamRoleUpdate,
@@ -18,14 +19,13 @@ router = APIRouter(
 )
 
 
-
 # ============================================================
 # LIST TEAM ROLES
 # ============================================================
 @router.get("", response_model=list[TeamRoleOut])
 def list_team_roles(
-    admin=Depends(get_current_admin),
     db: Session = Depends(get_db),
+    _user=Depends(require_roles(RoleType.admin)),
 ):
     """
     Returns all team roles.
@@ -40,8 +40,8 @@ def list_team_roles(
 @router.post("", response_model=TeamRoleOut, status_code=status.HTTP_201_CREATED)
 def create_team_role(
     data: TeamRoleCreate,
-    admin=Depends(get_current_admin),
     db: Session = Depends(get_db),
+    _user=Depends(require_roles(RoleType.admin)),
 ):
     """
     Creates a new team-role.
@@ -69,9 +69,9 @@ def create_team_role(
 # ============================================================
 @router.get("/{role_id}", response_model=TeamRoleOut)
 def get_team_role(
-    role_id: int,                             # <-- FIXED
-    admin=Depends(get_current_admin),
+    role_id: int,
     db: Session = Depends(get_db),
+    _user=Depends(require_roles(RoleType.admin)),
 ):
     role = db.query(TeamRole).filter(TeamRole.id == role_id).first()
     if not role:
@@ -84,10 +84,10 @@ def get_team_role(
 # ============================================================
 @router.put("/{role_id}", response_model=TeamRoleOut)
 def update_team_role(
-    role_id: int,                             # <-- FIXED
+    role_id: int,
     data: TeamRoleUpdate,
-    admin=Depends(get_current_admin),
     db: Session = Depends(get_db),
+    _user=Depends(require_roles(RoleType.admin)),
 ):
     role = db.query(TeamRole).filter(TeamRole.id == role_id).first()
     if not role:
@@ -114,9 +114,9 @@ def update_team_role(
 # ============================================================
 @router.delete("/{role_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_team_role(
-    role_id: int,                             # <-- FIXED
-    admin=Depends(get_current_admin),
+    role_id: int,
     db: Session = Depends(get_db),
+    _user=Depends(require_roles(RoleType.admin)),
 ):
     role = db.query(TeamRole).filter(TeamRole.id == role_id).first()
     if not role:

@@ -1,58 +1,59 @@
 # app/routes/event.py
 
-from fastapi import APIRouter, Depends, HTTPException
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.models import Event
+from app.models.event import Event
 from app.schemas.event import EventOut, EventCreate, EventUpdate
-from app.core.security import get_current_user, get_current_admin
+from app.core.security import get_current_admin
+
 
 router = APIRouter(
     prefix="/api/events",
     tags=["Events"],
+    dependencies=[Depends(get_current_admin)],
 )
 
 
-
-# ---------------------------------------------------------
+# ============================================================
 # LIST EVENTS
-# ---------------------------------------------------------
-@router.get("", response_model=list[EventOut], dependencies=[Depends(get_current_admin)])
+# ============================================================
+@router.get("", response_model=list[EventOut])
 def list_events(
     skip: int = 0,
     limit: int = 100,
     db: Session = Depends(get_db),
 ):
-    events = (
+    return (
         db.query(Event)
         .order_by(Event.created_at.desc())
         .offset(skip)
         .limit(limit)
         .all()
     )
-    return events
 
 
-# ---------------------------------------------------------
+# ============================================================
 # GET SINGLE EVENT
-# ---------------------------------------------------------
+# ============================================================
 @router.get("/{event_id}", response_model=EventOut)
 def get_event(
-    event_id: str,
+    event_id: UUID,
     db: Session = Depends(get_db),
-    user=Depends(get_current_user),
 ):
-    event = db.query(Event).filter(Event.id == event_id).first()
+    event = db.get(Event, event_id)
     if not event:
         raise HTTPException(status_code=404, detail="Event not found")
     return event
 
 
-# ---------------------------------------------------------
+# ============================================================
 # CREATE EVENT
-# ---------------------------------------------------------
-@router.post("", response_model=EventOut, status_code=201, dependencies=[Depends(get_current_admin)])
+# ============================================================
+@router.post("", response_model=EventOut, status_code=status.HTTP_201_CREATED)
 def create_event(
     data: EventCreate,
     db: Session = Depends(get_db),
@@ -74,21 +75,20 @@ def create_event(
     return event
 
 
-# ---------------------------------------------------------
+# ============================================================
 # UPDATE EVENT
-# ---------------------------------------------------------
-@router.put("/{event_id}", response_model=EventOut, dependencies=[Depends(get_current_admin)])
+# ============================================================
+@router.put("/{event_id}", response_model=EventOut)
 def update_event(
-    event_id: str,
+    event_id: UUID,
     data: EventUpdate,
     db: Session = Depends(get_db),
 ):
-    event = db.query(Event).filter(Event.id == event_id).first()
+    event = db.get(Event, event_id)
     if not event:
         raise HTTPException(status_code=404, detail="Event not found")
 
-    update_data = data.dict(exclude_unset=True)
-    for key, value in update_data.items():
+    for key, value in data.model_dump(exclude_unset=True).items():
         setattr(event, key, value)
 
     db.commit()
@@ -96,18 +96,18 @@ def update_event(
     return event
 
 
-# ---------------------------------------------------------
+# ============================================================
 # DELETE EVENT
-# ---------------------------------------------------------
-@router.delete("/{event_id}", dependencies=[Depends(get_current_admin)])
+# ============================================================
+@router.delete("/{event_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_event(
-    event_id: str,
+    event_id: UUID,
     db: Session = Depends(get_db),
 ):
-    event = db.query(Event).filter(Event.id == event_id).first()
+    event = db.get(Event, event_id)
     if not event:
         raise HTTPException(status_code=404, detail="Event not found")
 
     db.delete(event)
     db.commit()
-    return {"detail": "Deleted"}
+    return None

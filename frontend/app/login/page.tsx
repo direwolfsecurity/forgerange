@@ -17,7 +17,7 @@ export default function LoginPage() {
 
     try {
       await api.login(username, password);
-      router.replace("/admin");
+      router.replace("/");
     } catch (err: unknown) {
   console.error("Login error:", err);
   setError("Invalid username or password");

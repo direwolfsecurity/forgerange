@@ -3,6 +3,7 @@
 import enum
 
 class RoleType(str, enum.Enum):
+    super_admin = "super_admin"
     admin = "admin"
     instructor = "instructor"
     player = "player"

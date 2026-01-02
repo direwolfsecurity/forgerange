@@ -4,16 +4,17 @@ import type { User } from "../types";
 
 export interface CreateUser {
   username: string;
+  email?: string | null;
   password: string;
   role: string;
-  org_id: string | null;   // ALWAYS required; may be null
+  org_id: string;
 }
 
 export interface UpdateUser {
   username?: string;
-  password?: string;
+  email?: string | null;
   role?: string;
-  org_id?: string | null;  // ← FIXED: backend allows null
+  org_id?: string;
 }
 
 export const usersApi = {
@@ -32,5 +33,8 @@ export const usersApi = {
     del<void>(`/api/users/${id}`),
 
   resetUserPassword: (id: string, password: string) =>
-    post(`/api/users/${id}/reset-password`, { password }),
+    put<{ password: string }, void>(
+      `/api/users/${id}/password`,
+      { password }
+    ),
 };

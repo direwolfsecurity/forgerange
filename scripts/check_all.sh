@@ -8,8 +8,19 @@ cd "$REPO_ROOT"
 
 echo "🏗  Running ForgeRange checks from: $REPO_ROOT"
 
-# Backend (run inside backend venv if you use one)
+# Backend
 python3 scripts/assert_backend.py
+
+# Step 12 – Read-side immutability
+python3 scripts/assert_step12_read.py
+
+# Step 13B – Write-side immutability
+python3 scripts/assert_step13b_skills.py
+
+# Step 13B – Evaluator correctness
+python3 scripts/assert_step13b_evaluator.py
+# v2 Endpoint Freeze
+#python3 scripts/assert_v2_endpoint_freeze.py
 
 # Frontend
 node scripts/assert_frontend.mjs

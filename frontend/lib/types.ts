@@ -19,7 +19,7 @@ export interface Organization {
 export interface Team {
   id: string;
   name: string;
-  org_id: string | null;
+  org_id: string;
   color?: string | null;
   logo_url?: string | null;
   created_at?: string;
@@ -33,7 +33,7 @@ export interface User {
   username: string;
   email: string | null;
   role: string;
-  org_id: string | null;
+  org_id: string;
   team_id?: string | null;
 
   // Optional visual fields

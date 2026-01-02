@@ -15,7 +15,7 @@ from app.core.security import (
 
 router = APIRouter(
     prefix="/api",
-    tags=["auth"],
+      tags=["Auth"],
 )
 
 

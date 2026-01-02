@@ -1,38 +1,57 @@
-# app/routes/team_members.py
-
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session, joinedload
 from uuid import UUID
 
 from app.db import get_db
-from app.core.security import get_current_admin
+from app.core.security import (
+    get_current_user,
+    require_same_org,
+)
+from app.core.policies import (
+    assert_can_read_teams,
+    assert_can_write_teams,
+)
+
 from app.models import Team, User, TeamMember, TeamRole
 from app.schemas.team_members import (
     TeamMemberCreate,
     TeamMemberUpdate,
     TeamMemberOut,
 )
+
 router = APIRouter(
     prefix="/api/teams",
     tags=["Team Members"],
 )
 
-
-
 # ============================================================
 # LIST TEAM MEMBERS
-# /teams/{team_id}/members
+# Capability: teams:read
 # ============================================================
 @router.get("/{team_id}/members", response_model=list[TeamMemberOut])
 def list_team_members(
     team_id: UUID,
-    admin=Depends(get_current_admin),
     db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
 ):
-    """
-    Returns all members of a specific team (with nested user + role).
-    """
-    members = (
+    team = db.query(Team).filter(Team.id == team_id).first()
+    if not team:
+        raise HTTPException(status_code=404, detail="Team not found")
+
+    assert_can_read_teams(
+        user=current_user,
+        org_id=team.org_id,
+    )
+
+    from app.core.policies import assert_org_context_or_platform_admin
+
+    assert_org_context_or_platform_admin(current_user)
+
+    if current_user.org_id:
+        require_same_org(team.org_id, current_user)
+
+
+    return (
         db.query(TeamMember)
         .options(
             joinedload(TeamMember.user),
@@ -42,12 +61,10 @@ def list_team_members(
         .all()
     )
 
-    return members
-
 
 # ============================================================
 # ADD USER TO TEAM
-# /teams/{team_id}/members
+# Capability: teams:write
 # ============================================================
 @router.post(
     "/{team_id}/members",
@@ -57,37 +74,45 @@ def list_team_members(
 def add_team_member(
     team_id: UUID,
     data: TeamMemberCreate,
-    admin=Depends(get_current_admin),
     db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
 ):
-    """
-    Adds a user to a team with optional role.
-    """
-
-    # Validate team
     team = db.query(Team).filter(Team.id == team_id).first()
     if not team:
         raise HTTPException(status_code=404, detail="Team not found")
 
-    # Validate user
+    assert_can_write_teams(
+        user=current_user,
+        org_id=team.org_id,
+    )
+
+    from app.core.policies import assert_org_context_or_platform_admin
+
+    assert_org_context_or_platform_admin(current_user)
+
+    if current_user.org_id:
+        require_same_org(team.org_id, current_user)
+
+
     user = db.query(User).filter(User.id == data.user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
-    # Ensure user belongs to the same org
     if user.org_id != team.org_id:
         raise HTTPException(
             status_code=400,
             detail="User must belong to the same organization as the team",
         )
 
-    # Validate role
-    if data.team_role_id:
-        role = db.query(TeamRole).filter(TeamRole.id == data.team_role_id).first()
+    if data.team_role_id is not None:
+        role = (
+            db.query(TeamRole)
+            .filter(TeamRole.id == data.team_role_id)
+            .first()
+        )
         if not role:
             raise HTTPException(status_code=404, detail="Team role not found")
 
-    # Prevent duplicate
     existing = (
         db.query(TeamMember)
         .filter(
@@ -97,9 +122,11 @@ def add_team_member(
         .first()
     )
     if existing:
-        raise HTTPException(status_code=400, detail="User is already a team member")
+        raise HTTPException(
+            status_code=400,
+            detail="User is already a team member",
+        )
 
-    # Create
     member = TeamMember(
         team_id=team_id,
         user_id=data.user_id,
@@ -109,8 +136,7 @@ def add_team_member(
     db.add(member)
     db.commit()
 
-    # Reload with relationships
-    member = (
+    return (
         db.query(TeamMember)
         .options(
             joinedload(TeamMember.user),
@@ -120,25 +146,19 @@ def add_team_member(
         .first()
     )
 
-    return member
-
 
 # ============================================================
 # UPDATE TEAM MEMBER ROLE
-# /teams/{team_id}/members/{member_id}
+# Capability: teams:write
 # ============================================================
 @router.put("/{team_id}/members/{member_id}", response_model=TeamMemberOut)
 def update_team_member(
     team_id: UUID,
     member_id: UUID,
     data: TeamMemberUpdate,
-    admin=Depends(get_current_admin),
     db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
 ):
-    """
-    Updates a team member's role (or removes role).
-    """
-
     member = (
         db.query(TeamMember)
         .filter(
@@ -147,13 +167,32 @@ def update_team_member(
         )
         .first()
     )
-
     if not member:
         raise HTTPException(status_code=404, detail="Team member not found")
 
-    # Validate role
-    if data.team_role_id:
-        role = db.query(TeamRole).filter(TeamRole.id == data.team_role_id).first()
+    team = db.query(Team).filter(Team.id == team_id).first()
+    if not team:
+        raise HTTPException(status_code=404, detail="Team not found")
+
+    assert_can_write_teams(
+        user=current_user,
+        org_id=team.org_id,
+    )
+
+    from app.core.policies import assert_org_context_or_platform_admin
+
+    assert_org_context_or_platform_admin(current_user)
+
+    if current_user.org_id:
+        require_same_org(team.org_id, current_user)
+
+
+    if data.team_role_id is not None:
+        role = (
+            db.query(TeamRole)
+            .filter(TeamRole.id == data.team_role_id)
+            .first()
+        )
         if not role:
             raise HTTPException(status_code=404, detail="Team role not found")
         member.team_role_id = data.team_role_id
@@ -162,8 +201,7 @@ def update_team_member(
 
     db.commit()
 
-    # Reload with relationships
-    member = (
+    return (
         db.query(TeamMember)
         .options(
             joinedload(TeamMember.user),
@@ -173,24 +211,21 @@ def update_team_member(
         .first()
     )
 
-    return member
-
 
 # ============================================================
 # REMOVE USER FROM TEAM
-# /teams/{team_id}/members/{member_id}
+# Capability: teams:write
 # ============================================================
-@router.delete("/{team_id}/members/{member_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/{team_id}/members/{member_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
 def delete_team_member(
     team_id: UUID,
     member_id: UUID,
-    admin=Depends(get_current_admin),
     db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
 ):
-    """
-    Removes a user from a team.
-    """
-
     member = (
         db.query(TeamMember)
         .filter(
@@ -199,9 +234,25 @@ def delete_team_member(
         )
         .first()
     )
-
     if not member:
         raise HTTPException(status_code=404, detail="Team member not found")
+
+    team = db.query(Team).filter(Team.id == team_id).first()
+    if not team:
+        raise HTTPException(status_code=404, detail="Team not found")
+
+    assert_can_write_teams(
+        user=current_user,
+        org_id=team.org_id,
+    )
+
+    from app.core.policies import assert_org_context_or_platform_admin
+
+    assert_org_context_or_platform_admin(current_user)
+
+    if current_user.org_id:
+        require_same_org(team.org_id, current_user)
+
 
     db.delete(member)
     db.commit()

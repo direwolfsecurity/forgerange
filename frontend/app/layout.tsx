@@ -4,7 +4,7 @@ import type { Metadata } from "next";
 
 export const metadata: Metadata = {
   title: "ForgeRange Admin",
-  description: "ForgeRange Admin (Next.js rewrite)",
+  description: "ForgeRange - Cyber Range and Learning Platform",
 };
 
 export default function RootLayout({

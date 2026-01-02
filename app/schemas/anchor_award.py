@@ -1,6 +1,7 @@
 from uuid import UUID
 from datetime import datetime
 from pydantic import BaseModel
+from typing import Any, Dict
 
 from app.schemas.anchor import AnchorOut
 
@@ -12,6 +13,7 @@ class AnchorAwardOut(BaseModel):
     evidence_record_id: UUID | None
     awarded_at: datetime
     created_at: datetime
+    context_json: Dict[str, Any] | None = None
 
     class Config:
         from_attributes = True

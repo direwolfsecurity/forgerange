@@ -1,12 +1,10 @@
-# app/routes/teams.py
-
 from fastapi import (
     APIRouter,
     Depends,
     HTTPException,
     status,
     UploadFile,
-    File
+    File,
 )
 from sqlalchemy.orm import Session
 from uuid import UUID
@@ -16,7 +14,13 @@ import io
 from PIL import Image
 
 from app.db import get_db
-from app.core.security import get_current_admin
+from app.core.security import get_current_user
+from app.core.policies import (
+    assert_can_read_teams,
+    assert_can_write_teams,
+    assert_platform_admin,
+    assert_org_context_or_platform_admin,
+)
 from app.models import Team, Organization
 from app.schemas.teams import TeamCreate, TeamUpdate, TeamOut
 
@@ -25,44 +29,77 @@ router = APIRouter(
     tags=["Teams"],
 )
 
-
-# Directory used for team logo uploads
 UPLOAD_DIR = Path("/opt/forgerange/uploads/team-logos")
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-
 
 # ============================================================
 # LIST TEAMS
 # ============================================================
+
 @router.get("", response_model=list[TeamOut])
 def list_teams(
-    admin=Depends(get_current_admin),
+    user=Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    return db.query(Team).order_by(Team.name.asc()).all()
+    assert_org_context_or_platform_admin(user)
+
+    # Platform admin sees all teams
+    if not user.org_id:
+        return (
+            db.query(Team)
+            .order_by(Team.name.asc())
+            .all()
+        )
+
+    # Org-scoped user sees only their org
+    assert_can_read_teams(user=user, org_id=user.org_id)
+
+    return (
+        db.query(Team)
+        .filter(Team.org_id == user.org_id)
+        .order_by(Team.name.asc())
+        .all()
+    )
 
 
-# ============================================================
-# CREATE TEAM  (org REQUIRED)
-# ============================================================
+
 @router.post("", response_model=TeamOut, status_code=status.HTTP_201_CREATED)
 def create_team(
     data: TeamCreate,
-    admin=Depends(get_current_admin),
+    user=Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    # 1. Validate organization
-    org = db.query(Organization).filter(Organization.id == data.org_id).first()
-    if not org:
-        raise HTTPException(status_code=400, detail="Organization not found")
+    # Allow org-scoped users OR platform admin
+    assert_org_context_or_platform_admin(user)
 
-    # 2. Duplicate name protection (global for now)
-    if db.query(Team).filter(Team.name == data.name).first():
-        raise HTTPException(status_code=400, detail="Team name already exists")
+    # Org-scoped write permission
+    assert_can_write_teams(user=user, org_id=user.org_id)
+
+    # Determine target org
+    org_id = data.org_id or user.org_id
+
+    # Cross-org creation requires platform admin
+    if data.org_id and data.org_id != user.org_id:
+        assert_platform_admin(user)
+
+    org = db.query(Organization).filter(Organization.id == org_id).first()
+    if not org:
+        raise HTTPException(400, "Organization not found")
+
+    existing = (
+        db.query(Team)
+        .filter(Team.org_id == org_id, Team.name == data.name)
+        .first()
+    )
+    if existing:
+        raise HTTPException(
+            400,
+            "Team name already exists in this organization",
+        )
 
     team = Team(
         name=data.name,
-        org_id=data.org_id,
+        org_id=org_id,
         color=data.color,
     )
 
@@ -73,47 +110,53 @@ def create_team(
 
 
 # ============================================================
-# GET TEAM BY ID
+# GET TEAM
 # ============================================================
+
 @router.get("/{team_id}", response_model=TeamOut)
 def get_team(
     team_id: UUID,
-    admin=Depends(get_current_admin),
+    user=Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     team = db.query(Team).filter(Team.id == team_id).first()
     if not team:
-        raise HTTPException(status_code=404, detail="Team not found")
+        raise HTTPException(404, "Team not found")
+
+    assert_can_read_teams(user=user, org_id=team.org_id)
     return team
 
 
 # ============================================================
-# UPDATE TEAM  (PARTIAL: name, org_id, color)
+# UPDATE TEAM
 # ============================================================
+
 @router.put("/{team_id}", response_model=TeamOut)
 def update_team(
     team_id: UUID,
     data: TeamUpdate,
-    admin=Depends(get_current_admin),
+    user=Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     team = db.query(Team).filter(Team.id == team_id).first()
     if not team:
-        raise HTTPException(status_code=404, detail="Team not found")
+        raise HTTPException(404, "Team not found")
 
-    # ---- Update name ----
+    assert_can_write_teams(user=user, org_id=team.org_id)
+
     if data.name is not None:
         team.name = data.name
 
-    # ---- Update color ----
     if data.color is not None:
         team.color = data.color
 
-    # ---- Update org ----
-    if data.org_id is not None:
+    if data.org_id and data.org_id != team.org_id:
+        assert_platform_admin(user)
+
         org = db.query(Organization).filter(Organization.id == data.org_id).first()
         if not org:
-            raise HTTPException(status_code=400, detail="Organization not found")
+            raise HTTPException(400, "Organization not found")
+
         team.org_id = data.org_id
 
     db.commit()
@@ -122,91 +165,21 @@ def update_team(
 
 
 # ============================================================
-# DELETE TEAM
+# DELETE TEAM (PLATFORM ONLY)
 # ============================================================
+
 @router.delete("/{team_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_team(
     team_id: UUID,
-    admin=Depends(get_current_admin),
+    user=Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    assert_platform_admin(user)
+
     team = db.query(Team).filter(Team.id == team_id).first()
     if not team:
-        raise HTTPException(status_code=404, detail="Team not found")
+        raise HTTPException(404, "Team not found")
 
     db.delete(team)
     db.commit()
     return None
-
-
-# ============================================================
-# UPLOAD TEAM LOGO
-# ============================================================
-@router.post("/{team_id}/logo", summary="Upload Team Logo")
-async def upload_team_logo(
-    team_id: UUID,
-    file: UploadFile = File(...),
-    admin=Depends(get_current_admin),
-    db: Session = Depends(get_db),
-):
-    # 1. Validate team exists
-    team = db.query(Team).filter(Team.id == team_id).first()
-    if not team:
-        raise HTTPException(status_code=404, detail="Team not found")
-
-    # 2. Validate file extension
-    filename = os.path.basename(file.filename)
-    ext = filename.split(".")[-1].lower()
-
-    if ext not in {"png", "jpg", "jpeg", "gif"}:
-        raise HTTPException(status_code=400, detail="Invalid file type")
-
-    # 3. Read file bytes
-    file_bytes = await file.read()
-
-    try:
-        # -------------------------------------------------------
-        #    PROCESS IMAGE WITH PIL (AUTO-CROP + RESIZE)
-        # -------------------------------------------------------
-        img = Image.open(io.BytesIO(file_bytes))
-
-        # Convert to RGB (important for PNG/JPEG compatibility)
-        if img.mode not in ("RGB", "RGBA"):
-            img = img.convert("RGB")
-
-        # --- Center Crop to Square ---
-        width, height = img.size
-        min_dim = min(width, height)
-        left = (width - min_dim) // 2
-        top = (height - min_dim) // 2
-        right = left + min_dim
-        bottom = top + min_dim
-        img = img.crop((left, top, right, bottom))
-
-        # --- Resize to 256×256 ---
-        img = img.resize((256, 256), Image.LANCZOS)
-
-        # Prepare bytes for saving
-        buffer = io.BytesIO()
-        img.save(buffer, format="PNG", optimize=True)
-        buffer.seek(0)
-
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Invalid image: {e}")
-
-    # 4. Save to uploads directory
-    UPLOAD_DIR = "/opt/forgerange/uploads/team-logos"
-    os.makedirs(UPLOAD_DIR, exist_ok=True)
-
-    safe_filename = f"{team_id}.png"  # overwrite old images cleanly
-    filepath = os.path.join(UPLOAD_DIR, safe_filename)
-
-    with open(filepath, "wb") as f:
-        f.write(buffer.getvalue())
-
-    # 5. Store the URL reference
-    team.logo_url = f"/uploads/team-logos/{safe_filename}"
-    db.commit()
-    db.refresh(team)
-
-    return {"status": "ok", "logo_url": team.logo_url}

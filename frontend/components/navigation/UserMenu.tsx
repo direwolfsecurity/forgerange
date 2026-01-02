@@ -9,78 +9,51 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { api } from "@/lib/api";                // <-- ADD THIS
-import { LogOut, Settings, User } from "lucide-react";
+import { LogOut, User } from "lucide-react";
+import { api } from "@/lib/api";
 import { useRouter } from "next/navigation";
+import type { Me } from "@/components/shell/AppShell";
 
-export function UserMenu() {
+export function UserMenu({ me }: { me: Me }) {
   const router = useRouter();
 
   const handleLogout = async () => {
-    try {
-      await api.logout();                      // <-- FIXED (uses 8000 backend)
-      router.push("/login");
-    } catch (err) {
-      console.error("Logout error:", err);
-    }
+    await api.logout();
+    router.push("/login");
   };
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button className="flex items-center gap-2 focus:outline-none">
-          <Avatar className="h-8 w-8 border border-fr-border shadow-fr-soft bg-fr-bg-alt">
-            <AvatarFallback className="bg-fr-bg-alt text-fr-text-muted">
-              U
+        <button className="flex items-center gap-2">
+          <Avatar className="h-8 w-8 border border-fr-border bg-fr-bg-alt">
+            <AvatarFallback>
+              {me.username.slice(0, 1).toUpperCase()}
             </AvatarFallback>
           </Avatar>
         </button>
       </DropdownMenuTrigger>
 
-      <DropdownMenuContent
-        side="bottom"
-        align="end"
-        className="
-          w-48
-          bg-fr-card 
-          text-fr-text 
-          border border-fr-border 
-          shadow-fr-soft
-          rounded-xl
-          backdrop-blur-md
-        "
-      >
-        <DropdownMenuLabel className="text-fr-text-muted text-xs">
-          Account
+      <DropdownMenuContent align="end" className="w-48">
+        <DropdownMenuLabel className="text-xs">
+          {me.username}
         </DropdownMenuLabel>
 
-        <DropdownMenuSeparator className="bg-fr-border/60" />
+        <DropdownMenuSeparator />
 
         <DropdownMenuGroup>
-          <DropdownMenuItem
-            onClick={() => router.push("/admin/profile")}
-            className="cursor-pointer hover:bg-fr-bg-alt focus:bg-fr-bg-alt"
-          >
+          <DropdownMenuItem onClick={() => router.push("/profile")}>
             <User className="mr-2 h-4 w-4" />
             Profile
           </DropdownMenuItem>
-
-          <DropdownMenuItem
-            onClick={() => router.push("/admin/settings")}
-            className="cursor-pointer hover:bg-fr-bg-alt focus:bg-fr-bg-alt"
-          >
-            <Settings className="mr-2 h-4 w-4" />
-            Settings
-          </DropdownMenuItem>
         </DropdownMenuGroup>
 
-        <DropdownMenuSeparator className="bg-fr-border/60" />
+        <DropdownMenuSeparator />
 
         <DropdownMenuItem
           onClick={handleLogout}
-          className="cursor-pointer text-fr-error hover:text-red-400 hover:bg-fr-bg-alt focus:bg-fr-bg-alt"
+          className="text-fr-error"
         >
           <LogOut className="mr-2 h-4 w-4" />
           Logout
