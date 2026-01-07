@@ -45,10 +45,15 @@ export default function AuthedLayout({
       try {
         const user = (await api.me()) as Me;
         if (!cancelled) setMe(user);
-      } catch (err: any) {
+      } 
+      catch (err: unknown) {
         if (cancelled) return;
 
-        const msg = String(err?.message ?? err);
+        const msg = err instanceof Error
+      ? err.message
+      : typeof err === "string"
+        ? err
+        : "Unknown error";
         setError(msg);
 
         // Canonical auth failure handling

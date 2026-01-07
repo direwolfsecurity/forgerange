@@ -19,6 +19,10 @@ python3 scripts/assert_step13b_skills.py
 
 # Step 13B – Evaluator correctness
 python3 scripts/assert_step13b_evaluator.py
+
+# Step 14 – Lifecycle transitions (authoritative state machine)
+python3 scripts/assert_lifecycle_transitions.py
+
 # v2 Endpoint Freeze
 #python3 scripts/assert_v2_endpoint_freeze.py
 

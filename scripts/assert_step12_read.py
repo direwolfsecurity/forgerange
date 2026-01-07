@@ -17,7 +17,9 @@ EXPECTED_ROUTES = {
     ("GET", "/api/read/experiences/{experience_id}/participants/{participant_id}/anchors"),
     ("GET", "/api/read/anchor-awards/{anchor_award_id}/trace"),
     ("GET", "/api/read/experiences/{experience_id}/participants/{participant_id}/state"),
+    ("GET", "/api/read/experiences/{experience_id}/validation"),
 }
+
 
 # Step-12 owns only these namespaces
 STEP12_PREFIXES = (

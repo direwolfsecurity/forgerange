@@ -37,7 +37,7 @@ if str(REPO_ROOT) not in sys.path:
 BACKEND_APP_IMPORT = "app.main:app"
 
 # Path to the canonical API spec file
-API_SPEC_PATH = REPO_ROOT / "specs" / "api_spec.md"
+API_SPEC_PATH = REPO_ROOT / "specs" / "ForgeRange_V2_API_Spec.md"
 
 # HTTP methods we care about
 HTTP_METHODS = {"GET", "POST", "PUT", "DELETE"}

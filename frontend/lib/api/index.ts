@@ -10,6 +10,7 @@ import { proxmoxApi } from "./proxmox";
 import { targetInstancesApi } from "./targetInstances";
 import { readAnchorsApi } from "./readAnchors";
 import * as readApi from "./read";
+import { experiencesApi } from "./experiences";
 
 
 export const api = {
@@ -23,6 +24,7 @@ export const api = {
   ...targetInstancesApi,
   ...readAnchorsApi,
   ...readApi,
+  ...experiencesApi
 };
 
 export * from "./client";

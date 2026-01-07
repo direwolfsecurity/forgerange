@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import * as Icons from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 
 import type {
   Capability,
@@ -124,7 +125,10 @@ export function SidebarRenderer({
                       pathname.startsWith(href + "/");
 
                 const Icon =
-                  item.icon && (Icons as any)[toPascal(item.icon)];
+                  item.icon
+                    ? (Icons[toPascal(item.icon) as keyof typeof Icons] as LucideIcon)
+                    : null;
+
 
                 const disabled = Boolean(item.disabled);
 

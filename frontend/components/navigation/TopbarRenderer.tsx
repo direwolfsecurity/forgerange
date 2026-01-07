@@ -19,6 +19,7 @@ import {
 } from "@/lib/nav/navRegistry";
 
 import type { Me } from "@/components/shell/AppShell";
+import type { LucideIcon } from "lucide-react";
 
 /* ============================================================
  * Props
@@ -132,7 +133,10 @@ export function TopbarRenderer({
                 pathname === href || pathname.startsWith(href + "/");
 
               const Icon =
-                item.icon && (Icons as any)[toPascal(item.icon)];
+                item.icon
+                  ? (Icons[toPascal(item.icon) as keyof typeof Icons] as LucideIcon)
+                  : null;
+
 
               return (
                 <Link
