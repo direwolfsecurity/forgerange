@@ -47,6 +47,8 @@ ROLE_CAPABILITIES: dict[RoleType, set[Capability]] = {
         "infra:read",
         "infra:write",
         "analytics:read",
+        "experience:author",
+        "experience:read",
     },
 
     RoleType.admin: {
@@ -63,6 +65,7 @@ ROLE_CAPABILITIES: dict[RoleType, set[Capability]] = {
         "infra:write",
         "analytics:read",
         "analytics:export",
+        "experience:author",
     },
 
     # Platform-level authority

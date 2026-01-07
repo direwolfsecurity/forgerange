@@ -25,10 +25,10 @@ from app.models.proxmox_target_metadata import ProxmoxTargetMetadata
 from app.models.ics_metadata import ICSTargetMetadata
 
 # Scoring
-from app.models.target_scoring import TargetScoring
+#from app.models.target_scoring import TargetScoring
 
 # MITRE mappings
-from app.models.target_mitre import TargetMITRE
+#from app.models.target_mitre import TargetMITRE
 
 # Pydantic Schemas
 from app.schemas.target import TargetCreate, TargetUpdate, TargetOut

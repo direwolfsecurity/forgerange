@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from sqlalchemy.sql import func
+
 from typing import Optional, List
 
 from sqlalchemy import Text, DateTime
@@ -13,6 +15,7 @@ from sqlalchemy import Enum as SQLEnum
 
 from .base import Base
 from .enums import ExperienceMode  # you added this new enum earlier
+from sqlalchemy import ForeignKey
 
 
 class Experience(Base):
@@ -20,10 +23,20 @@ class Experience(Base):
     __table_args__ = {"schema": "forgerange"}
 
     id: Mapped[uuid.UUID] = mapped_column(
+    UUID(as_uuid=True),
+    primary_key=True,
+    default=uuid.uuid4
+)
+
+    # 🔑 REQUIRED: owning organization
+    org_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        primary_key=True,
-        default=uuid.uuid4
+        ForeignKey("forgerange.organizations.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
     )
+  
+
 
     # Basic descriptors
     name: Mapped[str] = mapped_column(Text, nullable=False)
@@ -31,9 +44,15 @@ class Experience(Base):
 
     # Mode (learn / practice / assess / compete / sandbox / etc.)
     mode: Mapped[ExperienceMode] = mapped_column(
-        SQLEnum(ExperienceMode, name="experience_mode", native_enum=False),
+        "type",  # maps to existing DB column
+        SQLEnum(
+            ExperienceMode,
+            name="experiences_type_check",
+            native_enum=False,
+        ),
         nullable=False,
     )
+
 
     # Optional scheduling
     start_time: Mapped[Optional[datetime]] = mapped_column(DateTime)
@@ -42,6 +61,26 @@ class Experience(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, nullable=False
     )
+    # -----------------------------------------------------------------
+    # Lifecycle (cached current state)
+    # -----------------------------------------------------------------
+    lifecycle_state: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="draft",
+    )
+
+    from sqlalchemy.sql import func
+
+    lifecycle_updated_at: Mapped[datetime] = mapped_column(
+        "updated_at",
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
 
     # -----------------------------------------------------------------
     # Relationships (MUST match your other files' back_populates)

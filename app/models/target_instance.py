@@ -37,13 +37,13 @@ class TargetInstance(Base):
     # ------------------------------------------------------
     # Link to template
     # ------------------------------------------------------
-    template_id: Mapped[uuid.UUID] = mapped_column(
+    template_id: Mapped[UUID] = mapped_column(
+        "target_id",  # <-- map to existing DB column
         UUID(as_uuid=True),
-        ForeignKey("forgerange.target_templates.id", ondelete="CASCADE"),
         nullable=False,
     )
 
-    template = relationship("TargetTemplate", back_populates="instances")
+
 
     # ------------------------------------------------------
     # Optional binding to an Experience and/or Participant

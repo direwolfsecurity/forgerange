@@ -7,9 +7,9 @@ from app.models import User
 from app.core.capabilities import resolve_capabilities, has_capability
 
 
-# ------------------------------------------------------------
+# ============================================================
 # Generic capability assertion
-# ------------------------------------------------------------
+# ============================================================
 
 def assert_has_capability(
     *,
@@ -18,12 +18,46 @@ def assert_has_capability(
     org_id: UUID | None = None,
     event_id: UUID | None = None,
     team_id: UUID | None = None,
+    scope: dict | None = None,
 ) -> None:
     """
-    Assert that a user has a specific capability in the given scope.
+    Assert that a user has a specific capability within an optional scope.
+
+    Supported scope keys (explicit only):
+      - org_id
+      - event_id
+      - team_id
+      - experience_id (alias for event_id)
+
     Raises HTTP 403 if not permitted.
     """
 
+    # ------------------------------------------------------------
+    # Normalize scope → explicit parameters (NO implicit overrides)
+    # ------------------------------------------------------------
+    if scope:
+        if not isinstance(scope, dict):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid scope format",
+            )
+
+        if "org_id" in scope and org_id is None:
+            org_id = UUID(scope["org_id"])
+
+        if "team_id" in scope and team_id is None:
+            team_id = UUID(scope["team_id"])
+
+        if "event_id" in scope and event_id is None:
+            event_id = UUID(scope["event_id"])
+
+        # Experience lifecycle is event-scoped
+        if "experience_id" in scope and event_id is None:
+            event_id = UUID(scope["experience_id"])
+
+    # ------------------------------------------------------------
+    # Resolve effective capabilities
+    # ------------------------------------------------------------
     caps = resolve_capabilities(
         user=user,
         org_id=org_id,
@@ -38,9 +72,9 @@ def assert_has_capability(
         )
 
 
-# ------------------------------------------------------------
-# Common ForgeRange policies (semantic helpers)
-# ------------------------------------------------------------
+# ============================================================
+# Organization policies
+# ============================================================
 
 def assert_can_manage_org(
     *,
@@ -74,7 +108,13 @@ def assert_platform_admin(user: User) -> None:
         user=user,
         capability="platform:admin",
     )
-def assert_can_read_directory(*, user: User, org_id: UUID):
+
+
+# ============================================================
+# Directory policies
+# ============================================================
+
+def assert_can_read_directory(*, user: User, org_id: UUID) -> None:
     try:
         assert_platform_admin(user)
         return
@@ -88,7 +128,7 @@ def assert_can_read_directory(*, user: User, org_id: UUID):
     )
 
 
-def assert_can_write_directory(*, user: User, org_id: UUID):
+def assert_can_write_directory(*, user: User, org_id: UUID) -> None:
     try:
         assert_platform_admin(user)
         return
@@ -100,18 +140,17 @@ def assert_can_write_directory(*, user: User, org_id: UUID):
         capability="directory:write",
         org_id=org_id,
     )
-# ------------------------------------------------------------
-# Teams policies
-# ------------------------------------------------------------
+
+
+# ============================================================
+# Team policies
+# ============================================================
 
 def assert_can_read_teams(
     *,
     user: User,
     org_id: UUID,
 ) -> None:
-    """
-    Read teams within an organization.
-    """
     assert_has_capability(
         user=user,
         capability="teams:read",
@@ -124,14 +163,17 @@ def assert_can_write_teams(
     user: User,
     org_id: UUID,
 ) -> None:
-    """
-    Create/update teams and manage membership.
-    """
     assert_has_capability(
         user=user,
         capability="teams:write",
         org_id=org_id,
     )
+
+
+# ============================================================
+# Context enforcement helpers
+# ============================================================
+
 def assert_org_context_or_platform_admin(user: User) -> None:
     """
     Require org context unless user is platform admin.
@@ -139,5 +181,4 @@ def assert_org_context_or_platform_admin(user: User) -> None:
     if user.org_id:
         return
 
-    # allow platform admin without org
     assert_platform_admin(user)

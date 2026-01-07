@@ -18,8 +18,8 @@ from .cve import CVE
 from .target_industry import TargetIndustry
 from .target_service import TargetService
 from .target_cve import TargetCVE
-from .target_scoring import TargetScoring
-from .target_mitre import TargetMITRE
+#from .target_scoring import TargetScoring
+#from .target_mitre import TargetMITRE
 
 from .ics_metadata import ICSTargetMetadata
 from .proxmox_target_metadata import ProxmoxTargetMetadata
@@ -48,6 +48,8 @@ from .participant import Participant
 from .experience_participant import ExperienceParticipant
 from .target_instance import TargetInstance
 from .experience_assignment import ExperienceAssignment
+# app/models/__init__.py
+from .experience_lifecycle_transition import ExperienceLifecycleTransition
 
 from .anchor import Anchor
 from .anchor_rule import AnchorRule

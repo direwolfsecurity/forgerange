@@ -34,5 +34,5 @@ class Target(Base):
     proxmox_metadata = relationship("ProxmoxTargetMetadata", uselist=False, back_populates="target", cascade="all, delete-orphan")
     ics_metadata = relationship("ICSTargetMetadata", uselist=False, back_populates="target", cascade="all, delete-orphan")
 
-    scoring = relationship("TargetScoring", uselist=False, back_populates="target", cascade="all, delete-orphan")
-    mitre = relationship("TargetMITRE", back_populates="target", cascade="all, delete-orphan")
+    #scoring = relationship("TargetScoring", uselist=False, back_populates="target", cascade="all, delete-orphan")
+    #mitre = relationship("TargetMITRE", back_populates="target", cascade="all, delete-orphan")

@@ -55,12 +55,13 @@ def list_experiences(
     mode: Optional[str] = Query(None),
     current_user=Depends(require_roles(RoleType.admin, RoleType.instructor)),
 ):
-    query = scoped_query(db, Experience, current_user)
+    query = db.query(Experience).filter(Experience.org_id == current_user.org_id)
+
 
     if mode is not None:
         query = query.filter(Experience.mode == mode)
 
-    return query.order_by(Experience.created_at.desc()).all()
+    return query.all()
 
 
 @router.post("/", response_model=ExperienceOut, status_code=status.HTTP_201_CREATED)

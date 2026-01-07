@@ -84,7 +84,4 @@ class TargetTemplate(Base):
     # ------------------------------------
     # Relationship: Template → Instances
     # ------------------------------------
-    instances = relationship(
-        "TargetInstance",
-        back_populates="template",
-    )
+   

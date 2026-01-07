@@ -31,6 +31,8 @@ from app.routes.read import anchors as read_anchors
 from app.routes import anchor_awards
 from app.routes.read import anchor_proposals as read_anchor_proposals
 from app.routes.read import skills as read_skills
+from app.routes.read.experience_validation_routes import router as experience_validation_router
+from app.routes.experience_lifecycle import router as experiences_lifecycle_router
 
 
 
@@ -105,6 +107,8 @@ app.include_router(read_anchors.router)
 app.include_router(anchor_awards.router)
 app.include_router(read_anchor_proposals.router)
 app.include_router(read_skills.router)
+app.include_router(experience_validation_router)
+app.include_router(experiences_lifecycle_router)
 
 
 # ----------------------------------------
