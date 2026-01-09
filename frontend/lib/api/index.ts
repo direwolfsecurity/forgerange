@@ -11,7 +11,7 @@ import { targetInstancesApi } from "./targetInstances";
 import { readAnchorsApi } from "./readAnchors";
 import * as readApi from "./read";
 import { experiencesApi } from "./experiences";
-
+import * as authoringApi from "./authoring";
 
 export const api = {
   ...authApi,
@@ -24,7 +24,8 @@ export const api = {
   ...targetInstancesApi,
   ...readAnchorsApi,
   ...readApi,
-  ...experiencesApi
+  ...experiencesApi,
+  ...authoringApi,
 };
 
 export * from "./client";

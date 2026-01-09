@@ -226,3 +226,23 @@ If something feels implicit, magical, or automatic — it is probably wrong.
 **This file is canonical.**
 Update it intentionally and infrequently.
 
+## 11. Domain-Specific Frontend Architecture
+
+Some frontend domains (e.g. Experience Authoring) introduce additional
+structural requirements not covered in this document.
+
+These include:
+
+- domain contract layers (`lib/<domain>`)
+- mandatory component barrels for client modules
+- strict separation between policy computation and policy rendering
+- App Router routing semantics (route groups vs literal segments)
+
+These rules are defined in:
+
+- `docs/frontend/FRONTEND_ROUTING_RULES.md`
+- `docs/frontend/FRONTEND_AUTHORING_ARCHITECTURE.md`
+
+If conflicts arise:
+- this document governs **API access and transport**
+- domain-specific documents govern **component structure and contracts**
