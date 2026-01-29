@@ -12,6 +12,12 @@ import { readAnchorsApi } from "./readAnchors";
 import * as readApi from "./read";
 import { experiencesApi } from "./experiences";
 import * as authoringApi from "./authoring";
+import {
+  Anchor,
+  AnchorDefinition,
+  AnchorProgress,
+  AnchorAwardTrace,
+} from "@/types/anchors";
 
 export const api = {
   ...authApi,

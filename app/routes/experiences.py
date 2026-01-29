@@ -5,10 +5,12 @@ from __future__ import annotations
 from typing import List, Optional
 from uuid import UUID
 from datetime import datetime
+from sqlalchemy.orm import selectinload
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
+from app import db
 from app.db import get_db
 from app.core.security import (
     require_roles,
@@ -55,8 +57,11 @@ def list_experiences(
     mode: Optional[str] = Query(None),
     current_user=Depends(require_roles(RoleType.admin, RoleType.instructor)),
 ):
-    query = db.query(Experience).filter(Experience.org_id == current_user.org_id)
-
+    query = (
+        db.query(Experience)
+        .options(selectinload(Experience.framework_links))
+        .filter(Experience.org_id == current_user.org_id)
+    )
 
     if mode is not None:
         query = query.filter(Experience.mode == mode)
@@ -92,7 +97,13 @@ def get_experience(
     db: Session = Depends(get_db),
     current_user=Depends(require_roles(RoleType.admin, RoleType.instructor)),
 ):
-    exp = db.query(Experience).filter(Experience.id == experience_id).first()
+    exp = (
+        db.query(Experience)
+        .options(selectinload(Experience.framework_links))
+        .filter(Experience.id == experience_id)
+        .first()
+    )
+    
     if not exp:
         raise HTTPException(status_code=404, detail="Experience not found")
 

@@ -2,8 +2,7 @@
 
 /* ============================================================
  * Core Types
- * ============================================================
- */
+ * ============================================================ */
 
 export type Scope = "global" | "org" | "event" | "team" | "self";
 
@@ -44,7 +43,6 @@ export type Capability =
   // Infrastructure
   | "infra:read"
   | "infra:write";
-
 
 export type NavGroupId =
   | "play"
@@ -88,14 +86,12 @@ export type NavItem = {
 
   disabled?: boolean;
   badge?: string;
-
   visibleWhen?: (ctx: ScopeContext) => boolean;
 };
 
 /* ============================================================
  * Nav Groups
- * ============================================================
- */
+ * ============================================================ */
 
 export const NAV_GROUPS: NavGroup[] = [
   { id: "play", label: "Play", placement: "sidebar", order: 10 },
@@ -108,15 +104,14 @@ export const NAV_GROUPS: NavGroup[] = [
   { id: "admin", label: "Administration", placement: "sidebar", order: 75 },
   { id: "platform", label: "Platform", placement: "sidebar", order: 80 },
 
-  // Topbar-only groups
+  // Topbar-only
   { id: "context", label: "Context", placement: "topbar", order: 10 },
   { id: "account", label: "Account", placement: "topbar", order: 90 },
 ];
 
 /* ============================================================
  * Nav Items
- * ============================================================
- */
+ * ============================================================ */
 
 export const NAV_ITEMS: NavItem[] = [
   /* ---------------- PLAY ---------------- */
@@ -132,6 +127,7 @@ export const NAV_ITEMS: NavItem[] = [
     requiredCapabilities: ["play:access"],
     route: () => "/play",
   },
+
   {
     id: "play.team",
     label: "Team Activity",
@@ -143,6 +139,7 @@ export const NAV_ITEMS: NavItem[] = [
     requiredCapabilities: ["play:access"],
     route: (ctx) => (ctx.teamId ? `/teams/${ctx.teamId}` : "/teams"),
   },
+
   {
     id: "play.liveEvent",
     label: "Live Event",
@@ -154,6 +151,7 @@ export const NAV_ITEMS: NavItem[] = [
     requiredCapabilities: ["events:read"],
     route: (ctx) => (ctx.eventId ? `/events/${ctx.eventId}` : "/events"),
   },
+
   {
     id: "play.submissions",
     label: "Submissions",
@@ -179,6 +177,19 @@ export const NAV_ITEMS: NavItem[] = [
     requiredCapabilities: ["content:read"],
     route: () => "/content",
   },
+
+  {
+    id: "content.experiences.list",
+    label: "Experiences",
+    icon: "flag",
+    group: "content",
+    placement: "sidebar",
+    order: 15,
+    scope: "org",
+    requiredCapabilities: ["content:read"],
+    route: () => "/admin/experiences",
+  },
+
   {
     id: "content.assigned",
     label: "Assigned Content",
@@ -191,6 +202,7 @@ export const NAV_ITEMS: NavItem[] = [
     route: (ctx) =>
       ctx.eventId ? `/events/${ctx.eventId}/content` : "/events",
   },
+
   {
     id: "content.create",
     label: "Create Content",
@@ -202,6 +214,7 @@ export const NAV_ITEMS: NavItem[] = [
     requiredCapabilities: ["content:write"],
     route: () => "/content/create",
   },
+
   {
     id: "content.library",
     label: "Content Library",
@@ -238,6 +251,9 @@ export const NAV_ITEMS: NavItem[] = [
     requiredCapabilities: ["teams:write"],
     route: () => "/teams/roles",
   },
+
+ 
+
 
   /* ---------------- EVENTS ---------------- */
 

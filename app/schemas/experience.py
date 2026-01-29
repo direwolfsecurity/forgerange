@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Optional
+from typing import Optional, List
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.models.enums import ExperienceMode
 
@@ -31,9 +31,32 @@ class ExperienceUpdate(BaseModel):
     end_time: Optional[datetime] = None
 
 
+# ----------------------------------------
+# Framework link OUT (join object)
+# ----------------------------------------
+
+class ExperienceFrameworkOut(BaseModel):
+    framework_id: UUID
+    is_primary: bool
+    notes: Optional[str] = None
+
+    class Config:
+        from_attributes = True
+
+
+# ----------------------------------------
+# Experience OUT
+# ----------------------------------------
+
 class ExperienceOut(ExperienceBase):
     id: UUID
     created_at: datetime
 
+    # 🔑 READ FROM Experience.framework_links
+    frameworks: List[ExperienceFrameworkOut] = Field(
+        default_factory=list,
+        validation_alias="framework_links",
+    )
+
     class Config:
-        from_attributes = True  # Pydantic v2 compatible
+        from_attributes = True

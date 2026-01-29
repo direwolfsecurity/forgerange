@@ -52,7 +52,6 @@ const ALL_CAPABILITIES: Capability[] = [
   "infra:write",
 ];
 
-
 const ROLE_PRESETS: Record<UserRole, (Capability | "*")[]> = {
   observer: ["events:read", "teams:read", "analytics:read"],
 
@@ -74,6 +73,7 @@ const ROLE_PRESETS: Record<UserRole, (Capability | "*")[]> = {
     "directory:write",
     "content:read",
     "content:assign",
+    "content:write",
     "infra:read",
     "infra:write",
     "analytics:read",
@@ -109,7 +109,9 @@ function removeCaps(caps: Capability[], toRemove: Capability[]): Capability[] {
   return caps.filter((c) => !remove.has(c));
 }
 
-export function resolveCapabilities(input: ResolveCapabilitiesInput): Capability[] {
+export function resolveCapabilities(
+  input: ResolveCapabilitiesInput
+): Capability[] {
   const preset = ROLE_PRESETS[input.role] ?? [];
   if (preset.includes("*")) return ALL_CAPABILITIES;
 

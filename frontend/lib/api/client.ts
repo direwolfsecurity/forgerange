@@ -49,10 +49,13 @@ export async function apiFetch<TResponse = unknown>(
       },
     });
   } catch (err: unknown) {
-    const message =
-      err instanceof Error ? err.message : String(err);
-
+    const message = err instanceof Error ? err.message : String(err);
     throw new Error(`Network error contacting backend: ${message}`);
+  }
+
+  // ✅ 204: No Content — short-circuit immediately
+  if (res.status === 204) {
+    return null as TResponse;
   }
 
   if (!res.ok) {
@@ -80,8 +83,6 @@ export async function apiFetch<TResponse = unknown>(
     throw new Error(`API error ${res.status}: ${msg}`);
   }
 
-  if (res.status === 204) return null as TResponse;
-
   const text = await res.text();
   if (!text) return null as TResponse;
 
@@ -90,7 +91,8 @@ export async function apiFetch<TResponse = unknown>(
   } catch {
     return text as TResponse;
   }
-}
+} // ✅ ← THIS WAS MISSING
+
 
 // ------------------------------------------------------
 // Convenience methods

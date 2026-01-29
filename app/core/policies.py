@@ -53,7 +53,8 @@ def assert_has_capability(
 
         # Experience lifecycle is event-scoped
         if "experience_id" in scope and event_id is None:
-            event_id = UUID(scope["experience_id"])
+            value = scope["experience_id"]
+            event_id = value if isinstance(value, UUID) else UUID(value)
 
     # ------------------------------------------------------------
     # Resolve effective capabilities
@@ -182,3 +183,18 @@ def assert_org_context_or_platform_admin(user: User) -> None:
         return
 
     assert_platform_admin(user)
+
+# ============================================================
+# Experience policies
+# ============================================================
+
+def assert_can_write_experience(
+    *,
+    user: User,
+    experience_id: UUID,
+) -> None:
+    assert_has_capability(
+        user=user,
+        capability="experience:write",
+        scope={"experience_id": experience_id},
+    )

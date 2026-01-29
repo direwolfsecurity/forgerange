@@ -32,6 +32,9 @@ from .events_log import EventsLog
 # Scoring & telemetry
 from .capture import Capture
 
+#Frameworks
+from .framework import Framework
+
 # LRS / xAPI
 from .lrs_connection import LrsConnection
 from .xapi_profile import XapiProfile
@@ -50,8 +53,8 @@ from .target_instance import TargetInstance
 from .experience_assignment import ExperienceAssignment
 # app/models/__init__.py
 from .experience_lifecycle_transition import ExperienceLifecycleTransition
+from .experience_framework import ExperienceFramework
 
-from .anchor import Anchor
 from .anchor_rule import AnchorRule
 from .anchor_award import AnchorAward
 from .anchor_award_proposal import AnchorAwardProposal  # noqa: F401

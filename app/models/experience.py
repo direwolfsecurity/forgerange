@@ -16,7 +16,14 @@ from sqlalchemy import Enum as SQLEnum
 from .base import Base
 from .enums import ExperienceMode  # you added this new enum earlier
 from sqlalchemy import ForeignKey
+from .experience_framework import ExperienceFramework
+from typing import TYPE_CHECKING
 
+if TYPE_CHECKING:
+    from .framework import Framework
+    from .experience_participant import ExperienceParticipant
+    from .target_instance import TargetInstance
+    from .experience_assignment import ExperienceAssignment
 
 class Experience(Base):
     __tablename__ = "experiences"
@@ -82,9 +89,10 @@ class Experience(Base):
 
 
 
-    # -----------------------------------------------------------------
-    # Relationships (MUST match your other files' back_populates)
-    # -----------------------------------------------------------------
+   # -----------------------------------------------------------------
+# Relationships (MUST match your other files' back_populates)
+# -----------------------------------------------------------------
+
     participants: Mapped[List["ExperienceParticipant"]] = relationship(
         "ExperienceParticipant",
         back_populates="experience",
@@ -105,3 +113,25 @@ class Experience(Base):
         cascade="all, delete-orphan",
         lazy="selectin",
     )
+
+    # Canonical join objects (authoritative for writes)
+    framework_links: Mapped[List["ExperienceFramework"]] = relationship(
+        "ExperienceFramework",
+        back_populates="experience",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )
+
+    # Read-only convenience accessor (Framework metadata only)
+    frameworks: Mapped[List["Framework"]] = relationship(
+        "Framework",
+        secondary="forgerange.experience_frameworks",
+        viewonly=True,
+        lazy="selectin",
+    )
+
+    # 🔑 AUTHORITATIVE READ BINDING FOR SCHEMAS
+    @property
+    def framework_bindings(self):
+        return self.framework_links
+
