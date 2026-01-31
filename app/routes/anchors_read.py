@@ -1,4 +1,17 @@
 # app/routes/anchors_read.py
+"""
+ANCHOR LENS — READ / RUNTIME VIEW
+
+This module provides a *lens* over anchor truth.
+It MUST NOT:
+- define anchor semantics
+- mutate anchor meaning
+- introduce new anchor fields
+
+All anchor truth lives in:
+- app/models/anchor.py
+- app/routes/anchor_definitions.py
+"""
 
 from __future__ import annotations
 
@@ -29,34 +42,6 @@ router = APIRouter(
     tags=["Anchors"],
 )
 
-# ---------------------------------------------------------
-# 11.D.1 — Anchor catalog for an experience
-# ---------------------------------------------------------
-@router.get(
-    "/experiences/{experience_id}",
-    response_model=list[AnchorOut],
-)
-def list_anchors_for_experience(
-    experience_id: UUID,
-    db: Session = Depends(get_db),
-    current_user=Depends(require_roles(RoleType.admin, RoleType.instructor)),
-):
-    exp = db.get(Experience, experience_id)
-    if not exp:
-        return []  # consistent with prior behavior
-
-    require_same_org(exp.org_id, current_user)
-
-    rows = db.execute(
-        select(Anchor)
-        .where(Anchor.experience_id == experience_id)
-        .order_by(Anchor.created_at.asc())
-    ).scalars().all()
-
-    return [
-        AnchorOut.model_validate(a, from_attributes=True)
-        for a in rows
-    ]
 
 
 # ---------------------------------------------------------

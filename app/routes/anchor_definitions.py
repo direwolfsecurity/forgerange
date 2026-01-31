@@ -13,11 +13,12 @@ from app.core.security import (
 from app.models.anchor import Anchor
 from app.models.experience import Experience
 from app.models.enums import RoleType
-from app.schemas.anchor_definition import (
-    AnchorDefinitionOut,
-    AnchorDefinitionCreate,
-    AnchorDefinitionUpdate,
+from app.schemas.anchor_authoring import (
+    AnchorAuthoringOut,
+    AnchorAuthoringCreate,
+    AnchorAuthoringUpdate,
 )
+
 
 router = APIRouter(
     prefix="/api/anchors",
@@ -27,7 +28,7 @@ router = APIRouter(
 
 @router.get(
     "/experiences/{experience_id}",
-    response_model=list[AnchorDefinitionOut],
+    response_model=list[AnchorAuthoringOut],
 )
 def list_anchors_for_experience(
     experience_id: UUID,
@@ -47,18 +48,18 @@ def list_anchors_for_experience(
     ).scalars().all()
 
     return [
-        AnchorDefinitionOut.model_validate(r, from_attributes=True)
+        AnchorAuthoringOut.model_validate(r, from_attributes=True)
         for r in rows
     ]
 
 
 @router.post(
     "",
-    response_model=AnchorDefinitionOut,
+    response_model=AnchorAuthoringOut,
     status_code=201,
 )
 def create_anchor_definition(
-    data: AnchorDefinitionCreate,
+    data: AnchorAuthoringCreate,
     db: Session = Depends(get_db),
     current_user=Depends(require_roles(RoleType.admin, RoleType.instructor)),
 ):
@@ -86,16 +87,16 @@ def create_anchor_definition(
     db.commit()
     db.refresh(anchor)
 
-    return AnchorDefinitionOut.model_validate(anchor, from_attributes=True)
+    return AnchorAuthoringOut.model_validate(anchor, from_attributes=True)
 
 
 @router.patch(
     "/{anchor_id}",
-    response_model=AnchorDefinitionOut,
+    response_model=AnchorAuthoringOut,
 )
 def update_anchor_definition(
     anchor_id: UUID,
-    data: AnchorDefinitionUpdate,
+    data: AnchorAuthoringUpdate,
     db: Session = Depends(get_db),
     current_user=Depends(require_roles(RoleType.admin, RoleType.instructor)),
 ):
@@ -114,4 +115,4 @@ def update_anchor_definition(
 
     db.commit()
     db.refresh(anchor)
-    return AnchorDefinitionOut.model_validate(anchor, from_attributes=True)
+    return AnchorAuthoringOut.model_validate(anchor, from_attributes=True)

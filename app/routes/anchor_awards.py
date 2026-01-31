@@ -1,3 +1,18 @@
+#/ // app/routes/anchor_awards.py
+"""
+ANCHOR LENS — READ / RUNTIME VIEW
+
+This module provides a *lens* over anchor truth.
+It MUST NOT:
+- define anchor semantics
+- mutate anchor meaning
+- introduce new anchor fields
+
+All anchor truth lives in:
+- app/models/anchor.py
+- app/routes/anchor_definitions.py
+"""
+
 from __future__ import annotations
 
 from uuid import UUID

@@ -3,6 +3,7 @@ from sqlalchemy import text
 from fastapi.middleware.cors import CORSMiddleware
 from app.db import get_db
 from fastapi.staticfiles import StaticFiles
+from app.routes import experiences_admin
 
 # ----------------------------------------
 # ROUTES — only the active ones
@@ -33,12 +34,13 @@ from app.routes.read import anchor_proposals as read_anchor_proposals
 from app.routes.read import skills as read_skills
 from app.routes.read.experience_validation_routes import router as experience_validation_router
 from app.routes.experience_lifecycle import router as experiences_lifecycle_router
-
+from app.routes.authoring_frameworks import router as authoring_frameworks_router
+from app.routes.read import frameworks as read_frameworks
 
 
 
 app = FastAPI(title="ForgeRange Backend", version="2.2")
-
+app.include_router(experiences_admin.router)
 # ----------------------------------------
 # CORS (CRITICAL FOR COOKIE AUTH)
 # ----------------------------------------
@@ -109,7 +111,8 @@ app.include_router(read_anchor_proposals.router)
 app.include_router(read_skills.router)
 app.include_router(experience_validation_router)
 app.include_router(experiences_lifecycle_router)
-
+app.include_router(authoring_frameworks_router)
+app.include_router(read_frameworks.router)
 
 # ----------------------------------------
 # HEALTH

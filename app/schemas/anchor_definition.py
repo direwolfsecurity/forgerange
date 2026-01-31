@@ -1,3 +1,20 @@
+#/app/schemas/anchor_definition.py
+"""
+DEPRECATED — AnchorDefinition (ForgeRange ≤ v1)
+
+This model is no longer part of the anchor truth layer.
+Anchor truth lives in:
+- app/models/anchor.py
+
+This file is retained temporarily for:
+- migration support
+- historical reference
+- potential future pedagogical lenses
+
+DO NOT USE FOR AUTHORING OR INSPECTION.
+"""
+
+
 from uuid import UUID
 from datetime import datetime
 from pydantic import BaseModel

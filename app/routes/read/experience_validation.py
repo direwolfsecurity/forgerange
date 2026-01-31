@@ -1,4 +1,4 @@
-#/app/routes/read/experience_validation.py
+# app/routes/read/experience_validation.py
 
 from datetime import datetime, timezone
 from sqlalchemy import text
@@ -6,16 +6,30 @@ from sqlalchemy.orm import Session
 
 
 def validate_experience(db: Session, experience_id: str) -> dict:
+    """
+    Read-side validation engine for ForgeRange V2.
+
+    This engine:
+    - inspects persisted authoring state
+    - computes lifecycle eligibility
+    - NEVER mutates state
+    - NEVER performs side effects
+    """
+
     blocking = []
     warnings = []
     facet_status = {}
 
+    # ============================================================
+    # FACET VALIDATION
+    # ============================================================
+
     # -----------------------------
-    # Framework facet (BLOCK)
+    # Frameworks (BLOCK)
     # -----------------------------
     framework_ok = db.execute(
         text("""
-            SELECT COUNT(*) > 0 AS ok
+            SELECT COUNT(*) > 0
             FROM forgerange.experience_frameworks
             WHERE experience_id = :eid
         """),
@@ -73,7 +87,7 @@ def validate_experience(db: Session, experience_id: str) -> dict:
             facet_status["dimensions"] = "green"
 
     # -----------------------------
-    # Sensor coverage (BLOCK)
+    # Sensors (BLOCK — Operational only)
     # -----------------------------
     uncovered_dims = db.execute(
         text("""
@@ -101,7 +115,7 @@ def validate_experience(db: Session, experience_id: str) -> dict:
         facet_status["sensors"] = "green"
 
     # -----------------------------
-    # Anchor rules present (BLOCK)
+    # Anchor rules (BLOCK)
     # -----------------------------
     anchors_missing_rules = db.execute(
         text("""
@@ -145,22 +159,61 @@ def validate_experience(db: Session, experience_id: str) -> dict:
     else:
         facet_status["constraints"] = "green"
 
-    # -----------------------------
-    # Lifecycle eligibility
-    # -----------------------------
-    can_enter_measurable = len(blocking) == 0
+    # ============================================================
+    # LIFECYCLE GATES — CANONICAL (V2 LOCKED)
+    # ============================================================
+
+    blocking_facets = {b["facet"] for b in blocking}
+
+    # Draft → Measurable
+    # Requires interpretability only
+    MEASURABLE_BLOCKERS = {
+        "frameworks",
+    }
+
+    # Measurable → Publishable
+    # Requires defensible measurement
+    PUBLISHABLE_BLOCKERS = {
+        "frameworks",
+        "dimensions",
+        "anchors",
+        "targets",   # targets land next
+    }
+
+    # Publishable → Operational
+    # Requires runtime safety
+    OPERATIONAL_BLOCKERS = {
+        *PUBLISHABLE_BLOCKERS,
+        "sensors",
+        "reset_policy",  # future
+    }
+# NOTE:
+# Measurable means "interpretable", not "complete".
+# Frameworks are the only hard gate at this stage (see lifecycle contract).
+
+    can_enter_measurable = not (blocking_facets & MEASURABLE_BLOCKERS)
 
     can_enter_publishable = (
         can_enter_measurable
-        and not any(b["facet"] == "sensors" for b in blocking)
+        and not (blocking_facets & PUBLISHABLE_BLOCKERS)
+        and len(warnings) == 0
     )
+
+    can_enter_operational = (
+        can_enter_publishable
+        and not (blocking_facets & OPERATIONAL_BLOCKERS)
+    )
+
+    # ============================================================
+    # RESULT
+    # ============================================================
 
     return {
         "experience_id": experience_id,
         "can_enter": {
             "measurable": can_enter_measurable,
             "publishable": can_enter_publishable,
-            "operational": False,  # runtime-gated later
+            "operational": can_enter_operational,
         },
         "blocking": blocking,
         "warnings": warnings,

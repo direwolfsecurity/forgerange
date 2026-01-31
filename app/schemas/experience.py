@@ -22,6 +22,9 @@ class ExperienceBase(BaseModel):
 class ExperienceCreate(ExperienceBase):
     pass
 
+class ExperienceCreateAdmin(ExperienceCreate):
+    org_id: UUID
+
 
 class ExperienceUpdate(BaseModel):
     name: Optional[str] = None

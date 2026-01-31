@@ -1,5 +1,5 @@
 #/app/tests/authoring_policy/test_policy_transitions.py
-from authoring.policy import compute_authoring_policy
+from app.authoring.policy import compute_authoring_policy
 from .helpers import experience, validation
 
 

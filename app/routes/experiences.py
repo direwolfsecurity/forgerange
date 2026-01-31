@@ -75,20 +75,19 @@ def create_experience(
     db: Session = Depends(get_db),
     current_user=Depends(require_roles(RoleType.admin, RoleType.instructor)),
 ):
-    org_id = payload.org_id if is_admin(current_user) else current_user.org_id
-
     exp = Experience(
         name=payload.name,
         description=payload.description,
         mode=payload.mode,
         start_time=payload.start_time,
         end_time=payload.end_time,
-        org_id=org_id,
+        org_id=current_user.org_id,
     )
     db.add(exp)
     db.commit()
     db.refresh(exp)
     return exp
+
 
 
 @router.get("/{experience_id}", response_model=ExperienceOut)

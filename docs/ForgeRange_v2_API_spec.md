@@ -1,0 +1,333 @@
+# ForgeRange V2 – Backend API Specification (Canonical)
+
+This document defines the **authoritative backend API contract and persisted domain model** for **ForgeRange V2**.
+It is the single source of truth for frontend ↔ backend communication and backend domain reality.
+
+If this document conflicts with code or assumptions, **this document wins**.
+
+---
+
+## 0. Authorization Model (Global)
+
+ForgeRange V2 uses **capability-based authorization**, not role-gated routing.
+
+### Key Principles
+
+* Capabilities are evaluated **per request**, with optional scope:
+
+  * organization
+  * event (experience)
+  * team
+* **Platform administrators** (`platform:admin`) bypass all scope checks.
+* Non-platform users are strictly **organization-scoped**.
+* Roles exist only as **configuration presets** for capabilities.
+* Frontend UI may disable actions, but **backend enforcement is authoritative**.
+
+### Common Capability Families
+
+| Capability         | Meaning                            |
+| ------------------ | ---------------------------------- |
+| `directory:read`   | Read users and directory data      |
+| `directory:write`  | Create/update/delete users         |
+| `org:read`         | Read organization data             |
+| `org:manage`       | Create/update/delete organizations |
+| `teams:read`       | View teams                         |
+| `teams:write`      | Manage teams                       |
+| `event:read`       | View events / experiences          |
+| `event:manage`     | Manage events / experiences        |
+| `infra:read`       | View infrastructure                |
+| `infra:write`      | Manage infrastructure              |
+| `analytics:read`   | View analytics                     |
+| `analytics:export` | Export analytics                   |
+| `platform:admin`   | Platform-wide authority            |
+
+---
+
+## 1. Authentication
+
+### POST `/api/login`
+
+Authenticate a user and set the `session` HttpOnly cookie.
+
+```json
+{
+  "username": "string",
+  "password": "string"
+}
+```
+
+---
+
+### GET `/api/me`
+
+Return the authenticated user's profile.
+
+**Response:** `UserOut`
+
+---
+
+### DELETE `/api/logout`
+
+Clear the `session` cookie.
+
+---
+
+## 2. Organizations
+
+**Base route:** `/api/orgs`
+
+**Authorization**
+
+* `platform:admin` → all organizations
+* `org:manage` → own organization only
+
+**Endpoints**
+
+* GET `/api/orgs`
+* POST `/api/orgs`
+* GET `/api/orgs/{org_id}`
+* PUT `/api/orgs/{org_id}`
+* DELETE `/api/orgs/{org_id}`
+
+**Response type:** `OrgOut`
+
+---
+
+## 3. Teams
+
+**Base route:** `/api/teams`
+
+**Authorization**
+
+* `teams:read`
+* `teams:write`
+
+---
+
+## 4. Users (Directory)
+
+**Base route:** `/api/users`
+
+**Authorization**
+
+* `platform:admin`
+* `directory:read`
+* `directory:write`
+
+**Business rules**
+
+* Non-platform users cannot create or delete administrators
+* Non-platform users cannot move users across organizations
+
+**Endpoints**
+
+* GET `/api/users`
+* POST `/api/users`
+* GET `/api/users/{user_id}`
+* PUT `/api/users/{user_id}`
+* PUT `/api/users/{user_id}/password`
+* DELETE `/api/users/{user_id}`
+
+**Response type:** `UserOut`
+
+---
+
+## 5. Proxmox Nodes
+
+**Base route:** `/api/proxmox`
+
+**Authorization**
+
+* `infra:read`
+* `infra:write`
+
+---
+
+## 6. Events / Experiences
+
+**Base route:** `/api/events`
+
+**Authorization**
+
+* `event:read`
+* `event:manage`
+
+---
+
+## 7. Targets
+
+**Base route:** `/api/targets`
+
+Targets represent **instrumented assets** used to generate observable evidence.
+
+* Targets are interchangeable instruments
+* Targets do not represent skills
+* Targets may be cyber, OT, or hybrid
+
+---
+
+## 8. Frameworks
+
+**Domain:** `frameworks`
+
+Frameworks are **interpretive models** used to contextualize anchors and evidence.
+
+Frameworks:
+
+* do **not** generate evidence
+* do **not** score learners
+* do **not** override observed reality
+
+### Persistence
+
+Frameworks are persisted in the `frameworks` table with the following properties:
+
+* `id` (uuid, primary key)
+* `key` (text, unique, stable identifier)
+* `name` (text)
+* `type` (text, constrained)
+* `version` (text, optional)
+* `source_uri` (text, optional)
+* `metadata_json` (jsonb)
+* `created_at` (timestamp)
+
+### Framework Types (DB-level Constraint)
+
+`frameworks.type` is constrained to:
+
+* `mitre`
+* `pps`
+* `research`
+* `fictional`
+* `custom`
+
+### Relationship to Anchors
+
+Frameworks are **bound to anchors**, not directly to experiences.
+
+```text
+anchors.framework_id → frameworks.id
+ON DELETE SET NULL
+```
+
+* Each anchor may reference one framework
+* Anchors without frameworks are permitted but may affect validation
+
+### Role in Validation
+
+* Framework presence is evaluated **indirectly** via anchors
+* The Frameworks facet is satisfied iff ≥ 1 anchor references a framework
+* Absence is an **epistemic blocker** preventing entry into `Measurable`
+
+---
+
+## 9. Anchors
+
+**Base route:** `/api/anchors`
+
+Anchors represent **observable truth assertions**.
+
+Anchors are the **sole mechanism** by which:
+
+* evidence becomes interpretable
+* frameworks contextualize behavior
+* dimensions bind to reality
+
+Anchors are **not flags**, **not scores**, and **not judgments**.
+
+### Persistence
+
+Anchors are persisted in the `anchors` table.
+
+Key properties:
+
+* Experience-scoped (`experience_id`)
+* Author-defined stable `key`
+* Human-readable `name` and `description`
+* Optional framework binding (`framework_id`)
+* Optional dimension binding (`dimension_key`)
+* Enable/disable support (`enabled`)
+* Declarative assertion semantics (`assertion_semantics` jsonb)
+
+Uniqueness:
+
+```text
+(experience_id, key)
+```
+
+### Anchor Rules
+
+Anchors are qualified by **deterministic rules**, persisted in `anchor_rules`.
+
+Rules:
+
+* are anchor-scoped
+* declaratively match evidence using:
+
+  * verb IRI
+  * object IRI prefix
+* may optionally bind to a specific target instance
+* are deterministic and stateless
+
+Each anchor must have ≥ 1 rule to be valid for measurability.
+
+### Anchor Context Requirements
+
+Anchor applicability is constrained by **explicit context requirements**, persisted in `anchor_context_requirements`.
+
+Context dimensions include:
+
+* skill
+* Dreyfus level (`novice` → `expert`)
+* minimum instruction scaffolding
+* minimum environment ambiguity
+
+Anchors are only epistemically valid when context requirements are satisfied.
+
+### Anchor Award Proposals
+
+Evidence may generate **candidate anchor assertions**, persisted in `anchor_award_proposals`.
+
+Proposals:
+
+* are evidence-driven
+* may reference multiple candidate anchors
+* require explicit resolution
+* may resolve to a specific anchor or be rejected
+
+Proposals preserve epistemic uncertainty and mediation.
+
+### Anchor Awards
+
+Final anchor assertions are persisted in `anchor_awards`.
+
+Awards:
+
+* are participant-scoped
+* are idempotent per (anchor, participant)
+* are timestamped
+* may reference evidence
+* preserve contextual state at assertion time
+
+Anchor awards represent **facts**, not scores.
+
+---
+
+## 10. Schemas
+
+All response models are defined in `/app/schemas/*`.
+
+Notes:
+
+* Not all persisted domains are exposed as standalone CRUD APIs
+* Some domains are surfaced indirectly through read-side or policy endpoints
+
+---
+
+## 11. Canonical Notes
+
+* All endpoints except `/api/login` require authentication
+* Authorization is capability-based
+* Anchors are epistemic, not operational
+* Evidence is never overridden by interpretation
+* This document is **authoritative and enforceable**
