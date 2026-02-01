@@ -1,3 +1,5 @@
+// frontend/components/authoring/FacetEditor.tsx
+
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
@@ -14,6 +16,10 @@ import { frameworksApi } from "@/lib/api/frameworks";
 import { experiencesApi } from "@/lib/api/experiences";
 import type { FrameworkOut } from "@/lib/api/frameworks";
 import type { ExperienceOut } from "@/lib/api/experiences";
+import { anchorsApi } from "@/lib/api/anchors";
+import type {
+  AnchorAuthoringOut,
+} from "@/lib/api/types/anchorsAuthoring";
 
 /* ======================================================
  * Helpers
@@ -45,6 +51,8 @@ export function FacetEditorCard({
   const canEdit = editor.mode === "edit" && editor.enabled;
 
   const isFrameworks = name === "frameworks";
+  const isAnchors = name === "anchors";
+
 
   const params = useParams();
   const experienceId =
@@ -59,6 +67,38 @@ export function FacetEditorCard({
   const [availableFrameworks, setAvailableFrameworks] =
     useState<FrameworkOut[]>([]);
   const [selectedFrameworkId, setSelectedFrameworkId] = useState<string>("");
+
+  /* --------------------------------------------------
+ * Anchors state (authoring)
+ * -------------------------------------------------- */
+
+const [anchors, setAnchors] = useState<AnchorAuthoringOut[]>([]);
+const [anchorsLoading, setAnchorsLoading] = useState(false);
+
+/* --------------------------------------------------
+ * Load anchors (authoring)
+ * -------------------------------------------------- */
+
+useEffect(() => {
+  if (!isAnchors) return;
+  if (!experienceId) return;
+
+  const eid = experienceId; // 🔒 narrow once, use everywhere
+
+  async function loadAnchors() {
+    setAnchorsLoading(true);
+    try {
+      const rows = await anchorsApi.listForExperience(eid);
+      setAnchors(rows ?? []);
+    } finally {
+      setAnchorsLoading(false);
+    }
+  }
+
+  void loadAnchors();
+}, [isAnchors, experienceId]);
+
+
 
   /* --------------------------------------------------
    * Load framework catalog (once)
@@ -161,77 +201,156 @@ export function FacetEditorCard({
       </CardHeader>
 
       <CardContent className="space-y-3">
-        {/* --------------------------------------------------
-         * Frameworks facet (REAL)
-         * -------------------------------------------------- */}
-        {isFrameworks ? (
-          <div className="space-y-3 text-sm">
-            <div>
-              <div className="font-medium mb-1">Attached frameworks</div>
+  {isFrameworks ? (
+    /* --------------------------------------------------
+     * Frameworks facet (REAL)
+     * -------------------------------------------------- */
+    <div className="space-y-3 text-sm">
+      <div>
+        <div className="font-medium mb-1">Attached frameworks</div>
 
-              {attachedFrameworkLinks.length === 0 ? (
-                <div className="text-muted-foreground">None attached</div>
-              ) : (
-                <ul className="list-disc pl-5">
-                  {attachedFrameworkLinks.map((link) => {
-                    const fw = frameworkById.get(link.framework_id);
-                    return (
-                      <li key={link.framework_id}>
-                        {fw ? fw.name : "Unknown framework"}
-                        {link.is_primary ? " (primary)" : null}
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
-
-            {canEdit ? (
-              <div className="flex items-center gap-2">
-                <select
-                  className="rounded-md border bg-background px-2 py-1 text-sm"
-                  value={selectedFrameworkId}
-                  onChange={(e) => setSelectedFrameworkId(e.target.value)}
-                >
-                  <option value="">Select framework…</option>
-                  {availableFrameworks.map((fw) => (
-                    <option key={fw.id} value={fw.id}>
-                      {fw.name}
-                    </option>
-                  ))}
-                </select>
-
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={!selectedFrameworkId}
-                  onClick={attachFramework}
-                >
-                  Attach
-                </Button>
-              </div>
-            ) : null}
-          </div>
+        {attachedFrameworkLinks.length === 0 ? (
+          <div className="text-muted-foreground">None attached</div>
         ) : (
-          /* --------------------------------------------------
-           * Placeholder facets (INTENT ONLY)
-           * -------------------------------------------------- */
-          <div
-            className={[
-              "rounded-md border p-3 text-sm",
-              editor.enabled ? "" : "opacity-60",
-            ].join(" ")}
-          >
-            <div className="font-medium">Editor</div>
-            <div className="text-muted-foreground">
-              This facet editor UI will render here. For now, this is a placeholder
-              proving policy-driven mode and enablement.
-            </div>
-          </div>
+          <ul className="list-disc pl-5">
+            {attachedFrameworkLinks.map((link) => {
+              const fw = frameworkById.get(link.framework_id);
+              return (
+                <li key={link.framework_id}>
+                  {fw ? fw.name : "Unknown framework"}
+                  {link.is_primary ? " (primary)" : null}
+                </li>
+              );
+            })}
+          </ul>
         )}
+      </div>
 
-        {!editor.enabled ? <DisabledReasons reasons={editor.reasons} /> : null}
-      </CardContent>
+      {canEdit ? (
+        <div className="flex items-center gap-2">
+          <select
+            className="rounded-md border bg-background px-2 py-1 text-sm"
+            value={selectedFrameworkId}
+            onChange={(e) => setSelectedFrameworkId(e.target.value)}
+          >
+            <option value="">Select framework…</option>
+            {availableFrameworks.map((fw) => (
+              <option key={fw.id} value={fw.id}>
+                {fw.name}
+              </option>
+            ))}
+          </select>
+
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!selectedFrameworkId}
+            onClick={attachFramework}
+          >
+            Attach
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  ) : isAnchors ? (
+    /* --------------------------------------------------
+     * Anchors facet (AUTHORING)
+     * -------------------------------------------------- */
+    <div className="space-y-3 text-sm">
+      {anchorsLoading ? (
+        <div className="text-muted-foreground">Loading anchors…</div>
+      ) : anchors.length === 0 ? (
+        <div className="text-muted-foreground">
+          No anchors defined for this experience.
+        </div>
+      ) : (
+        <ul className="space-y-2">
+          {anchors.map((a) => (
+            <li
+              key={a.id}
+              className="rounded-md border px-3 py-2"
+            >
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <div className="font-medium">
+                    {a.name}{" "}
+                    <span className="text-muted-foreground">
+                      ({a.key})
+                    </span>
+                  </div>
+
+                  {a.description ? (
+                    <div className="text-muted-foreground">
+                      {a.description}
+                    </div>
+                  ) : null}
+
+                  <div className="mt-1 text-xs text-muted-foreground">
+                    {a.enabled ? "Enabled" : "Disabled"}
+                  </div>
+                </div>
+
+                {canEdit ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={async () => {
+                      await anchorsApi.addRule(a.id);
+                      if (onRefresh) await onRefresh();
+                    }}
+                  >
+                    Add rule
+                  </Button>
+                ) : null}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {canEdit ? (
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={async () => {
+            if (!experienceId) return;
+
+            await anchorsApi.createAnchor({
+              experience_id: experienceId,
+              key: `anchor-${Date.now()}`,
+              name: "New Anchor",
+            });
+
+            if (onRefresh) await onRefresh();
+          }}
+        >
+          Add anchor
+        </Button>
+      ) : null}
+    </div>
+  ) : (
+    /* --------------------------------------------------
+     * Placeholder facets (INTENT ONLY)
+     * -------------------------------------------------- */
+    <div
+      className={[
+        "rounded-md border p-3 text-sm",
+        editor.enabled ? "" : "opacity-60",
+      ].join(" ")}
+    >
+      <div className="font-medium">Editor</div>
+      <div className="text-muted-foreground">
+        This facet editor UI will render here. For now, this is a placeholder
+        proving policy-driven mode and enablement.
+      </div>
+    </div>
+  )}
+
+  {!editor.enabled ? (
+    <DisabledReasons reasons={editor.reasons} />
+  ) : null}
+</CardContent>
+
     </Card>
   );
 }

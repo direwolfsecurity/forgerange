@@ -178,3 +178,31 @@ def targets_no_reset_policy_expected():
         ],
         "warnings": [],
     }
+import pytest
+
+@pytest.fixture
+def sensor_no_compatible_target_expected():
+    return {
+        "can_enter": {
+            "measurable": True,
+            "publishable": True,
+            "operational": False,
+        },
+        "blocking": [
+    {
+        "level": "BLOCK",
+        "facet": "reset_policy",
+        "title": "No reset policy defined for operational experience",
+    }
+],
+
+        "warnings": [],
+        "facet_status": {
+            "frameworks": "green",
+            "dimensions": "green",
+            "anchors": "green",
+            "sensors": "green",
+            "targets": "red",
+            "constraints": "green",
+        },
+    }

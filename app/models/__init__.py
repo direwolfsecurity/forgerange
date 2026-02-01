@@ -59,6 +59,8 @@ from .anchor_rule import AnchorRule
 from .anchor_award import AnchorAward
 from .anchor_award_proposal import AnchorAwardProposal  # noqa: F401
 from .skills_progress_state import SkillProgressState
+from .dimension import Dimension
+
 
 
 __all__ = [
@@ -87,5 +89,6 @@ __all__ = [
     "ExperienceParticipant",
     "TargetInstance",
     "ExperienceAssignment",
+    "Dimension",
 ]
 

@@ -6,6 +6,7 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 from datetime import datetime
 from .base import Base
+from sqlalchemy import ForeignKey
 
 
 class Target(Base):
@@ -25,6 +26,12 @@ class Target(Base):
 
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow)
+    
+    org_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("orgs.id"),
+        nullable=True,
+    )
 
     # Relationships
     industries = relationship("TargetIndustry", back_populates="target", cascade="all, delete-orphan")

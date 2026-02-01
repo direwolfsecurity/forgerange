@@ -1,3 +1,4 @@
+// frontend/app/(authed)/admin/experiences/page.tsx
 "use client";
 
 import { useEffect, useState } from "react";

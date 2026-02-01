@@ -6,6 +6,7 @@ from datetime import datetime
 from pydantic import BaseModel
 from pydantic import Field
 
+from app.schemas.target import TargetOut
 
 class TargetInstanceBase(BaseModel):
     template_id: UUID
@@ -20,6 +21,7 @@ class TargetInstanceBase(BaseModel):
     is_persistent: bool = False
     reset_policy: str = "never"
     metadata_json: dict = Field(default_factory=dict)
+    target: Optional[TargetOut] = None
 
 
 class TargetInstanceCreate(TargetInstanceBase):
@@ -40,10 +42,15 @@ class TargetInstanceUpdate(BaseModel):
     metadata_json: Optional[dict] = None
 
 
-class TargetInstanceOut(TargetInstanceBase):
+class TargetInstanceOut(BaseModel):
     id: UUID
-    created_at: datetime
-    destroyed_at: Optional[datetime]
+    experience_id: UUID
+    template_id: UUID
+    participant_id: Optional[UUID]
+    state: str
+    metadata_json: Optional[dict]
+
+    target: Optional[TargetOut] = None
 
     class Config:
         from_attributes = True

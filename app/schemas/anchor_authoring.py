@@ -1,9 +1,17 @@
+# app/schemas/anchor_authoring.py
+
 from uuid import UUID
 from datetime import datetime
-from typing import Any
+from typing import Any, List
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+class AnchorRuleAuthoringOut(BaseModel):
+    id: UUID
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
 
 # -----------------------------------------
 # Canonical Anchor Authoring Schemas (V2)
@@ -17,10 +25,12 @@ class AnchorAuthoringBase(BaseModel):
 
     enabled: bool = True
 
+    # Optional semantic bindings (authoring-time only)
     framework_id: UUID | None = None
     dimension_key: str | None = None
 
-    assertion_semantics: dict[str, Any] = {}
+    # Opaque semantic payload — not interpreted in V2 MVP
+    assertion_semantics: dict[str, Any] = Field(default_factory=dict)
 
 
 class AnchorAuthoringCreate(AnchorAuthoringBase):
@@ -38,9 +48,20 @@ class AnchorAuthoringUpdate(BaseModel):
     assertion_semantics: dict[str, Any] | None = None
 
 
-class AnchorAuthoringOut(AnchorAuthoringBase):
+class AnchorAuthoringOut(BaseModel):
     id: UUID
+    experience_id: UUID
+    key: str
+    name: str
+    description: str | None
+    enabled: bool
+
+    framework_id: UUID | None
+    dimension_key: str | None
+    assertion_semantics: dict[str, Any]
+
     created_at: datetime
+    rules: List[AnchorRuleAuthoringOut] = Field(default_factory=list)
 
     class Config:
         from_attributes = True

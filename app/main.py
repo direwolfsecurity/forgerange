@@ -1,3 +1,5 @@
+#/ app/main.py
+
 from fastapi import Depends, FastAPI
 from sqlalchemy import text
 from fastapi.middleware.cors import CORSMiddleware
@@ -20,7 +22,7 @@ from app.routes import team_roles
 from app.routes import team_members
 from app.routes import dictionaries
 # Ensure model modules import so SQLAlchemy registers them
-from app.models import Experience, Participant, ExperienceParticipant, TargetInstance, ExperienceAssignment
+from app.models import Experience, Participant, ExperienceParticipant, TargetInstance, ExperienceAssignment, Dimension
 from app.routes import experiences, participants, experience_assignments
 from app.routes import target_templates, target_instances
 from app.routes import provision
@@ -36,11 +38,14 @@ from app.routes.read.experience_validation_routes import router as experience_va
 from app.routes.experience_lifecycle import router as experiences_lifecycle_router
 from app.routes.authoring_frameworks import router as authoring_frameworks_router
 from app.routes.read import frameworks as read_frameworks
+from app.routes.anchor_rules import router as anchor_rules_router
 
 
 
 app = FastAPI(title="ForgeRange Backend", version="2.2")
 app.include_router(experiences_admin.router)
+app.include_router(anchor_rules_router)
+
 # ----------------------------------------
 # CORS (CRITICAL FOR COOKIE AUTH)
 # ----------------------------------------

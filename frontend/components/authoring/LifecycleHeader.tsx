@@ -1,14 +1,23 @@
+// frontend/components/authoring/LifecycleHeader.tsx
+
 "use client";
 
-import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 
-import type { AuthoringLifecycle } from "@/lib/authoring";
+import type {
+  AuthoringLifecycle,
+  LifecycleView,
+} from "@/lib/authoring/types";
+
 import { DisabledReasons } from "@/components/authoring";
 
+/* ============================================================
+ * Constants
+ * ============================================================ */
 
-const ORDER: AuthoringLifecycle["current"][] = [
+const ORDER: LifecycleView[] = [
   "draft",
   "measurable",
   "publishable",
@@ -19,42 +28,72 @@ function label(s: string) {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
-export function LifecycleHeader({ lifecycle }: { lifecycle: AuthoringLifecycle }) {
+/* ============================================================
+ * Component
+ * ============================================================ */
+
+interface LifecycleHeaderProps {
+  lifecycle: AuthoringLifecycle;
+
+  /** Which lifecycle view the UI is currently showing */
+  activeView: LifecycleView;
+
+  /** Pure UI state change — must not mutate backend state */
+  onChangeView: (view: LifecycleView) => void;
+}
+
+export function LifecycleHeader({
+  lifecycle,
+  activeView,
+  onChangeView,
+}: LifecycleHeaderProps) {
   return (
     <Card>
-      <CardHeader className="flex flex-row items-center justify-between gap-4">
-        <div>
-          <CardTitle>Lifecycle</CardTitle>
-          <div className="mt-1 text-sm text-muted-foreground">
-            Current:{" "}
-            <Badge variant="secondary" className="align-middle">
-              {label(lifecycle.current)}
-            </Badge>
+      <CardHeader className="flex flex-col gap-4">
+        {/* --------------------------------------------------
+         * Header / Current State
+         * -------------------------------------------------- */}
+        <div className="flex flex-row items-center justify-between gap-4">
+          <div>
+            <CardTitle>Lifecycle</CardTitle>
+            <div className="mt-1 text-sm text-muted-foreground">
+              Current:&nbsp;
+              <Badge variant="secondary" className="align-middle">
+                {label(lifecycle.current)}
+              </Badge>
+            </div>
           </div>
         </div>
 
-        {/* Step 5 will wire these to mutation endpoints.
-            For Step 4, buttons are present + disabled/enabled from policy only. */}
+        {/* --------------------------------------------------
+         * Lifecycle View Tabs (NOT transitions)
+         * -------------------------------------------------- */}
         <div className="flex flex-wrap gap-2">
-          {ORDER.filter((s) => s !== lifecycle.current).map((target) => {
-            const t = lifecycle.can_transition_to[target];
-            const allowed = !!t?.allowed;
-            const reasons = t?.reasons ?? [];
+          {ORDER.map((view) => {
+            const isActive = activeView === view;
+            const isCurrent = lifecycle.current === view;
+
+            const transition = lifecycle.can_transition_to?.[view];
+            const canEnter = transition?.allowed ?? false;
+            const reasons = transition?.reasons ?? [];
 
             return (
-              <div key={target} className="flex flex-col items-end gap-1">
+              <div key={view} className="flex flex-col gap-1">
                 <Button
                   size="sm"
-                  disabled={!allowed}
-                  onClick={() => {
-                    // Step 5: POST transition, then refetch policy.
-                    // For now: no-op (render-only).
-                  }}
+                  variant={isActive ? "default" : "secondary"}
+                  onClick={() => onChangeView(view)}
                 >
-                  Transition → {label(target)}
+                  {label(view)}
+                  {isCurrent && (
+                    <span className="ml-2 text-xs opacity-70">(current)</span>
+                  )}
                 </Button>
 
-                {!allowed ? <DisabledReasons reasons={reasons} /> : null}
+                {/* Explainability only — never blocks navigation */}
+                {!canEnter && reasons.length > 0 ? (
+                  <DisabledReasons reasons={reasons} />
+                ) : null}
               </div>
             );
           })}
@@ -62,7 +101,8 @@ export function LifecycleHeader({ lifecycle }: { lifecycle: AuthoringLifecycle }
       </CardHeader>
 
       <CardContent className="text-sm text-muted-foreground">
-        Lifecycle affordances are computed server-side. This UI only renders them.
+        Lifecycle views are read-only perspectives. Validation and transitions
+        are computed server-side; this UI only renders them.
       </CardContent>
     </Card>
   );

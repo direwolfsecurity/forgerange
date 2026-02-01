@@ -4,6 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import select
+from app.models.anchor_rule import AnchorRule
 
 from app.db import get_db
 from app.core.security import (
@@ -46,6 +47,7 @@ def list_anchors_for_experience(
         .where(Anchor.experience_id == experience_id)
         .order_by(Anchor.created_at.asc())
     ).scalars().all()
+
 
     return [
         AnchorAuthoringOut.model_validate(r, from_attributes=True)

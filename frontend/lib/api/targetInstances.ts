@@ -36,8 +36,12 @@ export interface TargetInstance {
  * ========================= */
 
 export const targetInstancesApi = {
-  listTargetInstances: () =>
-    get<TargetInstance[]>("/api/target-instances"),
+  listTargetInstances: (params?: { experience_id?: string }) => {
+    const qs = params?.experience_id
+      ? `?experience_id=${params.experience_id}`
+      : "";
+    return get<TargetInstance[]>(`/api/target-instances${qs}`);
+  },
 
   getTargetInstance: (id: string) =>
     get<TargetInstance>(`/api/target-instances/${id}`),

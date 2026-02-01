@@ -9,9 +9,11 @@ import { teamMembersApi } from "./team_members";
 import { proxmoxApi } from "./proxmox";
 import { targetInstancesApi } from "./targetInstances";
 import { readAnchorsApi } from "./readAnchors";
-import * as readApi from "./read";
 import { experiencesApi } from "./experiences";
 import * as authoringApi from "./authoring";
+// lib/api/index.ts
+import { readExperiencesApi } from "./read/experiences";
+
 import {
   Anchor,
   AnchorDefinition,
@@ -29,9 +31,10 @@ export const api = {
   ...proxmoxApi,
   ...targetInstancesApi,
   ...readAnchorsApi,
-  ...readApi,
   ...experiencesApi,
   ...authoringApi,
+  ...readExperiencesApi,
 };
 
 export * from "./client";
+export * from "./read";

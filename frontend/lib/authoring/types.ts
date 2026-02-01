@@ -1,3 +1,5 @@
+// frontend/lib/authoring/types.ts
+
 /* ============================================================
  * Lifecycle
  * ============================================================ */
@@ -107,13 +109,13 @@ export type AuthoringPolicyExplain = {
   blocking: Array<{
     facet: string;
     reason: string;
-    [k: string]: any;
+    [k: string]: unknown;
   }>;
 
   warnings: Array<{
     facet: string;
     reason: string;
-    [k: string]: any;
+    [k: string]: unknown;
   }>;
 
   /**
@@ -151,3 +153,10 @@ export type AuthoringPolicy = {
    */
   explain: AuthoringPolicyExplain;
 };
+// frontend/lib/authoring/types.ts
+
+export type LifecycleView =
+  | "draft"
+  | "measurable"
+  | "publishable"
+  | "operational";

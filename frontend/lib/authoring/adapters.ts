@@ -1,3 +1,5 @@
+// frontend/lib/authoring/adapters.ts
+
 import type {
   AuthoringPolicy,
   FacetPolicy,

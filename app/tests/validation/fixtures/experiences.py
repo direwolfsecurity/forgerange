@@ -163,3 +163,33 @@ def targets_no_reset_policy_experience():
         # "reset_policy"
         "cves": [],
     }
+import pytest
+
+@pytest.fixture
+def sensor_no_compatible_target_experience():
+    return {
+        "frameworks": ["mitre_attack"],
+        "dimensions": ["execution"],
+        "anchors": [
+            {
+                "dimension": "execution",
+                "anchor_key": "process_exec",
+            }
+        ],
+        "sensors": [
+            {
+                "sensor_key": "syscall_trace",
+                "dimension": "execution",
+            }
+        ],
+        "targets": [
+            {
+                "name": "External Web Server",
+                "target_type": "external",
+                "services": [
+                    {"protocol": "http", "port": 80}
+                ],
+            }
+        ],
+        "constraints": ["timeboxed"],
+    }

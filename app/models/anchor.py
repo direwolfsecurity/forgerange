@@ -5,7 +5,7 @@ from datetime import datetime
 
 from sqlalchemy import Text, Boolean, DateTime, ForeignKey
 from sqlalchemy.dialects.postgresql import UUID, JSONB
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .base import Base
 
@@ -60,4 +60,10 @@ class Anchor(Base):
         DateTime(timezone=True),
         nullable=False,
         default=datetime.utcnow,
+    )
+    rules = relationship(
+        "AnchorRule",
+        backref="anchor",
+        cascade="all, delete-orphan",
+        lazy="selectin",
     )

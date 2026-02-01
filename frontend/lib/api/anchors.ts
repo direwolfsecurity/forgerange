@@ -1,21 +1,72 @@
-import { get } from "./client";
-import {
-  Anchor,
-  AnchorDefinition,
+// frontend/lib/api/anchors.ts
+
+import { get, post, put, del } from "./client";
+
+/* ============================================================
+ * Authoring Types (V2 Truth Layer)
+ * ============================================================ */
+
+import type {
+  AnchorAuthoringOut,
+  AnchorAuthoringCreate,
+  AnchorAuthoringUpdate,
+} from "./types/anchorsAuthoring";
+
+/* ============================================================
+ * Runtime / Read-Lens Types (Legacy, Intentional)
+ * ============================================================ */
+
+import type {
   AnchorProgress,
   AnchorAwardTrace,
 } from "@/types/anchors";
 
-export const anchorsApi = {
-  listAnchorsForExperience: (experienceID: string) =>
-    get<Anchor[]>(`/api/anchors/experiences/${experienceID}`),
+/* ============================================================
+ * Anchors API
+ * ============================================================ */
 
-  listAnchorDefinitionsForExperience: (experienceID: string) =>
-    get<AnchorDefinition[]>(
-      `/api/read/anchor-definitions?experience_id=${experienceID}`
+export const anchorsApi = {
+  /* ----------------------------------------------------------
+   * AUTHORING — Anchor Truth (V2)
+   * ---------------------------------------------------------- */
+
+  listForExperience: (experienceID: string) =>
+    get<AnchorAuthoringOut[]>(
+      `/api/anchors/experiences/${experienceID}`
     ),
 
-  getAnchorProgressForParticipant: (
+  createAnchor: (data: AnchorAuthoringCreate) =>
+    post<AnchorAuthoringCreate, AnchorAuthoringOut>(
+      `/api/anchors`,
+      data
+    ),
+
+  updateAnchor: (
+    anchorID: string,
+    data: AnchorAuthoringUpdate
+  ) =>
+    put<AnchorAuthoringUpdate, AnchorAuthoringOut>(
+      `/api/anchors/${anchorID}`,
+      data
+    ),
+
+  /* ----------------------------------------------------------
+   * AUTHORING — Anchor Rules (Determinism Only)
+   * ---------------------------------------------------------- */
+
+  addRule: (anchorID: string) =>
+  post<Record<string, never>, unknown>(
+    `/api/anchors/${anchorID}/rules`,
+    {}
+  ),
+  deleteRule: (ruleID: string) =>
+    del<void>(`/api/anchors/rules/${ruleID}`),
+
+  /* ----------------------------------------------------------
+   * RUNTIME — Read Lenses (Out of Scope for Authoring)
+   * ---------------------------------------------------------- */
+
+  getProgressForParticipant: (
     experienceID: string,
     participantID: string
   ) =>
@@ -23,7 +74,7 @@ export const anchorsApi = {
       `/api/read/experiences/${experienceID}/participants/${participantID}/anchors`
     ),
 
-  getAnchorAwardTrace: (anchorAwardID: string) =>
+  getAwardTrace: (anchorAwardID: string) =>
     get<AnchorAwardTrace>(
       `/api/read/anchor-awards/${anchorAwardID}/trace`
     ),

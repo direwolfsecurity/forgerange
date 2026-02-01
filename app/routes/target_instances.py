@@ -46,24 +46,49 @@ def list_instances(
     state: Optional[str] = Query(None),
     current_user=Depends(require_roles(RoleType.admin, RoleType.instructor)),
 ):
-    q = scoped_query(db, TargetInstance, current_user)
+    q = db.query(TargetInstance)
 
+    # ---- Experience-scoped access (PRIMARY PATH) ----
     if experience_id:
+        from app.models.experience import Experience
+
+        experience = db.get(Experience, experience_id)
+        if not experience:
+            raise HTTPException(status_code=404, detail="Experience not found")
+
+        # Enforce org boundary via EXPERIENCE
+        if not is_admin(current_user):
+            require_same_org(experience.org_id, current_user)
+
         q = q.filter(TargetInstance.experience_id == experience_id)
 
+    # ---- Participant-scoped access (SECONDARY PATH) ----
     if participant_id:
-        q = q.join(
-            Participant,
-            Participant.id == TargetInstance.participant_id,
-        ).filter(Participant.id == participant_id)
+        participant = db.get(Participant, participant_id)
+        if not participant:
+            raise HTTPException(status_code=404, detail="Participant not found")
 
+        if not is_admin(current_user):
+            require_same_org(participant.org_id, current_user)
+
+        q = q.filter(TargetInstance.participant_id == participant_id)
+
+    # ---- Other filters (safe, non-auth) ----
     if template_id:
         q = q.filter(TargetInstance.template_id == template_id)
 
     if state:
         q = q.filter(TargetInstance.state == state)
 
-    return q.order_by(TargetInstance.created_at.desc()).all()
+    from app.models.target import Target
+
+    instances = q.order_by(TargetInstance.created_at.desc()).all()
+
+    # Publishable inspection needs target context
+    for inst in instances:
+        inst.target = db.get(Target, inst.template_id)
+
+    return instances
 
 
 # ============================================================

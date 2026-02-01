@@ -1,5 +1,12 @@
+#/ app/routes/targets.py
+
 from uuid import UUID
 from typing import List, Optional, Any
+from app.core.security import get_current_user
+from app.core.policies import (
+    assert_org_context_or_platform_admin,
+    assert_platform_admin,
+)
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -25,10 +32,10 @@ from app.models.proxmox_target_metadata import ProxmoxTargetMetadata
 from app.models.ics_metadata import ICSTargetMetadata
 
 # Scoring
-#from app.models.target_scoring import TargetScoring
+from app.models.target_scoring import TargetScoring
 
 # MITRE mappings
-#from app.models.target_mitre import TargetMITRE
+from app.models.target_mitre import TargetMITRE
 
 # Pydantic Schemas
 from app.schemas.target import TargetCreate, TargetUpdate, TargetOut
@@ -91,14 +98,42 @@ class IcsPayload(BaseModel):
 
 
 @router.get("", response_model=List[TargetOut])
-def list_targets(db: Session = Depends(get_db)) -> List[TargetOut]:
-    targets = db.query(Target).order_by(Target.created_at.desc()).all()
-    return targets
+def list_targets(
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> List[TargetOut]:
+    assert_org_context_or_platform_admin(user)
+
+    # Platform admin sees all targets
+    if not user.org_id:
+        return (
+            db.query(Target)
+            .order_by(Target.created_at.desc())
+            .all()
+        )
+
+    # Org-scoped user sees org-owned + global targets
+    return (
+        db.query(Target)
+        .filter(
+            (Target.org_id == user.org_id) |
+            (Target.org_id.is_(None))
+        )
+        .order_by(Target.created_at.desc())
+        .all()
+    )
+
 
 
 @router.post("", response_model=TargetOut)
-def create_target(payload: TargetCreate, db: Session = Depends(get_db)) -> TargetOut:
+def create_target(
+    payload: TargetCreate,
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> TargetOut:
     # Create the core target
+    assert_org_context_or_platform_admin(user)
+
     target = Target(
         name=payload.name,
         description=payload.description,
@@ -106,7 +141,9 @@ def create_target(payload: TargetCreate, db: Session = Depends(get_db)) -> Targe
         latitude=payload.latitude,
         longitude=payload.longitude,
         is_active=payload.is_active,
-    )
+        org_id=user.org_id,  # platform admin → NULL, org user → org-owned
+)
+
 
     db.add(target)
     db.flush()  # get target.id
