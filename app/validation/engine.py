@@ -56,15 +56,46 @@ def validate_experience(authoring_state: Dict[str, Any]) -> Dict[str, Any]:
         })
 
     # --- Sensor validation ---
-    if authoring_state.get("anchors") and not authoring_state.get("sensors"):
-        blocking.append({
-            "level": "BLOCK",
-            "facet": "sensors",
-            "title": "No sensors bound to declared anchors",
-            "reason": "Anchors require sensors to produce observable signals.",
-            "implication": "The experience cannot be measured or operated without sensors.",
-            "required_action": "Bind one or more sensors to each declared anchor.",
-        })
+    # Sensors are only meaningful once anchors exist
+
+    dimensions = authoring_state.get("dimensions") or []
+    anchors = authoring_state.get("anchors") or []
+    sensors = authoring_state.get("sensors") or []
+
+    declared_dimension_keys = {
+        d["key"] if isinstance(d, dict) else d
+        for d in dimensions
+    }
+
+    supported_dimension_keys = {
+        s["dimension_key"]
+        for s in sensors
+        if isinstance(s, dict) and "dimension_key" in s
+    }
+
+    if dimensions and anchors:
+        if not sensors:
+            # CASE_04: Anchors exist, but no sensors at all
+            blocking.append({
+                "level": "BLOCK",
+                "facet": "sensors",
+                "title": "No sensors bound to declared anchors",
+                "reason": "Declared anchors require sensors to produce observable signals.",
+                "implication": "The experience cannot be measured or operated without sensors.",
+                "required_action": "Bind one or more sensors to each declared anchor.",
+            })
+
+        elif supported_dimension_keys and (declared_dimension_keys - supported_dimension_keys):
+            # CASE: Sensors exist but do not cover all dimensions
+            blocking.append({
+                "level": "BLOCK",
+                "facet": "sensors",
+                "title": "Missing sensor support for declared dimensions",
+                "reason": "One or more declared dimensions have no supporting sensor.",
+                "implication": "The experience cannot generate observable evidence.",
+                "required_action": "Bind at least one sensor to each declared dimension.",
+            })
+
 
     # --- Target validation (publishability boundary) ---
     if authoring_state.get("constraints") and not authoring_state.get("targets"):

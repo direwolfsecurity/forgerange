@@ -54,12 +54,14 @@ from .experience_assignment import ExperienceAssignment
 # app/models/__init__.py
 from .experience_lifecycle_transition import ExperienceLifecycleTransition
 from .experience_framework import ExperienceFramework
+from .dimension import Dimension
+from .experience_required_sensor import ExperienceRequiredSensor
+from .sensor_dimension_support import SensorDimensionSupport
 
 from .anchor_rule import AnchorRule
 from .anchor_award import AnchorAward
 from .anchor_award_proposal import AnchorAwardProposal  # noqa: F401
 from .skills_progress_state import SkillProgressState
-from .dimension import Dimension
 
 
 

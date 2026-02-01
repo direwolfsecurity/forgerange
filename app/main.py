@@ -39,12 +39,14 @@ from app.routes.experience_lifecycle import router as experiences_lifecycle_rout
 from app.routes.authoring_frameworks import router as authoring_frameworks_router
 from app.routes.read import frameworks as read_frameworks
 from app.routes.anchor_rules import router as anchor_rules_router
+from app.routes.read import sensors
 
 
 
 app = FastAPI(title="ForgeRange Backend", version="2.2")
 app.include_router(experiences_admin.router)
 app.include_router(anchor_rules_router)
+app.include_router(sensors.router)
 
 # ----------------------------------------
 # CORS (CRITICAL FOR COOKIE AUTH)

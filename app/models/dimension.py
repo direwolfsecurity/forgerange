@@ -1,33 +1,36 @@
-# app/models/dimension.py
-
-from sqlalchemy import Text
+from sqlalchemy import Column, Text
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import relationship
 
 from .base import Base
 
 
 class Dimension(Base):
     __tablename__ = "dimensions"
-    __table_args__ = {"schema": "forgerange"}
 
-    key: Mapped[str] = mapped_column(
+    key = Column(
         Text,
         primary_key=True,
     )
 
-    name: Mapped[str] = mapped_column(
+    name = Column(
         Text,
         nullable=False,
     )
 
-    description: Mapped[str] = mapped_column(
+    description = Column(
         Text,
         nullable=False,
     )
 
-    metadata_json: Mapped[dict] = mapped_column(
+    metadata_json = Column(
         JSONB,
         nullable=False,
         default=dict,
     )
+
+    sensor_support = relationship(
+        "SensorDimensionSupport",
+        back_populates="dimension",
+    )
+
