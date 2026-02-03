@@ -11,15 +11,8 @@ import { targetInstancesApi } from "./targetInstances";
 import { readAnchorsApi } from "./readAnchors";
 import { experiencesApi } from "./experiences";
 import * as authoringApi from "./authoring";
-// lib/api/index.ts
 import { readExperiencesApi } from "./read/experiences";
-
-import {
-  Anchor,
-  AnchorDefinition,
-  AnchorProgress,
-  AnchorAwardTrace,
-} from "@/types/anchors";
+import { sensorsApi } from "./sensors";
 
 export const api = {
   ...authApi,
@@ -34,7 +27,7 @@ export const api = {
   ...experiencesApi,
   ...authoringApi,
   ...readExperiencesApi,
+  ...sensorsApi,
 };
 
-export * from "./client";
-export * from "./read";
+// ⚠️ NO wildcard re-exports

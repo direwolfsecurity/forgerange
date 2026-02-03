@@ -3,23 +3,22 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { LifecycleView } from "@/lib/authoring/types";
-import { Badge } from "@/components/ui/badge";
-
+import type {
+  SensorsForExperienceResponse,
+} from "@/lib/api/sensors";
 import { useParams } from "next/navigation";
-
 import { api } from "@/lib/api";
 import { experiencesApi } from "@/lib/api/experiences";
 import { targetInstancesApi } from "@/lib/api/targetInstances";
 import { adaptAuthoringPolicy } from "@/lib/authoring/adapters";
+import { LifecycleHeader } from "@/components/authoring";
 
 import type { AuthoringPolicy } from "@/lib/authoring/types";
 import type { ExperienceOut } from "@/lib/api/experiences";
-
-import {
-  LifecycleHeader,
-  FacetEditorCard,
-  ExplainPanel,
-} from "@/components/authoring";
+import { DraftView } from "./views/DraftView";
+import { MeasurableView } from "./views/MeasurableView";
+import { PublishableView } from "./views/PublishableView";
+import { OperationalView } from "./views/OperationalView";
 
 import {
   Card,
@@ -36,6 +35,8 @@ import {
 /* ======================================================
  * Page
  * ====================================================== */
+
+
 
 export default function ExperienceAuthoringPage() {
  const params = useParams();
@@ -59,6 +60,8 @@ const experienceID: string = experienceIDParam;
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [activeView, setActiveView] = useState<LifecycleView>("draft");
+  const [sensors, setSensors] =
+  useState<SensorsForExperienceResponse | null>(null);
 
 
   /* --------------------------------------------------
@@ -71,18 +74,23 @@ const experienceID: string = experienceIDParam;
 
   try {
     const [
-      rawPolicy,
-      exp,
-      validationResult,
-      targetInstances,
-    ] = await Promise.all([
-      api.getAuthoringPolicy(experienceID),
-      experiencesApi.get(experienceID),
-      api.getExperienceValidation(experienceID),
-      targetInstancesApi.listTargetInstances({
-        experience_id: experienceID,
-      }),
-    ]);
+  rawPolicy,
+  exp,
+  validationResult,
+  targetInstances,
+  sensorsResult,
+] = await Promise.all([
+  api.getAuthoringPolicy(experienceID),
+  experiencesApi.get(experienceID),
+  api.getExperienceValidation(experienceID),
+  targetInstancesApi.listTargetInstances({
+    experience_id: experienceID,
+  }),
+  api.getByExperience(experienceID), // ← sensors
+]);
+
+setSensors(sensorsResult);
+
 
     setPolicy(adaptAuthoringPolicy(rawPolicy));
     setExperience(exp);
@@ -96,6 +104,7 @@ const experienceID: string = experienceIDParam;
     setExperience(null);
     setValidation(null);
     setTargets([]);
+    setSensors(null);
   } finally {
     setLoading(false);
   }
@@ -110,27 +119,10 @@ const experienceID: string = experienceIDParam;
    * Derived
    * -------------------------------------------------- */
 
-  const facetEntries = useMemo(() => {
-    if (!policy) return [];
-    return Object.entries(policy.facets).sort(([a], [b]) =>
-      a.localeCompare(b)
-    );
-  }, [policy]);
   const sensorsFacet = useMemo(() => {
   if (!policy) return null;
   return policy.facets["sensors"] ?? null;
 }, [policy]);
-const targetsFacet = useMemo(() => {
-  if (!policy) return null;
-  return policy.facets["targets"] ?? null;
-}, [policy]);
-
-  const draftFacetEntries = useMemo(() => {
-    if (!policy) return [];
-    return Object.entries(policy.facets)
-      .filter(([name]) => name !== "targets")
-      .sort(([a], [b]) => a.localeCompare(b));
-  }, [policy]);
 
   /* --------------------------------------------------
    * Render
@@ -162,143 +154,35 @@ const targetsFacet = useMemo(() => {
         </Alert>
       ) : policy && experience ? (
         <>
-        <LifecycleHeader
-          lifecycle={policy.lifecycle}
-          activeView={activeView}
-          onChangeView={setActiveView}
-        />
+          <LifecycleHeader
+            lifecycle={policy.lifecycle}
+            activeView={activeView}
+            onChangeView={setActiveView}
+          />
 
-          {activeView === "draft" ? (
-  <>
-    <div className="grid gap-4 md:grid-cols-2">
-      {draftFacetEntries.map(([name, facet]) => (
-        <FacetEditorCard
-          key={name}
-          name={name}
-          facet={facet}
-          experience={experience}
-          onRefresh={load}
-        />
-      ))}
-    </div>
+          {activeView === "draft" && (
+            <DraftView
+              policy={policy}
+              experience={experience}
+              onRefresh={load}
+            />
+          )}
 
-    <ExplainPanel explain={policy.explain} />
-  </>
-) : null}
+          {activeView === "measurable" && (
+            <MeasurableView
+              sensorsFacet={sensorsFacet}
+              sensors={sensors}
+            />
+          )}
 
-{activeView === "measurable" ? (
-  <>
-    {/* Existing Measurable Inspection card stays as-is */}
+          {activeView === "publishable" && (
+            <PublishableView targets={targets} />
+          )}
 
-    <Card>
-      <CardHeader>
-        <CardTitle>Sensors (Inspection)</CardTitle>
-      </CardHeader>
-      <CardContent className="text-sm space-y-3">
-        {!sensorsFacet ? (
-          <p className="text-muted-foreground">
-            No sensor policy available.
-          </p>
-        ) : (
-          <>
-            <div className="flex items-center gap-2">
-              <span className="font-medium">Status:</span>
-              <Badge
-                variant={
-                  sensorsFacet.status === "green"
-                    ? "default"
-                    : sensorsFacet.status === "yellow"
-                    ? "secondary"
-                    : "destructive"
-                }
-              >
-                {sensorsFacet.status}
-              </Badge>
-            </div>
-
-            <p className="text-muted-foreground">
-              Sensors determine whether evidence can be generated for the
-              declared dimensions. Sensor readiness affects measurability,
-              not deployability.
-            </p>
-
-            {sensorsFacet.editor?.reasons?.length ? (
-              <div className="space-y-1">
-                <div className="font-medium">Notes</div>
-                <ul className="list-disc pl-5 text-muted-foreground">
-                  {sensorsFacet.editor.reasons.map((r, i) => (
-                    <li key={i}>{r.message}</li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-          </>
-        )}
-      </CardContent>
-    </Card>
-  </>
-) : null}
-
-
-{activeView === "publishable" ? (
-  <Card>
-    <CardHeader>
-      <CardTitle>Targets (Inspection)</CardTitle>
-    </CardHeader>
-
-    <CardContent className="text-sm space-y-3">
-      <p className="text-muted-foreground">
-        Targets define the instruments this experience can be deployed against.
-        Target readiness affects publishability.
-      </p>
-
-      {targets.length === 0 ? (
-        <div className="text-destructive">
-          No targets are attached to this experience.
-        </div>
-      ) : (
-        <ul className="space-y-2">
-          {targets.map((ti) => (
-            <li
-              key={ti.id}
-              className="flex items-center justify-between rounded border px-3 py-2"
-            >
-              <div>
-                <div className="font-medium">
-                  {ti.target?.name ?? "Unnamed target"}
-                </div>
-
-                <div className="text-xs text-muted-foreground">
-                  Instance ID: {ti.id}
-                </div>
-              </div>
-
-              <Badge variant="secondary">attached</Badge>
-            </li>
-          ))}
-        </ul>
-      )}
-    </CardContent>
-  </Card>
-) : null}
-
-
-{activeView === "operational" ? (
-  <Card>
-    <CardHeader>
-      <CardTitle>Operational Inspection</CardTitle>
-    </CardHeader>
-    <CardContent className="text-sm text-muted-foreground">
-      This view evaluates runtime safety, reset policies, and repeatability.
-      Operational checks are read-only.
-    </CardContent>
-  </Card>
-) : null}
-
-
-          <ExplainPanel explain={policy.explain} />
+          {activeView === "operational" && (
+            <OperationalView policy={policy} />
+          )}
         </>
       ) : null}
-    </div>
-  );
+</div>);
 }

@@ -30,3 +30,6 @@ class SensorForExperienceOut(BaseModel):
     display_name: str
     version: str | None = None
     dimensions: list[SensorDimensionBindingOut]
+class SensorsForExperienceResponse(BaseModel):
+    experience_id: UUID
+    sensors: list[SensorForExperienceOut]

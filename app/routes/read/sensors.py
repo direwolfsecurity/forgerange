@@ -12,6 +12,7 @@ from app.schemas.sensors import (
     SensorOut,
     SensorForExperienceOut,
     SensorDimensionBindingOut,
+     SensorsForExperienceResponse, 
 )
 
 router = APIRouter(
@@ -49,7 +50,7 @@ def list_sensors(db: Session = Depends(get_db)):
 
 @router.get(
     "/by-experience/{experience_id}",
-    response_model=list[SensorForExperienceOut],
+    response_model=SensorsForExperienceResponse
 )
 def get_sensors_for_experience(
     experience_id: UUID,
@@ -89,4 +90,7 @@ def get_sensors_for_experience(
             )
         )
 
-    return result
+    return {
+        "experience_id": experience_id,
+        "sensors": result,
+    }
