@@ -5,6 +5,8 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 from uuid import UUID
 from collections import defaultdict
+
+# from app.tests.conftest import db
 def compute_sensor_target_compatibility(db: Session, experience_id: UUID) -> dict:
     """
     Pure read-side compatibility evaluator.
@@ -167,6 +169,18 @@ def validate_experience(db: Session, experience_id: str) -> dict:
     warnings = []
     facet_status = {}
     # ------------------------------------------------
+    # Load Experience (for metadata-based facets)
+    # ------------------------------------------------
+    exp = db.execute(
+        text("""
+            SELECT metadata_json
+            FROM forgerange.experiences
+            WHERE id = :eid
+        """),
+    {"eid": experience_id},
+    ).mappings().one_or_none()
+
+    # ------------------------------------------------
     # Declare canonical facets (always present)
     # ------------------------------------------------
     facet_status["anchors"] = "red"
@@ -306,25 +320,23 @@ def validate_experience(db: Session, experience_id: str) -> dict:
         facet_status["anchors"] = "red"
 
     # -----------------------------
-    # Constraints (WARNING ONLY)
+    # Constraints facet (WARN)
     # -----------------------------
-    no_constraints = db.execute(
-        text("""
-            SELECT COUNT(*) = 0
-            FROM forgerange.experience_mode_overlays
-            WHERE experience_id = :eid
-        """),
-        {"eid": experience_id},
-    ).scalar()
+    constraints = []
 
-    if no_constraints:
+    if exp and isinstance(exp.get("metadata_json"), dict):
+        constraints = exp["metadata_json"].get("constraints", [])
+
+    if not constraints:
         warnings.append({
             "facet": "constraints",
-            "reason": "No constraints declared (open-ended experience)",
+            "reason": "No constraints declared (open-ended experience)"
         })
         facet_status["constraints"] = "yellow"
     else:
         facet_status["constraints"] = "green"
+
+
 
     # ============================================================
     # LIFECYCLE GATES — CANONICAL (V2 LOCKED)
@@ -354,9 +366,9 @@ def validate_experience(db: Session, experience_id: str) -> dict:
         "sensors",
         "reset_policy",  # future
     }
-# NOTE:
-# Measurable means "interpretable", not "complete".
-# Frameworks are the only hard gate at this stage (see lifecycle contract).
+    # NOTE:
+    # Measurable means "interpretable", not "complete".
+    # Frameworks are the only hard gate at this stage (see lifecycle contract).
 
     can_enter_measurable = not (blocking_facets & MEASURABLE_BLOCKERS)
 

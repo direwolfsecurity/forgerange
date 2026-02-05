@@ -19,6 +19,12 @@ import { DraftView } from "./views/DraftView";
 import { MeasurableView } from "./views/MeasurableView";
 import { PublishableView } from "./views/PublishableView";
 import { OperationalView } from "./views/OperationalView";
+import { sensorsApi } from "@/lib/api/sensors";
+import { dimensionsApi } from "@/lib/api/dimensions";
+
+import type {
+  DimensionsForExperienceResponse,
+} from "@/lib/api/dimensions";
 
 import {
   Card,
@@ -31,6 +37,7 @@ import {
   AlertDescription,
   AlertTitle,
 } from "@/components/ui/alert";
+import { set } from "zod";
 
 /* ======================================================
  * Page
@@ -62,6 +69,8 @@ const experienceID: string = experienceIDParam;
   const [activeView, setActiveView] = useState<LifecycleView>("draft");
   const [sensors, setSensors] =
   useState<SensorsForExperienceResponse | null>(null);
+  const [dimensions, setDimensions] =
+  useState<DimensionsForExperienceResponse | null>(null);
 
 
   /* --------------------------------------------------
@@ -79,6 +88,7 @@ const experienceID: string = experienceIDParam;
   validationResult,
   targetInstances,
   sensorsResult,
+  dimensionsResult,
 ] = await Promise.all([
   api.getAuthoringPolicy(experienceID),
   experiencesApi.get(experienceID),
@@ -86,11 +96,12 @@ const experienceID: string = experienceIDParam;
   targetInstancesApi.listTargetInstances({
     experience_id: experienceID,
   }),
-  api.getByExperience(experienceID), // ← sensors
-]);
+  sensorsApi.getByExperience(experienceID),
+  dimensionsApi.getByExperience(experienceID),
+ ]);
 
 setSensors(sensorsResult);
-
+setDimensions(dimensionsResult);
 
     setPolicy(adaptAuthoringPolicy(rawPolicy));
     setExperience(exp);
@@ -105,6 +116,7 @@ setSensors(sensorsResult);
     setValidation(null);
     setTargets([]);
     setSensors(null);
+    setDimensions(null);
   } finally {
     setLoading(false);
   }
@@ -164,9 +176,11 @@ setSensors(sensorsResult);
             <DraftView
               policy={policy}
               experience={experience}
+              dimensions={dimensions}
               onRefresh={load}
             />
           )}
+
 
           {activeView === "measurable" && (
             <MeasurableView

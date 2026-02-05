@@ -13,6 +13,7 @@ import { experiencesApi } from "./experiences";
 import * as authoringApi from "./authoring";
 import { readExperiencesApi } from "./read/experiences";
 import { sensorsApi } from "./sensors";
+import { dimensionsApi } from "./dimensions";
 
 export const api = {
   ...authApi,
@@ -28,6 +29,7 @@ export const api = {
   ...authoringApi,
   ...readExperiencesApi,
   ...sensorsApi,
+  ...dimensionsApi,
 };
 
 // ⚠️ NO wildcard re-exports
