@@ -1,0 +1,16 @@
+{
+  "schema_version": "1.0",
+  "object_type": "evidence_schema",
+  "evidence_type": "network_connection",
+  "fields": {
+    "timestamp": "datetime",
+    "sensor_id": "string",
+    "source_ip": "ipv4",
+    "destination_ip": "ipv4",
+    "destination_port": "integer",
+    "protocol": "string"
+  },
+  "immutable": true,
+  "description": "Canonical V3 network connection observation emitted by Zeek"
+}
+

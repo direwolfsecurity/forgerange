@@ -1,0 +1,13 @@
+{
+  "schema_version": "1.0",
+  "object_type": "network_segment",
+  "segment_name": "vmbr1_p01",
+  "cidr": "10.13.13.0/24",
+  "dhcp_enabled": false,
+  "gateway": null,
+  "participant_range": "10.13.13.10-10.13.13.49",
+  "target_range": "10.13.13.50-10.13.13.99",
+  "sensor_visibility": "tc_ingress_mirror",
+  "description": "Canonical V3 isolated lab segment for Network Service Identification"
+}
+

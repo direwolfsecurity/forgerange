@@ -44,6 +44,7 @@ from .xapi_verb import XapiVerb
 
 # Infra
 from .proxmox_node import ProxmoxNode
+from .evidence_record import EvidenceRecord
 
 # NEW: Experience architecture
 from .experience import Experience
@@ -55,6 +56,7 @@ from .experience_assignment import ExperienceAssignment
 from .experience_lifecycle_transition import ExperienceLifecycleTransition
 from .experience_framework import ExperienceFramework
 from .dimension import Dimension
+from .sensor import Sensor
 from .experience_required_sensor import ExperienceRequiredSensor
 from .sensor_dimension_support import SensorDimensionSupport
 

@@ -1,0 +1,15 @@
+{
+  "schema_version": "1.0",
+  "object_type": "target_profile",
+  "profile_name": "ssh_2222",
+  "template_name": "ubuntu-ssh",
+  "network_segment": "vmbr1_p01",
+  "static_ip": "10.13.13.50",
+  "service": {
+    "protocol": "tcp",
+    "port": 2222,
+    "service_type": "ssh"
+  },
+  "reset_on_start": true
+}
+

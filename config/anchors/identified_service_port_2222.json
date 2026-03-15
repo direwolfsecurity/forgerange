@@ -1,0 +1,13 @@
+{
+  "schema_version": "1.0",
+  "object_type": "anchor_definition",
+  "anchor_key": "identified_service_port_2222",
+  "evidence_type": "network_connection",
+  "conditions": {
+    "destination_ip": "10.13.13.50",
+    "destination_port": 2222,
+    "protocol": "tcp"
+  },
+  "description": "Anchor satisfied when participant initiates TCP connection to port 2222 on target"
+}
+

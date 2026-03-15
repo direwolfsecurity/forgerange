@@ -1,0 +1,13 @@
+{
+  "schema_version": "1.0",
+  "object_type": "participant_profile",
+  "profile_name": "kali_standard",
+  "template_name": "kali-base-v3",
+  "network_segment": "vmbr1_p01",
+  "static_ip": "10.13.13.10",
+  "netmask": "255.255.255.0",
+  "gateway": null,
+  "mutable_network": false,
+  "description": "Canonical V3 Kali participant with immutable static IP"
+}
+

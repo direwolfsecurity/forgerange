@@ -1,0 +1,12 @@
+{
+  "schema_version": "1.0",
+  "object_type": "experience_definition",
+  "experience_key": "network_service_identification",
+  "network_segment": "vmbr1_p01",
+  "participants": ["kali_standard"],
+  "targets": ["ssh_2222"],
+  "sensors": ["zeek_sensor_01"],
+  "anchors": ["identified_service_port_2222"],
+  "description": "Canonical V3 Network Service Identification loop"
+}
+

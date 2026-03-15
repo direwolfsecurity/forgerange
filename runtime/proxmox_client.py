@@ -1,0 +1,635 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Optional
+import time
+
+import requests
+from sqlalchemy import text
+
+from app.db import SessionLocal
+from app.core.security import fernet_decrypt
+
+import urllib3
+
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+
+@dataclass(frozen=True)
+class ProxmoxAuth:
+    base_api_url: str
+    pve_auth_cookie: str
+    csrf_token: str
+
+
+class ProxmoxAPIError(RuntimeError):
+    pass
+
+
+class ProxmoxClient:
+    """
+    Requests-based Proxmox client.
+
+    Responsibilities:
+    - Load node record from DB
+    - Decrypt stored password
+    - Obtain Proxmox auth ticket + CSRF token
+    - Perform minimal VM lifecycle + config operations via REST
+    - Wait for asynchronous Proxmox tasks when requested
+
+    This does NOT:
+    - Apply tc mirroring
+    - Configure guest OS internals directly
+    - Interpret learning/evidence
+    """
+
+    def __init__(
+        self,
+        node_id: str,
+        *,
+        verify_tls: bool = False,
+        timeout_s: int = 10,
+    ):
+        self.node_id = node_id
+        self.verify_tls = verify_tls
+        self.timeout_s = timeout_s
+
+        self.node_record = self._load_node()
+        self.password = self._decrypt_password(self.node_record["password_encrypted"])
+        self.session = requests.Session()
+        self.auth = self._login()
+
+    # ------------------------------------------------------------------
+    # DB + Secrets
+    # ------------------------------------------------------------------
+
+    def _load_node(self) -> dict:
+        query = text(
+            """
+            SELECT id,
+                   name,
+                   ip_address,
+                   api_url,
+                   username,
+                   password_encrypted
+            FROM proxmox_nodes
+            WHERE id = :node_id
+            """
+        )
+
+        with SessionLocal() as db:
+            result = db.execute(query, {"node_id": self.node_id})
+            row = result.mappings().first()
+
+        if not row:
+            raise ValueError(f"Proxmox node {self.node_id} not found")
+
+        return row
+
+    def _decrypt_password(self, encrypted_password: str) -> str:
+        try:
+            return fernet_decrypt(encrypted_password)
+        except Exception as e:
+            raise ProxmoxAPIError(f"Failed to decrypt Proxmox password: {e}") from e
+
+    # ------------------------------------------------------------------
+    # HTTP helpers
+    # ------------------------------------------------------------------
+
+    def _base_api_url(self) -> str:
+        return str(self.node_record["api_url"]).rstrip("/")
+
+    def _login(self) -> ProxmoxAuth:
+        """
+        POST /access/ticket to obtain PVEAuthCookie + CSRFPreventionToken.
+        """
+        base = self._base_api_url()
+        url = f"{base}/access/ticket"
+
+        payload = {
+            "username": self.node_record["username"],
+            "password": self.password,
+        }
+
+        resp = self.session.post(
+            url,
+            data=payload,
+            verify=self.verify_tls,
+            timeout=self.timeout_s,
+        )
+
+        if resp.status_code != 200:
+            raise ProxmoxAPIError(
+                f"Proxmox login failed: HTTP {resp.status_code} - {resp.text}"
+            )
+
+        data = resp.json().get("data") or {}
+        ticket = data.get("ticket")
+        csrf = data.get("CSRFPreventionToken")
+
+        if not ticket or not csrf:
+            raise ProxmoxAPIError(
+                f"Proxmox login response missing ticket/csrf: {resp.text}"
+            )
+
+        self.session.cookies.set("PVEAuthCookie", ticket)
+
+        return ProxmoxAuth(
+            base_api_url=base,
+            pve_auth_cookie=ticket,
+            csrf_token=csrf,
+        )
+
+    def _headers(self, *, include_csrf: bool) -> dict[str, str]:
+        headers: dict[str, str] = {"Accept": "application/json"}
+        if include_csrf:
+            headers["CSRFPreventionToken"] = self.auth.csrf_token
+        return headers
+
+    def _node(self, node_hostname: Optional[str]) -> str:
+        return node_hostname or self.discover_node_hostname()
+
+    def _get(self, path: str) -> Any:
+        url = f"{self.auth.base_api_url}/{path.lstrip('/')}"
+        resp = self.session.get(
+            url,
+            headers=self._headers(include_csrf=False),
+            verify=self.verify_tls,
+            timeout=self.timeout_s,
+        )
+        if resp.status_code != 200:
+            raise ProxmoxAPIError(
+                f"GET {path} failed: HTTP {resp.status_code} - {resp.text}"
+            )
+        return resp.json().get("data")
+
+    def _post(self, path: str, data: Optional[dict[str, Any]] = None) -> Any:
+        url = f"{self.auth.base_api_url}/{path.lstrip('/')}"
+        resp = self.session.post(
+            url,
+            data=data or {},
+            headers=self._headers(include_csrf=True),
+            verify=self.verify_tls,
+            timeout=self.timeout_s,
+        )
+        if resp.status_code not in (200, 201):
+            raise ProxmoxAPIError(
+                f"POST {path} failed: HTTP {resp.status_code} - {resp.text}"
+            )
+        return resp.json().get("data")
+
+    # ------------------------------------------------------------------
+    # Discovery / inventory
+    # ------------------------------------------------------------------
+
+    def list_nodes(self) -> list[dict[str, Any]]:
+        """
+        Returns list of Proxmox nodes, each with field 'node' (hostname).
+        """
+        return list(self._get("nodes") or [])
+
+    def discover_node_hostname(self) -> str:
+        """
+        Resolve the actual Proxmox node hostname used in API paths.
+        """
+        nodes = self.list_nodes()
+        if not nodes:
+            raise ProxmoxAPIError("No nodes returned from Proxmox /nodes")
+
+        label = str(self.node_record.get("name") or "").lower()
+
+        for n in nodes:
+            node_host = str(n.get("node", "")).lower()
+            if label and label == node_host:
+                return str(n["node"])
+
+        return str(nodes[0]["node"])
+
+    def next_vmid(self) -> int:
+        """
+        GET /cluster/nextid
+        """
+        return int(self._get("cluster/nextid"))
+
+    def list_vms(self, *, node_hostname: Optional[str] = None) -> list[dict[str, Any]]:
+        """
+        GET /nodes/{node}/qemu
+        """
+        node = self._node(node_hostname)
+        return list(self._get(f"nodes/{node}/qemu") or [])
+
+    def find_vm_by_name(
+        self,
+        name: str,
+        *,
+        node_hostname: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """
+        Return VM dict matching name.
+        """
+        node = self._node(node_hostname)
+        vms = self.list_vms(node_hostname=node)
+
+        for vm in vms:
+            if vm.get("name") == name:
+                return vm
+
+        raise ProxmoxAPIError(f"VM named '{name}' not found on node {node}")
+
+    def get_vm_config(
+        self,
+        vmid: int,
+        *,
+        node_hostname: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """
+        GET /nodes/{node}/qemu/{vmid}/config
+        """
+        node = self._node(node_hostname)
+        return dict(self._get(f"nodes/{node}/qemu/{vmid}/config") or {})
+
+    # ------------------------------------------------------------------
+    # Guest agent helpers
+    # ------------------------------------------------------------------
+
+    def get_guest_network_interfaces(
+    self,
+    vmid: int,
+    *,
+    node_hostname: Optional[str] = None,
+    ) -> list[dict[str, Any]]:
+        """
+        GET /nodes/{node}/qemu/{vmid}/agent/network-get-interfaces
+        Requires qemu-guest-agent in the guest.
+        """
+        node = self._node(node_hostname)
+        data = self._get(f"nodes/{node}/qemu/{vmid}/agent/network-get-interfaces")
+
+        if isinstance(data, list):
+            return [item for item in data if isinstance(item, dict)]
+
+        if isinstance(data, dict):
+            if isinstance(data.get("data"), list):
+                return [item for item in data["data"] if isinstance(item, dict)]
+            if isinstance(data.get("result"), list):
+                return [item for item in data["result"] if isinstance(item, dict)]
+            return []
+
+        return []
+
+    def get_guest_ipv4_address(
+        self,
+        vmid: int,
+        *,
+        node_hostname: Optional[str] = None,
+        preferred_interface_names: tuple[str, ...] = ("ens18", "eth0"),
+    ) -> str | None:
+        """
+        Return the first non-loopback IPv4 on a preferred management interface.
+        """
+        interfaces = self.get_guest_network_interfaces(vmid, node_hostname=node_hostname)
+
+        for preferred_name in preferred_interface_names:
+            for iface in interfaces:
+                if not isinstance(iface, dict):
+                    continue
+                if iface.get("name") != preferred_name:
+                    continue
+
+                for addr in (iface.get("ip-addresses") or []):
+                    if not isinstance(addr, dict):
+                        continue
+                    if addr.get("ip-address-type") != "ipv4":
+                        continue
+                    ip = addr.get("ip-address")
+                    if ip and not str(ip).startswith("127."):
+                        return str(ip)
+
+        for iface in interfaces:
+            if not isinstance(iface, dict):
+                continue
+
+            for addr in (iface.get("ip-addresses") or []):
+                if not isinstance(addr, dict):
+                    continue
+                if addr.get("ip-address-type") != "ipv4":
+                    continue
+                ip = addr.get("ip-address")
+                if ip and not str(ip).startswith("127."):
+                    return str(ip)
+
+        return None
+
+    # ------------------------------------------------------------------
+    # Task handling
+    # ------------------------------------------------------------------
+
+    def get_task_status(
+        self,
+        upid: str,
+        *,
+        node_hostname: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """
+        GET /nodes/{node}/tasks/{upid}/status
+        """
+        node = self._node(node_hostname)
+        return dict(self._get(f"nodes/{node}/tasks/{upid}/status") or {})
+
+    def wait_for_task(
+        self,
+        upid: str,
+        *,
+        node_hostname: Optional[str] = None,
+        poll_interval_s: float = 1.0,
+        timeout_s: int = 300,
+    ) -> None:
+        """
+        Poll a Proxmox task until completion.
+        """
+        node = self._node(node_hostname)
+        deadline = time.monotonic() + timeout_s
+
+        while time.monotonic() < deadline:
+            status = self.get_task_status(upid, node_hostname=node)
+            if status.get("status") == "stopped":
+                exitstatus = status.get("exitstatus")
+                if exitstatus != "OK":
+                    raise ProxmoxAPIError(
+                        f"Task {upid} failed on node {node}: exitstatus={exitstatus}"
+                    )
+                return
+
+            time.sleep(poll_interval_s)
+
+        raise ProxmoxAPIError(f"Timed out waiting for task {upid} on node {node}")
+
+    # ------------------------------------------------------------------
+    # VM lifecycle
+    # ------------------------------------------------------------------
+
+    def clone_vm(
+        self,
+        template_vmid: int,
+        new_name: str,
+        *,
+        node_hostname: Optional[str] = None,
+        full: bool = True,
+        newid: Optional[int] = None,
+        wait: bool = True,
+        timeout_s: int = 300,
+    ) -> int:
+        """
+        POST /nodes/{node}/qemu/{template_vmid}/clone
+        """
+        node = self._node(node_hostname)
+        new_vmid = int(newid) if newid is not None else self.next_vmid()
+
+        payload = {
+            "newid": new_vmid,
+            "name": new_name,
+            "full": 1 if full else 0,
+        }
+
+        upid = self._post(f"nodes/{node}/qemu/{template_vmid}/clone", data=payload)
+
+        if wait and upid:
+            self.wait_for_task(
+                str(upid),
+                node_hostname=node,
+                timeout_s=timeout_s,
+            )
+
+        return new_vmid
+
+    def start_vm(
+        self,
+        vmid: int,
+        *,
+        node_hostname: Optional[str] = None,
+        wait: bool = False,
+        timeout_s: int = 120,
+    ) -> None:
+        """
+        POST /nodes/{node}/qemu/{vmid}/status/start
+        """
+        node = self._node(node_hostname)
+        upid = self._post(f"nodes/{node}/qemu/{vmid}/status/start")
+
+        if wait and upid:
+            self.wait_for_task(
+                str(upid),
+                node_hostname=node,
+                timeout_s=timeout_s,
+            )
+
+    def stop_vm(
+        self,
+        vmid: int,
+        *,
+        node_hostname: Optional[str] = None,
+        wait: bool = False,
+        timeout_s: int = 120,
+    ) -> None:
+        """
+        POST /nodes/{node}/qemu/{vmid}/status/stop
+        """
+        node = self._node(node_hostname)
+        upid = self._post(f"nodes/{node}/qemu/{vmid}/status/stop")
+
+        if wait and upid:
+            self.wait_for_task(
+                str(upid),
+                node_hostname=node,
+                timeout_s=timeout_s,
+            )
+
+    def destroy_vm(
+        self,
+        vmid: int,
+        *,
+        node_hostname: Optional[str] = None,
+        purge: bool = True,
+        destroy_unreferenced_disks: bool = True,
+        wait: bool = True,
+        timeout_s: int = 180,
+    ) -> None:
+        """
+        DELETE /nodes/{node}/qemu/{vmid}
+        """
+        node = self._node(node_hostname)
+        url = f"{self.auth.base_api_url}/nodes/{node}/qemu/{vmid}"
+
+        params = {
+            "purge": 1 if purge else 0,
+            "destroy-unreferenced-disks": 1 if destroy_unreferenced_disks else 0,
+        }
+
+        resp = self.session.delete(
+            url,
+            data=params,
+            headers=self._headers(include_csrf=True),
+            verify=self.verify_tls,
+            timeout=self.timeout_s,
+        )
+
+        if resp.status_code not in (200, 201):
+            raise ProxmoxAPIError(
+                f"DELETE nodes/{node}/qemu/{vmid} failed: HTTP {resp.status_code} - {resp.text}"
+            )
+
+        upid = (resp.json() or {}).get("data")
+
+        if wait and upid:
+            self.wait_for_task(
+                str(upid),
+                node_hostname=node,
+                timeout_s=timeout_s,
+            )
+
+    # ------------------------------------------------------------------
+    # VM config updates
+    # ------------------------------------------------------------------
+
+    def update_vm_config(
+        self,
+        vmid: int,
+        *,
+        node_hostname: Optional[str] = None,
+        wait_after_s: float = 0.0,
+        **kwargs: Any,
+    ) -> None:
+        """
+        POST /nodes/{node}/qemu/{vmid}/config
+        """
+        node = self._node(node_hostname)
+        payload = {k: v for k, v in kwargs.items() if v is not None}
+
+        if not payload:
+            return
+
+        self._post(f"nodes/{node}/qemu/{vmid}/config", data=payload)
+
+        if wait_after_s > 0:
+            time.sleep(wait_after_s)
+
+    def set_vm_net_bridge(
+        self,
+        vmid: int,
+        *,
+        bridge_name: str,
+        nic: str = "net0",
+        model: str = "virtio",
+        extras: Optional[str] = None,
+        node_hostname: Optional[str] = None,
+        wait_after_s: float = 0.5,
+    ) -> None:
+        """
+        Set a VM NIC to a given bridge.
+        """
+        value = f"{model},bridge={bridge_name}"
+        if extras:
+            value = f"{value},{extras}"
+
+        self.update_vm_config(
+            vmid,
+            node_hostname=node_hostname,
+            wait_after_s=wait_after_s,
+            **{nic: value},
+        )
+    def wait_for_guest_ipv4_address(
+        self,
+        vmid: int,
+        *,
+        node_hostname: Optional[str] = None,
+        preferred_interface_names: tuple[str, ...] = ("ens18", "eth0"),
+        poll_interval_s: float = 5.0,
+        timeout_s: int = 240,
+    ) -> str:
+        """
+        Wait until qemu-guest-agent reports a usable IPv4 address.
+        """
+        deadline = time.monotonic() + timeout_s
+        last_error: Exception | None = None
+
+        while time.monotonic() < deadline:
+            try:
+                ip_addr = self.get_guest_ipv4_address(
+                    vmid,
+                    node_hostname=node_hostname,
+                    preferred_interface_names=preferred_interface_names,
+                )
+                if ip_addr:
+                    return ip_addr
+            except Exception as exc:
+                last_error = exc
+
+            time.sleep(poll_interval_s)
+
+        if last_error:
+            raise ProxmoxAPIError(
+                f"Timed out waiting for guest IPv4 on VM {vmid}. "
+                f"Last error: {last_error}"
+            )
+
+        raise ProxmoxAPIError(
+            f"Timed out waiting for guest IPv4 on VM {vmid}"
+        )
+
+    def set_vm_cloudinit_ipconfig(
+        self,
+        vmid: int,
+        *,
+        ip_address: str,
+        prefix: int,
+        gateway: Optional[str] = None,
+        slot: str = "ipconfig0",
+        node_hostname: Optional[str] = None,
+        wait_after_s: float = 0.5,
+    ) -> None:
+        """
+        Set Proxmox cloud-init IP config.
+        """
+        value = f"ip={ip_address}/{prefix}"
+        if gateway:
+            value = f"{value},gw={gateway}"
+
+        self.update_vm_config(
+            vmid,
+            node_hostname=node_hostname,
+            wait_after_s=wait_after_s,
+            **{slot: value},
+        )
+
+    def set_vm_cloudinit_dhcp(
+        self,
+        vmid: int,
+        *,
+        slot: str = "ipconfig0",
+        node_hostname: Optional[str] = None,
+        wait_after_s: float = 0.5,
+    ) -> None:
+        """
+        Set cloud-init NIC config to DHCP.
+        """
+        self.update_vm_config(
+            vmid,
+            node_hostname=node_hostname,
+            wait_after_s=wait_after_s,
+            **{slot: "ip=dhcp"},
+        )
+
+    def set_vm_name(
+        self,
+        vmid: int,
+        *,
+        name: str,
+        node_hostname: Optional[str] = None,
+        wait_after_s: float = 0.25,
+    ) -> None:
+        self.update_vm_config(
+            vmid,
+            node_hostname=node_hostname,
+            wait_after_s=wait_after_s,
+            name=name,
+        )

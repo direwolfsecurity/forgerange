@@ -18,6 +18,7 @@ from .enums import ExperienceMode  # you added this new enum earlier
 from sqlalchemy import ForeignKey
 from .experience_framework import ExperienceFramework
 from typing import TYPE_CHECKING
+from sqlalchemy.dialects.postgresql import JSONB
 
 if TYPE_CHECKING:
     from .framework import Framework
@@ -59,7 +60,7 @@ class Experience(Base):
         ),
         nullable=False,
     )
-
+    metadata_json = mapped_column(JSONB, nullable=False, default=dict)
 
     # Optional scheduling
     start_time: Mapped[Optional[datetime]] = mapped_column(DateTime)

@@ -1,0 +1,13 @@
+{
+  "schema_version": "1.0",
+  "object_type": "sensor_profile",
+  "sensor_id": "zeek-sensor-01",
+  "sensor_type": "network_passive",
+  "template_name": "zeek-bridge-ens19",
+  "interface": "ens19",
+  "attach_on_experience_start": true,
+  "observes": ["tcp", "udp", "icmp"],
+  "emits_evidence_type": "network_connection",
+  "description": "Zeek passive network sensor observing vmbr1_p01"
+}
+
