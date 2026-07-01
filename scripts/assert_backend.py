@@ -76,15 +76,18 @@ def load_fastapi_app() -> FastAPI:
 
 def parse_spec_routes(path: Path) -> Set[Tuple[str, str]]:
     """
-    Parse lines like:
-       ### **GET /api/orgs** – list orgs
+    Parse route lines in the canonical spec, which list a method followed by a
+    backticked path, e.g.
+
+       ### GET `/api/me`
+       * PUT `/api/users/{user_id}/password`
 
     and return a set of (method, path).
     """
     if not path.exists():
         raise SystemExit(f"❌ API spec file not found: {path}")
 
-    pattern = re.compile(r"\*\*(GET|POST|PUT|DELETE)\s+(/api[^\s*]*)\*\*")
+    pattern = re.compile(r"\b(GET|POST|PUT|DELETE)\b\s+`(/api[^`]*)`")
     routes: Set[Tuple[str, str]] = set()
 
     with path.open("r", encoding="utf-8") as f:

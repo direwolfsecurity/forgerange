@@ -13,7 +13,6 @@ from app.routes import experiences_admin
 from app.routes import auth
 from app.routes import users
 from app.routes import teams
-from app.routes import anchor_definitions as anchor_routes
 from app.routes import event
 from app.routes import targets
 from app.routes import proxmox
@@ -87,11 +86,9 @@ app.mount(
 # ----------------------------------------
 # ROUTER MOUNT POINTS
 # ----------------------------------------
-#app.include_router(auth.router, tags=["Auth"])
 app.include_router(auth.router)
 app.include_router(users.router, tags=["Users"])
 app.include_router(teams.router, tags=["Teams"])
-#app.include_router(anchor_routes.router, tags=["Anchors"])
 app.include_router(event.router, tags=["Events"])
 app.include_router(targets.router, tags=["Targets"])
 app.include_router(proxmox.router, tags=["Proxmox"])
