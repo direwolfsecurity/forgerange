@@ -4,7 +4,7 @@ ForgeRange Agentic Harness v1 – Backend Assertion Tool
 
 Checks:
   1. FastAPI app imports correctly and can generate OpenAPI.
-  2. All endpoints listed in specs/api_spec.md are present in the app routes.
+  2. All endpoints listed in docs/ForgeRange_v2_API_spec.md are present in the app routes.
 
 Usage:
     python scripts/assert_backend.py
@@ -37,7 +37,7 @@ if str(REPO_ROOT) not in sys.path:
 BACKEND_APP_IMPORT = "app.main:app"
 
 # Path to the canonical API spec file
-API_SPEC_PATH = REPO_ROOT / "specs" / "ForgeRange_V2_API_Spec.md"
+API_SPEC_PATH = REPO_ROOT / "docs" / "ForgeRange_v2_API_spec.md"
 
 # HTTP methods we care about
 HTTP_METHODS = {"GET", "POST", "PUT", "DELETE"}

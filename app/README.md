@@ -15,7 +15,7 @@ consistent, fast to build, and low-error.
      ├── main.py
      ├── db.py
      ├── core/security.py
-     ├── models/base_models.py
+     ├── models/            # one file per entity (see app/models/__init__.py)
      ├── schemas/
      └── routes/
 
@@ -44,7 +44,8 @@ consistent, fast to build, and low-error.
 
 ### 2.1 Models
 
-All primary SQLAlchemy models live in `app/models/base_models.py`.
+SQLAlchemy models are one file per entity under `app/models/`, each imported in
+`app/models/__init__.py` (import order matters so relationships resolve).
 
 -   SQLAlchemy 2.0 style
 -   UUID primary keys

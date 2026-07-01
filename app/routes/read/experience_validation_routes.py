@@ -2,6 +2,7 @@
 
 from uuid import UUID
 from types import SimpleNamespace
+from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -54,6 +55,7 @@ class PolicyActor:
 # -------------------------------------------------------------------
 @router.get(
     "/{experience_id}/authoring-policy",
+    response_model=Dict[str, Any],
 )
 def get_experience_authoring_policy(
     experience_id: UUID,

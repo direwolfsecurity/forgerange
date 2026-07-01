@@ -18,6 +18,10 @@ EXPECTED_ROUTES = {
     ("GET", "/api/read/anchor-awards/{anchor_award_id}/trace"),
     ("GET", "/api/read/experiences/{experience_id}/participants/{participant_id}/state"),
     ("GET", "/api/read/experiences/{experience_id}/validation"),
+    # Authoring read-side (GET-only, response_model-backed). Drives the frontend
+    # authoring policy map and the dimensions facet view.
+    ("GET", "/api/read/experiences/{experience_id}/authoring-policy"),
+    ("GET", "/api/read/experiences/{experience_id}/dimensions"),
 }
 
 
