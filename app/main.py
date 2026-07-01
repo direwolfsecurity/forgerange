@@ -70,16 +70,10 @@ app.add_middleware(
 
 
 # -------------------------------------------------------------------
-# DATABASE MODEL CREATION (DEV MODE ONLY)
-# Automatically creates missing tables; does NOT modify existing ones.
+# DATABASE SCHEMA
+# The app does NOT author schema. The live PostgreSQL DB is authoritative;
+# db/schema.sql is the committed source of truth. See CLAUDE.md → Database.
 # -------------------------------------------------------------------
-from app.db import engine
-from app.models import Base
-
-@app.on_event("startup")
-def create_tables():
-    print("🔧 Running SQLAlchemy create_all() — creating any missing tables...")
-    Base.metadata.create_all(bind=engine)
 
 # ---------------------------------------
 # TEAM LOGO STATIC FILES

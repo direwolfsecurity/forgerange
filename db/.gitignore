@@ -1,0 +1,4 @@
+# The root .gitignore has a blanket `*.sql` rule. Under db/, SQL is the committed
+# source of truth (schema.sql) and the replayable migration path — re-include it.
+!schema.sql
+!migrations/*.sql
