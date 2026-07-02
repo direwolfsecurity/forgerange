@@ -121,6 +121,30 @@ def collect_app_routes(app: FastAPI) -> Set[Tuple[str, str]]:
     return actual
 
 
+def find_duplicate_routes(app: FastAPI) -> list[Tuple[str, str]]:
+    """
+    Detect (method, path) pairs mounted more than once — e.g. a router
+    included twice, or two routers defining the same path under the same
+    prefix. Set-based collect_app_routes() silently dedupes this, so it
+    needs its own pass over the raw route list.
+    """
+    seen: Set[Tuple[str, str]] = set()
+    duplicates: list[Tuple[str, str]] = []
+
+    for route in app.routes:
+        if not isinstance(route, APIRoute):
+            continue
+        for method in route.methods:
+            if method.upper() not in HTTP_METHODS:
+                continue
+            key = (method.upper(), route.path)
+            if key in seen:
+                duplicates.append(key)
+            seen.add(key)
+
+    return duplicates
+
+
 def main() -> None:
     print("🔧 ForgeRange Agentic Harness v1 – Backend Assertions")
 
@@ -152,6 +176,16 @@ def main() -> None:
     extra = actual_routes - expected_routes
 
     ok = True
+
+    print("• Checking for duplicate (method, path) route registrations...")
+    duplicates = find_duplicate_routes(app)
+    if duplicates:
+        ok = False
+        print("\n❌ Duplicate routes (mounted more than once):")
+        for method, path in sorted(set(duplicates)):
+            print(f"   - {method:6} {path}")
+    else:
+        print("  ✅ No duplicate routes.")
 
     if missing:
         ok = False
