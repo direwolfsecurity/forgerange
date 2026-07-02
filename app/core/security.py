@@ -142,9 +142,19 @@ def is_admin(user: User) -> bool:
     return user.role == RoleType.admin
 
 
+def is_super_admin(user: User) -> bool:
+    """
+    Platform-wide authority. Only super_admin is cross-org; `admin` is an
+    ordinary org-scoped role. This is the single cross-org bypass predicate for
+    the tenant helpers.
+    """
+    return getattr(user, "role", None) == RoleType.super_admin
+
+
 def require_user_has_org(user: User) -> None:
-    # If org_id can ever be null (e.g., superadmin), decide policy here.
-    if getattr(user, "org_id", None) is None and not is_admin(user):
+    # super_admin is platform-level and may legitimately have no org; every
+    # other role must be assigned to one.
+    if getattr(user, "org_id", None) is None and not is_super_admin(user):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="User is not assigned to an organization",
@@ -154,8 +164,9 @@ def require_user_has_org(user: User) -> None:
 def require_same_org(resource_org_id: UUID, user: User) -> None:
     """
     Enforce org boundary. Use 404 to avoid leaking existence across orgs.
+    Only super_admin bypasses; org admins are confined to their own org.
     """
-    if is_admin(user):
+    if is_super_admin(user):
         return
     require_user_has_org(user)
     if resource_org_id != user.org_id:
@@ -165,12 +176,12 @@ def require_same_org(resource_org_id: UUID, user: User) -> None:
 def scoped_query(db: Session, model, user: User) -> Query:
     """
     Apply org scoping to collection queries where the model has org_id.
-    Admin gets full visibility. Instructor gets org-only. Others denied.
+    super_admin gets full visibility. admin/instructor get org-only. Others denied.
     """
-    if is_admin(user):
+    if is_super_admin(user):
         return db.query(model)
 
-    if user.role == RoleType.instructor:
+    if user.role in (RoleType.admin, RoleType.instructor):
         require_user_has_org(user)
         return db.query(model).filter(model.org_id == user.org_id)
 

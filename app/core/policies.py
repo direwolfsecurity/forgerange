@@ -77,6 +77,19 @@ def assert_has_capability(
             detail="Insufficient privileges",
         )
 
+    # Tenant-identity enforcement (secure by default): a non-wildcard caller
+    # must belong to the org they are acting on. resolve_capabilities only
+    # prunes on scope *presence*, never identity, so this is where "belongs to
+    # THIS org" is enforced for every assert_can_* that passes an org_id.
+    # (event/experience/team identity for resource-by-id routes is resolved and
+    # checked at the route via require_same_org — those ids aren't matched here.)
+    if org_id is not None and "*" not in caps:
+        if getattr(user, "org_id", None) != org_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Insufficient privileges",
+            )
+
 
 # ============================================================
 # Organization policies
