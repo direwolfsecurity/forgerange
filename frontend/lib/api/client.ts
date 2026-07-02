@@ -17,11 +17,11 @@ export function normalizePath(path: string): string {
 }
 
 // ------------------------------------------------------
-// Error detail shape (matches typical FastAPI responses)
+// Error detail shape
 // ------------------------------------------------------
 type ErrorDetail = {
-  detail?: string;
-  message?: string;
+  detail?: unknown;
+  message?: unknown;
 };
 
 // ------------------------------------------------------
@@ -39,6 +39,7 @@ export async function apiFetch<TResponse = unknown>(
   const isFormData = options.body instanceof FormData;
 
   let res: Response;
+
   try {
     res = await fetch(url, {
       ...options,
@@ -53,7 +54,6 @@ export async function apiFetch<TResponse = unknown>(
     throw new Error(`Network error contacting backend: ${message}`);
   }
 
-  // ✅ 204: No Content — short-circuit immediately
   if (res.status === 204) {
     return null as TResponse;
   }
@@ -72,27 +72,36 @@ export async function apiFetch<TResponse = unknown>(
       }
     }
 
-    const msg =
-      detail?.detail ||
-      detail?.message ||
-      errorText ||
+    const rawMsg =
+      detail?.detail ??
+      detail?.message ??
+      errorText ??
       `HTTP ${res.status}`;
 
-    if (res.status === 401) throw new Error("unauthorized");
+    const msg =
+      typeof rawMsg === "string"
+        ? rawMsg
+        : JSON.stringify(rawMsg, null, 2);
+
+    if (res.status === 401) {
+      throw new Error("unauthorized");
+    }
 
     throw new Error(`API error ${res.status}: ${msg}`);
   }
 
   const text = await res.text();
-  if (!text) return null as TResponse;
+
+  if (!text) {
+    return null as TResponse;
+  }
 
   try {
     return JSON.parse(text) as TResponse;
   } catch {
     return text as TResponse;
   }
-} // ✅ ← THIS WAS MISSING
-
+}
 
 // ------------------------------------------------------
 // Convenience methods

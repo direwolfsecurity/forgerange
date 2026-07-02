@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Iterable
 from uuid import UUID
 
 from sqlalchemy import text
@@ -305,4 +304,30 @@ class SessionVMAllocationRepository:
             provision_state=row["provision_state"],
             created_at=row["created_at"],
             updated_at=row["updated_at"],
+        )
+    def update_runtime_network(
+        self,
+        allocation_id: UUID,
+        *,
+        assigned_ip: str | None = None,
+        hostname: str | None = None,
+    ) -> None:
+        sql = text(
+            """
+            UPDATE forgerange.session_vm_allocations
+            SET
+                assigned_ip = COALESCE(CAST(:assigned_ip AS inet), assigned_ip),
+                hostname = COALESCE(:hostname, hostname),
+                updated_at = now()
+            WHERE id = :allocation_id
+            """
+        )
+
+        self.db.execute(
+            sql,
+            {
+                "allocation_id": allocation_id,
+                "assigned_ip": assigned_ip,
+                "hostname": hostname,
+            },
         )

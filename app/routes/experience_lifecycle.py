@@ -1,47 +1,64 @@
 # app/routes/experience_lifecycle.py
+
 from __future__ import annotations
 
-from uuid import UUID, uuid4
 from datetime import datetime
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from app.db import get_db
-from app.core.security import get_current_user
-from app.core.policies import assert_has_capability
 from app.core.lifecycle import is_adjacent_transition
-
-from app.models import (
-    Experience,
-    ExperienceLifecycleTransition,
-)
-
+from app.core.policies import assert_has_capability
+from app.core.security import get_current_user
+from app.db import get_db
+from app.models import Experience, ExperienceLifecycleTransition
+from app.routes.read.experience_validation import validate_experience
 from app.schemas.experiences_lifecycle import (
     ExperienceLifecycleOut,
-    ExperienceLifecycleTransitionsOut,
+    ExperienceLifecycleState,
     ExperienceLifecycleTransitionCommand,
     ExperienceLifecycleTransitionOut,
-    ExperienceLifecycleState,
+    ExperienceLifecycleTransitionsOut,
 )
 
 router = APIRouter(prefix="/api/experiences", tags=["Experiences"])
 
 
-# -------------------------------------------------------------------
-# Helpers
-# -------------------------------------------------------------------
-
 def load_experience(db: Session, experience_id: UUID) -> Experience:
     exp = db.query(Experience).filter(Experience.id == experience_id).first()
+
     if not exp:
-        raise HTTPException(status_code=404, detail="experience_not_found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="experience_not_found",
+        )
+
     return exp
 
 
-# -------------------------------------------------------------------
-# GET current lifecycle state
-# -------------------------------------------------------------------
+def to_lifecycle_state(value: str) -> ExperienceLifecycleState:
+    return ExperienceLifecycleState(value)
+
+
+def transition_to_out(
+    row: ExperienceLifecycleTransition,
+    *,
+    validation: dict | None = None,
+) -> ExperienceLifecycleTransitionOut:
+    return ExperienceLifecycleTransitionOut(
+        experience_id=row.experience_id,
+        transition_id=row.id,
+        from_state=to_lifecycle_state(row.from_state),
+        to_state=to_lifecycle_state(row.to_state),
+        actor_user_id=row.actor_user_id,
+        actor_org_id=row.actor_org_id,
+        reason=row.reason,
+        request_id=row.request_id,
+        occurred_at=row.occurred_at,
+        validation=validation,
+    )
+
 
 @router.get("/{experience_id}/lifecycle", response_model=ExperienceLifecycleOut)
 def get_lifecycle(
@@ -51,7 +68,6 @@ def get_lifecycle(
 ):
     exp = load_experience(db, experience_id)
 
-    # Org-scoped read (platform admin bypass happens inside resolver)
     assert_has_capability(
         user=me,
         capability="experience:read",
@@ -60,14 +76,10 @@ def get_lifecycle(
 
     return ExperienceLifecycleOut(
         experience_id=experience_id,
-        current_state=ExperienceLifecycleState(exp.lifecycle_state),
+        current_state=to_lifecycle_state(exp.lifecycle_state),
         updated_at=exp.lifecycle_updated_at,
     )
 
-
-# -------------------------------------------------------------------
-# GET transition history
-# -------------------------------------------------------------------
 
 @router.get(
     "/{experience_id}/lifecycle/transitions",
@@ -95,27 +107,9 @@ def list_transitions(
 
     return ExperienceLifecycleTransitionsOut(
         experience_id=experience_id,
-        transitions=[
-            ExperienceLifecycleTransitionOut(
-                experience_id=experience_id,
-                transition_id=r.id,
-                from_state=ExperienceLifecycleState(r.from_state),
-                to_state=ExperienceLifecycleState(r.to_state),
-                actor_user_id=r.actor_user_id,
-                actor_org_id=r.actor_org_id,
-                reason=r.reason,
-                request_id=r.request_id,
-                occurred_at=r.occurred_at,
-                validation=None,
-            )
-            for r in rows
-        ],
+        transitions=[transition_to_out(row) for row in rows],
     )
 
-
-# -------------------------------------------------------------------
-# POST explicit lifecycle transition
-# -------------------------------------------------------------------
 
 @router.post(
     "/{experience_id}/lifecycle/transition",
@@ -128,51 +122,37 @@ def transition_lifecycle(
     db: Session = Depends(get_db),
     me=Depends(get_current_user),
 ):
-    """
-    Explicit, human-initiated lifecycle transition.
-    """
-
     exp = load_experience(db, experience_id)
 
-    # Authority: org-scoped experience author
     assert_has_capability(
         user=me,
         capability="experience:read",
         org_id=exp.org_id,
     )
 
-    from_state = ExperienceLifecycleState(exp.lifecycle_state)
+    from_state = to_lifecycle_state(exp.lifecycle_state)
 
-    # ------------------------------------------------------------
-    # Optimistic concurrency
-    # ------------------------------------------------------------
     if cmd.expected_from_state is not None:
         if cmd.expected_from_state != from_state:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail={
                     "error": "state_conflict",
-                    "current_state": from_state,
-                    "expected_from_state": cmd.expected_from_state,
+                    "current_state": from_state.value,
+                    "expected_from_state": cmd.expected_from_state.value,
                 },
             )
 
-    # ------------------------------------------------------------
-    # Adjacent-only enforcement
-    # ------------------------------------------------------------
     if not is_adjacent_transition(from_state, cmd.to_state):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={
                 "error": "invalid_transition_edge",
-                "from": from_state,
-                "to": cmd.to_state,
+                "from_state": from_state.value,
+                "to_state": cmd.to_state.value,
             },
         )
 
-    # ------------------------------------------------------------
-    # Idempotency
-    # ------------------------------------------------------------
     if cmd.request_id is not None:
         existing = (
             db.query(ExperienceLifecycleTransition)
@@ -182,44 +162,25 @@ def transition_lifecycle(
             )
             .first()
         )
+
         if existing:
-            return ExperienceLifecycleTransitionOut(
-                experience_id=experience_id,
-                transition_id=existing.id,
-                from_state=ExperienceLifecycleState(existing.from_state),
-                to_state=ExperienceLifecycleState(existing.to_state),
-                actor_user_id=existing.actor_user_id,
-                actor_org_id=existing.actor_org_id,
-                reason=existing.reason,
-                request_id=existing.request_id,
-                occurred_at=existing.occurred_at,
-                validation=None,
+            return transition_to_out(existing)
+
+    validation = validate_experience(db, str(experience_id))
+    can_enter = validation.get("can_enter", {})
+
+    if cmd.to_state != ExperienceLifecycleState.draft:
+        if not can_enter.get(cmd.to_state.value, False):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={
+                    "error": "cannot_enter_state",
+                    "from_state": from_state.value,
+                    "to_state": cmd.to_state.value,
+                    "validation": validation,
+                },
             )
 
-    # ------------------------------------------------------------
-    # Validation-gated entry (read-side)
-    # ------------------------------------------------------------
-    # TODO: replace with real read-side validator call
-    validation = {
-        "can_enter": {
-            cmd.to_state.value: False
-        }
-    }
-
-    if not validation["can_enter"].get(cmd.to_state.value, False):
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail={
-                "error": "cannot_enter_state",
-                "from_state": from_state,
-                "to_state": cmd.to_state,
-                "validation": validation,
-            },
-        )
-
-    # ------------------------------------------------------------
-    # Persist transition + update cached state
-    # ------------------------------------------------------------
     now = datetime.utcnow()
     transition_id = uuid4()
 
@@ -241,16 +202,9 @@ def transition_lifecycle(
     db.add(row)
     db.add(exp)
     db.commit()
+    db.refresh(row)
 
-    return ExperienceLifecycleTransitionOut(
-        experience_id=experience_id,
-        transition_id=transition_id,
-        from_state=from_state,
-        to_state=cmd.to_state,
-        actor_user_id=me.id,
-        actor_org_id=exp.org_id,
-        reason=cmd.reason,
-        request_id=cmd.request_id,
-        occurred_at=now,
+    return transition_to_out(
+        row,
         validation=validation if cmd.include_validation else None,
     )

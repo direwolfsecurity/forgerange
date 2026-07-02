@@ -22,6 +22,10 @@ venv/
 .env/
 env/
 .venv/
+.pgpass
+*.key
+*.pem
+db/seed.sql
 
 # Byte-compiled / temp files
 *.bak
