@@ -36,28 +36,12 @@ router = APIRouter(
 
 
 # ---------------------------------------------------------
-# READ: existing route (unchanged)
+# NOTE: GET /participants/{participant_id} (list awards for a
+# participant) lives in anchors_read.py, which enforces
+# require_roles(admin, instructor) + require_same_org. It used to
+# be duplicated here under an admin-only, org-unscoped check; that
+# copy was removed as a cross-tenant read path.
 # ---------------------------------------------------------
-
-@router.get(
-    "/participants/{participant_id}",
-    response_model=list[AnchorAwardOut],
-)
-def list_anchor_awards_for_participant(
-    participant_id: UUID,
-    db: Session = Depends(get_db),
-    _user=Depends(get_current_admin),
-):
-    rows = db.execute(
-        select(AnchorAward)
-        .where(AnchorAward.participant_id == participant_id)
-        .order_by(AnchorAward.awarded_at.asc())
-    ).scalars().all()
-
-    return [
-        AnchorAwardOut.model_validate(r, from_attributes=True)
-        for r in rows
-    ]
 
 
 # ---------------------------------------------------------
