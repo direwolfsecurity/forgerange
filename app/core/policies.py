@@ -17,6 +17,7 @@ def assert_has_capability(
     capability: str,
     org_id: UUID | None = None,
     event_id: UUID | None = None,
+    experience_id: UUID | None = None,
     team_id: UUID | None = None,
     scope: dict | None = None,
 ) -> None:
@@ -26,8 +27,12 @@ def assert_has_capability(
     Supported scope keys (explicit only):
       - org_id
       - event_id
+      - experience_id
       - team_id
-      - experience_id (alias for event_id)
+
+    event_id and experience_id are distinct scopes (an Experience may or may
+    not belong to a parent Event) — experience_id is never folded into
+    event_id here.
 
     Raises HTTP 403 if not permitted.
     """
@@ -51,10 +56,9 @@ def assert_has_capability(
         if "event_id" in scope and event_id is None:
             event_id = UUID(scope["event_id"])
 
-        # Experience lifecycle is event-scoped
-        if "experience_id" in scope and event_id is None:
+        if "experience_id" in scope and experience_id is None:
             value = scope["experience_id"]
-            event_id = value if isinstance(value, UUID) else UUID(value)
+            experience_id = value if isinstance(value, UUID) else UUID(value)
 
     # ------------------------------------------------------------
     # Resolve effective capabilities
@@ -63,6 +67,7 @@ def assert_has_capability(
         user=user,
         org_id=org_id,
         event_id=event_id,
+        experience_id=experience_id,
         team_id=team_id,
     )
 

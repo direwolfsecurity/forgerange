@@ -16,7 +16,8 @@ ForgeRange V2 uses **capability-based authorization**, not role-gated routing.
 * Capabilities are evaluated **per request**, with optional scope:
 
   * organization
-  * event (experience)
+  * event (multi-party container: competition, bracketed series, exercise)
+  * experience (single lab/scenario — may optionally belong to a parent event)
   * team
 * **Platform administrators** (`platform:admin`) bypass all scope checks.
 * Non-platform users are strictly **organization-scoped**.
@@ -25,21 +26,23 @@ ForgeRange V2 uses **capability-based authorization**, not role-gated routing.
 
 ### Common Capability Families
 
-| Capability         | Meaning                            |
-| ------------------ | ---------------------------------- |
-| `directory:read`   | Read users and directory data      |
-| `directory:write`  | Create/update/delete users         |
-| `org:read`         | Read organization data             |
-| `org:manage`       | Create/update/delete organizations |
-| `teams:read`       | View teams                         |
-| `teams:write`      | Manage teams                       |
-| `event:read`       | View events / experiences          |
-| `event:manage`     | Manage events / experiences        |
-| `infra:read`       | View infrastructure                |
-| `infra:write`      | Manage infrastructure              |
-| `analytics:read`   | View analytics                     |
-| `analytics:export` | Export analytics                   |
-| `platform:admin`   | Platform-wide authority            |
+| Capability          | Meaning                            |
+| -------------------- | ---------------------------------- |
+| `directory:read`    | Read users and directory data      |
+| `directory:write`   | Create/update/delete users         |
+| `org:read`          | Read organization data             |
+| `org:manage`        | Create/update/delete organizations |
+| `teams:read`        | View teams                         |
+| `teams:write`       | Manage teams                       |
+| `event:read`        | View events (the multi-party container) |
+| `event:manage`      | Manage events (the multi-party container) |
+| `experience:read`   | View experiences (single labs/scenarios) |
+| `experience:write`  | Author/manage experiences, incl. lifecycle transitions |
+| `infra:read`        | View infrastructure                |
+| `infra:write`       | Manage infrastructure              |
+| `analytics:read`    | View analytics                     |
+| `analytics:export`  | Export analytics                   |
+| `platform:admin`    | Platform-wide authority            |
 
 ---
 

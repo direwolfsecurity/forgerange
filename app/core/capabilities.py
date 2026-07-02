@@ -84,12 +84,24 @@ def resolve_capabilities(
     user: User,
     org_id: UUID | None = None,
     event_id: UUID | None = None,
+    experience_id: UUID | None = None,
     team_id: UUID | None = None,
     deployment_mode: str = "self_hosted",
 ) -> Set[Capability]:
     """
     Compute the effective capability set for a user
     given the current scope context.
+
+    event_id and experience_id are distinct scopes: an Event is a multi-party
+    container, an Experience is a single lab, and an Experience may or may not
+    belong to a parent Event (experiences.event_id is nullable). Callers pass
+    a real event_id only when the experience actually has one — do not pass
+    an experience's own id as event_id.
+
+    experience_id currently has no contextual-pruning rules of its own (no
+    granted capability is experience-scope-gated today); it's accepted here so
+    callers have a real parameter to pass instead of aliasing event_id, ahead
+    of any future experience-scoped capability work.
 
     This function is PURE:
     - no DB access

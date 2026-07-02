@@ -78,11 +78,14 @@ def get_experience_authoring_policy(
         facet_status=v["facet_status"],
     )
 
-    # 4. Resolve capabilities in experience scope
+    # 4. Resolve capabilities in experience scope (event_id is the
+    # experience's real parent event, if any — an experience does not
+    # have to belong to one)
     caps = resolve_capabilities(
         user=user,
         org_id=experience.org_id,
-        event_id=experience_id,   # experience lifecycle is event-scoped
+        event_id=experience.event_id,
+        experience_id=experience_id,
         team_id=None,
     )
 
