@@ -8,7 +8,7 @@ from sqlalchemy.sql import func
 
 from typing import Optional, List
 
-from sqlalchemy import Text, DateTime
+from sqlalchemy import Text, DateTime, Boolean, Integer
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy import Enum as SQLEnum
@@ -36,19 +36,29 @@ class Experience(Base):
     default=uuid.uuid4
 )
 
-    # 🔑 REQUIRED: owning organization
-    org_id: Mapped[uuid.UUID] = mapped_column(
+    # Owning organization (nullable + SET NULL to match the live FK)
+    org_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("forgerange.organizations.id", ondelete="CASCADE"),
-        nullable=False,
+        ForeignKey("forgerange.organizations.id", ondelete="SET NULL"),
+        nullable=True,
         index=True,
     )
-  
-
 
     # Basic descriptors
     name: Mapped[str] = mapped_column(Text, nullable=False)
     description: Mapped[Optional[str]] = mapped_column(Text)
+
+    visibility: Mapped[str] = mapped_column(Text, nullable=False, default="private")
+    always_on: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    recurrence: Mapped[Optional[str]] = mapped_column(Text)
+    max_participants: Mapped[Optional[int]] = mapped_column(Integer)
+    scoring_profile_id: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True))
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    supersedes_experience_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("forgerange.experiences.id", ondelete="SET NULL"),
+    )
+    published_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
 
     # Mode (learn / practice / assess / compete / sandbox / etc.)
     mode: Mapped[ExperienceMode] = mapped_column(
