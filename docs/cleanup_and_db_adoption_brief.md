@@ -281,20 +281,32 @@ The seam uses `events` as-is.
 - Capability code was deliberately left untouched in both of the above — that
   work is this document's Tier 3, next.
 
-## Tier 3 — now unblocked, but reshaped by the decision
+## Tier 3 — DONE, reshaped by the decision (commit `a43df63`)
 
-The decision means the *literal* original Tier 3 plan (rename `experience:*` →
-the spec's `event:*` vocabulary) is now known to be the wrong move: it would
-re-conflate the two concepts the decision just separated. The spec's own
-capability table (`docs/ForgeRange_v2_API_spec.md` §0) still describes the
-event scope as **"event (experience)"** — that phrasing predates the decision
-and needs to be fixed to match it, not the other way around.
+The decision meant the *literal* original Tier 3 plan (rename `experience:*` →
+the spec's `event:*` vocabulary) would have been the wrong move: it would have
+re-conflated the two concepts the decision just separated. Landed instead:
 
-Scoped-down Tier 3 (in progress): retire the `event_id = experience_id` alias
-in `app/core/policies.py` and `app/routes/read/experience_validation_routes.py`
-with a real `experience_id` scope parameter; keep `experience:*` as the real,
-correct vocabulary; update the spec's stale rows to describe `event:*` as the
-container scope and add `experience:read`/`experience:write` as their own
-documented rows. Enforcement for the still-decorative capabilities
-(`content:*`, `infra:*`, `analytics:*`, `play:*`, `event:read`/`event:manage`
-themselves) remains out of scope — a separate feature decision, not a rename.
+- `resolve_capabilities()` / `assert_has_capability()` gained a real
+  `experience_id` parameter. The `event_id = experience_id` alias (both call
+  sites: `app/core/policies.py`'s scope normalizer,
+  `app/routes/read/experience_validation_routes.py`) is gone —
+  `experience_validation_routes.py` now passes `event_id=experience.event_id`
+  (the experience's real, possibly-null parent event) and
+  `experience_id=experience_id` as its own scope.
+- `experience:*` was kept as-is — it's the correct, real vocabulary for
+  experience-scoped actions. Not renamed to `event:*`.
+- `docs/ForgeRange_v2_API_spec.md` §0's capability table was corrected: the
+  stale "event (experience)" phrasing is gone; `event:*` rows now describe the
+  container scope only, and `experience:read`/`experience:write` are their own
+  documented rows.
+- Verified behavior change (currently unobservable): previously any experience
+  access kept `event:manage`/`content:assign`/`play:access`/`play:submit`
+  granted, because a non-null experience id always looked like a non-null
+  event id to the pruning logic. Now those are only kept when the experience
+  actually has a parent event — correct, and a no-op today since none of
+  those four capabilities are enforced anywhere in the app yet.
+
+Still out of scope: wiring real enforcement for the still-decorative
+capabilities (`content:*`, `infra:*`, `analytics:*`, `play:*`,
+`event:read`/`event:manage` themselves) — a feature decision, not a rename.
