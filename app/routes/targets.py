@@ -45,6 +45,46 @@ router = APIRouter(prefix="/api/targets", tags=["Targets"])
 
 
 # ---------------------------------------------------------------------------
+# Tenant guards (targets carry org_id; org_id IS NULL == global/shared target)
+#
+# read : any authenticated user may read a global target; org users read their
+#        own org's targets; super_admin reads all.
+# write: super_admin may mutate anything; org users may mutate only their own
+#        org's targets; global (NULL) targets are platform-managed (super_admin
+#        only). Cross-org access is hidden with 404; global-write denial is an
+#        honest 403 (the target is openly readable).
+# ---------------------------------------------------------------------------
+
+def _is_super_admin(user) -> bool:
+    try:
+        assert_platform_admin(user)
+        return True
+    except HTTPException:
+        return False
+
+
+def _assert_can_read_target(target: Target, user) -> None:
+    if target.org_id is None:
+        return  # global target: readable by any authenticated user
+    if _is_super_admin(user):
+        return
+    if target.org_id != user.org_id:
+        raise HTTPException(status_code=404, detail="Target not found")
+
+
+def _assert_can_write_target(target: Target, user) -> None:
+    if _is_super_admin(user):
+        return
+    if target.org_id is None:
+        raise HTTPException(
+            status_code=403,
+            detail="Global targets are managed by platform administrators",
+        )
+    if target.org_id != user.org_id:
+        raise HTTPException(status_code=404, detail="Target not found")
+
+
+# ---------------------------------------------------------------------------
 # Helper schemas for subresource payloads
 # ---------------------------------------------------------------------------
 
@@ -170,10 +210,15 @@ def create_target(
 
 
 @router.get("/{target_id}", response_model=TargetOut)
-def get_target(target_id: UUID, db: Session = Depends(get_db)) -> TargetOut:
+def get_target(
+    target_id: UUID,
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> TargetOut:
     target = db.query(Target).filter(Target.id == target_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="Target not found")
+    _assert_can_read_target(target, user)
     return target
 
 
@@ -181,11 +226,13 @@ def get_target(target_id: UUID, db: Session = Depends(get_db)) -> TargetOut:
 def update_target(
     target_id: UUID,
     payload: TargetUpdate,
+    user=Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> TargetOut:
     target = db.query(Target).filter(Target.id == target_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="Target not found")
+    _assert_can_write_target(target, user)
 
     # Update core fields if provided
     if payload.name is not None:
@@ -227,10 +274,15 @@ def update_target(
 
 
 @router.delete("/{target_id}")
-def delete_target(target_id: UUID, db: Session = Depends(get_db)) -> dict:
+def delete_target(
+    target_id: UUID,
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
     target = db.query(Target).filter(Target.id == target_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="Target not found")
+    _assert_can_write_target(target, user)
 
     db.delete(target)
     db.commit()
@@ -243,10 +295,15 @@ def delete_target(target_id: UUID, db: Session = Depends(get_db)) -> dict:
 
 
 @router.get("/{target_id}/industries")
-def get_target_industries(target_id: UUID, db: Session = Depends(get_db)) -> List[dict]:
+def get_target_industries(
+    target_id: UUID,
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> List[dict]:
     target = db.query(Target).filter(Target.id == target_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="Target not found")
+    _assert_can_read_target(target, user)
 
     results: List[dict] = []
     for ti in target.industries:
@@ -265,11 +322,13 @@ def get_target_industries(target_id: UUID, db: Session = Depends(get_db)) -> Lis
 def set_target_industries(
     target_id: UUID,
     payload: IndustryIdsPayload,
+    user=Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> TargetOut:
     target = db.query(Target).filter(Target.id == target_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="Target not found")
+    _assert_can_write_target(target, user)
 
     db.query(TargetIndustry).filter(
         TargetIndustry.target_id == target.id
@@ -302,10 +361,15 @@ def set_target_industries(
 
 
 @router.get("/{target_id}/services")
-def get_target_services(target_id: UUID, db: Session = Depends(get_db)) -> List[dict]:
+def get_target_services(
+    target_id: UUID,
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> List[dict]:
     target = db.query(Target).filter(Target.id == target_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="Target not found")
+    _assert_can_read_target(target, user)
 
     results: List[dict] = []
     for ts in target.services:
@@ -335,11 +399,13 @@ def get_target_services(target_id: UUID, db: Session = Depends(get_db)) -> List[
 def add_target_service(
     target_id: UUID,
     payload: TargetServicePayload,
+    user=Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> TargetOut:
     target = db.query(Target).filter(Target.id == target_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="Target not found")
+    _assert_can_write_target(target, user)
 
     service = db.query(Service).filter(Service.id == payload.service_id).first()
     if not service:
@@ -375,11 +441,13 @@ def add_target_service(
 def delete_target_service(
     target_id: UUID,
     target_service_id: UUID,
+    user=Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
     target = db.query(Target).filter(Target.id == target_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="Target not found")
+    _assert_can_write_target(target, user)
 
     ts = (
         db.query(TargetService)
@@ -403,10 +471,15 @@ def delete_target_service(
 
 
 @router.get("/{target_id}/cves")
-def get_target_cves(target_id: UUID, db: Session = Depends(get_db)) -> List[dict]:
+def get_target_cves(
+    target_id: UUID,
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> List[dict]:
     target = db.query(Target).filter(Target.id == target_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="Target not found")
+    _assert_can_read_target(target, user)
 
     results: List[dict] = []
     for tc in target.cves:
@@ -434,11 +507,13 @@ def get_target_cves(target_id: UUID, db: Session = Depends(get_db)) -> List[dict
 def add_target_cve(
     target_id: UUID,
     payload: TargetCvePayload,
+    user=Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> TargetOut:
     target = db.query(Target).filter(Target.id == target_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="Target not found")
+    _assert_can_write_target(target, user)
 
     cve = db.query(CVE).filter(CVE.cve_id == payload.cve_id).first()
     if not cve:
@@ -473,11 +548,13 @@ def add_target_cve(
 def delete_target_cve(
     target_id: UUID,
     target_cve_id: UUID,
+    user=Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
     target = db.query(Target).filter(Target.id == target_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="Target not found")
+    _assert_can_write_target(target, user)
 
     tc = (
         db.query(TargetCVE)
@@ -501,10 +578,15 @@ def delete_target_cve(
 
 
 @router.get("/{target_id}/scoring")
-def get_target_scoring(target_id: UUID, db: Session = Depends(get_db)) -> dict:
+def get_target_scoring(
+    target_id: UUID,
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
     target = db.query(Target).filter(Target.id == target_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="Target not found")
+    _assert_can_read_target(target, user)
 
     scoring = (
         db.query(TargetScoring)
@@ -530,11 +612,13 @@ def get_target_scoring(target_id: UUID, db: Session = Depends(get_db)) -> dict:
 def set_target_scoring(
     target_id: UUID,
     payload: ScoringPayload,
+    user=Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> TargetOut:
     target = db.query(Target).filter(Target.id == target_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="Target not found")
+    _assert_can_write_target(target, user)
 
     scoring = (
         db.query(TargetScoring)
@@ -569,10 +653,15 @@ def set_target_scoring(
 
 
 @router.get("/{target_id}/mitre")
-def get_target_mitre(target_id: UUID, db: Session = Depends(get_db)) -> List[dict]:
+def get_target_mitre(
+    target_id: UUID,
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> List[dict]:
     target = db.query(Target).filter(Target.id == target_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="Target not found")
+    _assert_can_read_target(target, user)
 
     rows = (
         db.query(TargetMITRE)
@@ -597,11 +686,13 @@ def get_target_mitre(target_id: UUID, db: Session = Depends(get_db)) -> List[dic
 def set_target_mitre(
     target_id: UUID,
     payload: MitreMappingsPayload,
+    user=Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> TargetOut:
     target = db.query(Target).filter(Target.id == target_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="Target not found")
+    _assert_can_write_target(target, user)
 
     db.query(TargetMITRE).filter(TargetMITRE.target_id == target.id).delete()
     db.flush()
@@ -627,10 +718,15 @@ def set_target_mitre(
 
 
 @router.get("/{target_id}/proxmox")
-def get_target_proxmox(target_id: UUID, db: Session = Depends(get_db)) -> dict:
+def get_target_proxmox(
+    target_id: UUID,
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
     target = db.query(Target).filter(Target.id == target_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="Target not found")
+    _assert_can_read_target(target, user)
 
     meta = (
         db.query(ProxmoxTargetMetadata)
@@ -661,6 +757,7 @@ def get_target_proxmox(target_id: UUID, db: Session = Depends(get_db)) -> dict:
 @router.post("/{target_id}/proxmox/refresh", response_model=TargetOut)
 def refresh_target_proxmox(
     target_id: UUID,
+    user=Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> TargetOut:
     """
@@ -670,6 +767,7 @@ def refresh_target_proxmox(
     target = db.query(Target).filter(Target.id == target_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="Target not found")
+    _assert_can_write_target(target, user)
 
     # TODO: implement real refresh logic
     db.commit()
@@ -683,10 +781,15 @@ def refresh_target_proxmox(
 
 
 @router.get("/{target_id}/ics")
-def get_target_ics(target_id: UUID, db: Session = Depends(get_db)) -> dict:
+def get_target_ics(
+    target_id: UUID,
+    user=Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
     target = db.query(Target).filter(Target.id == target_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="Target not found")
+    _assert_can_read_target(target, user)
 
     meta = (
         db.query(ICSTargetMetadata)
@@ -712,11 +815,13 @@ def get_target_ics(target_id: UUID, db: Session = Depends(get_db)) -> dict:
 def set_target_ics(
     target_id: UUID,
     payload: IcsPayload,
+    user=Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> TargetOut:
     target = db.query(Target).filter(Target.id == target_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="Target not found")
+    _assert_can_write_target(target, user)
 
     meta = (
         db.query(ICSTargetMetadata)

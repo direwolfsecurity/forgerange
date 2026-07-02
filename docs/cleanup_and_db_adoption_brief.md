@@ -315,3 +315,39 @@ no routes) so it can't silently regress.
 Still out of scope: wiring real enforcement for the still-decorative
 capabilities (`content:*`, `infra:*`, `analytics:*`, `play:*`,
 `event:read`/`event:manage` themselves) — a feature decision, not a rename.
+
+---
+
+# DECISION — Tenant isolation (resolved 2026-07-02)
+
+Locked decisions driving the tenant-isolation remediation pass (auth-code only,
+no schema changes):
+
+1. **`admin` is org-scoped; only `super_admin` is cross-org.** `super_admin` is
+   `User.role == RoleType.super_admin` (the `"*"` wildcard / `platform:admin`).
+   The pre-existing `is_admin()` bypass (treating `role==admin` as platform-wide
+   in `require_same_org`/`scoped_query`/`require_user_has_org`, and in six
+   route-level branches) was the core tenant-isolation bug — an org-A admin could
+   read/write other orgs' data. Cross-org privilege is now keyed on
+   `is_super_admin()` everywhere.
+
+2. **Tenant-identity enforcement lives in the shared helper, secure-by-default.**
+   `assert_has_capability` compares the caller's actual `org_id` to the passed
+   `org_id` and rejects mismatches for non-wildcard users (super_admin exempt) —
+   instead of relying on each route to remember a manual check. Capability
+   scope params were previously presence-only ("some org context exists"), never
+   identity-matching ("belongs to *this* org"). Resource-by-id routes whose org
+   must be looked up (experiences/participants/target_instances) still resolve
+   the resource's org and call `require_same_org` — that's the route pattern.
+   Membership-level checks (is the caller enrolled in *this* event/experience)
+   need enrollment data that doesn't exist yet — deferred to fork 1.
+
+3. **Global (`org_id IS NULL`) targets are writable/deletable by `super_admin`
+   only.** Any authenticated user may *read* a global target (matching existing
+   `list_targets` behavior); org users fully manage their own org's targets;
+   mutating a global/shared target is platform-admin-only.
+
+Behavior locked by pure tests in `app/tests/security/`. Out of scope for this
+pass (next): capability-gating alignment (event/infra routes still use
+role-literal `get_current_admin` instead of `event:*`/`infra:*`), fork-1
+enrollment features, and membership-level enforcement.

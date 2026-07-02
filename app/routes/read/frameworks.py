@@ -30,6 +30,7 @@ def list_frameworks(
         None,
         description="Optional framework type filter (e.g., mitre, pps, research, fictional, custom).",
     ),
+    _user=Depends(require_roles(RoleType.admin, RoleType.instructor)),
 ):
     """
     Read-only framework catalog.
@@ -42,8 +43,6 @@ def list_frameworks(
     """
     # AuthN/AuthZ: match existing experience authoring access model (admin/instructor).
     # (If you later convert this to capability-based read gating, do it consistently across read routes.)
-    require_roles(RoleType.admin, RoleType.instructor)
-
     query = db.query(Framework)
 
     if type:

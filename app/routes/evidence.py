@@ -280,21 +280,28 @@ def list_evidence_for_target_instance(
     if not ti:
         return []
 
-    # org scope is enforced through participants attached to evidence
     rows = db.execute(
         select(EvidenceRecord)
         .where(EvidenceRecord.target_instance_id == target_instance_id)
         .order_by(EvidenceRecord.statement_timestamp.asc())
     ).scalars().all()
 
-    # Enforce org boundary via participant lookup
+    # Enforce org boundary per row: a target instance can carry evidence from
+    # participants across orgs, so filter every row by the caller's org rather
+    # than sampling the first one. require_same_org keeps the tenant rule in one
+    # place (super_admin sees all; org users see only their own org's rows).
+    allowed = []
     for r in rows:
         participant = db.get(Participant, r.participant_id)
-        if participant:
+        if participant is None:
+            continue
+        try:
             require_same_org(participant.org_id, current_user)
-            break
+        except HTTPException:
+            continue
+        allowed.append(r)
 
     return [
         EvidenceRecordOut.model_validate(r, from_attributes=True)
-        for r in rows
+        for r in allowed
     ]
