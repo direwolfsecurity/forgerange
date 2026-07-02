@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from .experience_participant import ExperienceParticipant
     from .target_instance import TargetInstance
     from .experience_assignment import ExperienceAssignment
+    from .event import Event
 
 class Experience(Base):
     __tablename__ = "experiences"
@@ -59,6 +60,12 @@ class Experience(Base):
         ForeignKey("forgerange.experiences.id", ondelete="SET NULL"),
     )
     published_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+
+    # Optional parent Event (multi-party container). NULL = standalone lab.
+    event_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("forgerange.events.id", ondelete="SET NULL"),
+    )
 
     # Mode (learn / practice / assess / compete / sandbox / etc.)
     mode: Mapped[ExperienceMode] = mapped_column(
@@ -103,6 +110,11 @@ class Experience(Base):
    # -----------------------------------------------------------------
 # Relationships (MUST match your other files' back_populates)
 # -----------------------------------------------------------------
+
+    event: Mapped[Optional["Event"]] = relationship(
+        "Event",
+        back_populates="experiences",
+    )
 
     participants: Mapped[List["ExperienceParticipant"]] = relationship(
         "ExperienceParticipant",

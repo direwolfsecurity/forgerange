@@ -1,7 +1,7 @@
 # app/models/event.py
 
 from datetime import datetime
-from typing import Optional
+from typing import List, Optional, TYPE_CHECKING
 import uuid
 
 from sqlalchemy import Text, DateTime, Boolean, ForeignKey
@@ -11,6 +11,9 @@ from sqlalchemy import Enum as SQLEnum
 
 from .base import Base
 from .enums import EventPhase
+
+if TYPE_CHECKING:
+    from .experience import Experience
 
 class Event(Base):
     __tablename__ = "events"
@@ -34,3 +37,7 @@ class Event(Base):
 
     # IMPORTANT:
     # Event should ONLY have a relationship to Experience, NOT TargetInstance
+    experiences: Mapped[List["Experience"]] = relationship(
+        "Experience",
+        back_populates="event",
+    )

@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict PsWf6vYOK09t4bm3GinlKiXnp02NVAXaUOtcHBiwADNeDlzu3VN1TU2KfEUSgDF
+\restrict AvCGYtBCkxFYrbn2MN8aly9N2nMOx9bMr15Pz3RIOD43f2SaquVNb6hHRdpFQdI
 
 -- Dumped from database version 16.14 (Ubuntu 16.14-0ubuntu0.24.04.1)
 -- Dumped by pg_dump version 16.14 (Ubuntu 16.14-0ubuntu0.24.04.1)
@@ -495,6 +495,7 @@ CREATE TABLE forgerange.experiences (
     version integer DEFAULT 1 NOT NULL,
     supersedes_experience_id uuid,
     published_at timestamp with time zone,
+    event_id uuid,
     CONSTRAINT experiences_lifecycle_state_check CHECK ((lifecycle_state = ANY (ARRAY['draft'::text, 'measurable'::text, 'publishable'::text, 'operational'::text, 'archived'::text]))),
     CONSTRAINT experiences_type_check CHECK ((type = ANY (ARRAY['learn'::text, 'practice'::text, 'assess'::text, 'compete'::text, 'sandbox'::text, 'world'::text]))),
     CONSTRAINT experiences_visibility_check CHECK ((visibility = ANY (ARRAY['private'::text, 'org'::text, 'public'::text])))
@@ -724,6 +725,16 @@ CREATE TABLE forgerange.remediation_rules (
     target_objective_id uuid,
     rationale text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: schema_migrations; Type: TABLE; Schema: forgerange; Owner: -
+--
+
+CREATE TABLE forgerange.schema_migrations (
+    filename text NOT NULL,
+    applied_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
 
@@ -1829,6 +1840,14 @@ ALTER TABLE ONLY forgerange.proxmox_vms
 
 ALTER TABLE ONLY forgerange.remediation_rules
     ADD CONSTRAINT remediation_rules_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: schema_migrations schema_migrations_pkey; Type: CONSTRAINT; Schema: forgerange; Owner: -
+--
+
+ALTER TABLE ONLY forgerange.schema_migrations
+    ADD CONSTRAINT schema_migrations_pkey PRIMARY KEY (filename);
 
 
 --
@@ -3053,6 +3072,14 @@ ALTER TABLE ONLY forgerange.experience_sessions
 
 
 --
+-- Name: experiences experiences_event_fk; Type: FK CONSTRAINT; Schema: forgerange; Owner: -
+--
+
+ALTER TABLE ONLY forgerange.experiences
+    ADD CONSTRAINT experiences_event_fk FOREIGN KEY (event_id) REFERENCES forgerange.events(id) ON DELETE SET NULL;
+
+
+--
 -- Name: experiences experiences_supersedes_fk; Type: FK CONSTRAINT; Schema: forgerange; Owner: -
 --
 
@@ -3552,5 +3579,5 @@ ALTER TABLE ONLY purser.xapi_mapping_event
 -- PostgreSQL database dump complete
 --
 
-\unrestrict PsWf6vYOK09t4bm3GinlKiXnp02NVAXaUOtcHBiwADNeDlzu3VN1TU2KfEUSgDF
+\unrestrict AvCGYtBCkxFYrbn2MN8aly9N2nMOx9bMr15Pz3RIOD43f2SaquVNb6hHRdpFQdI
 
