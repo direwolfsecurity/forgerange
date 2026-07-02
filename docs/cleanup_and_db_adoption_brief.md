@@ -307,6 +307,11 @@ re-conflated the two concepts the decision just separated. Landed instead:
   actually has a parent event — correct, and a no-op today since none of
   those four capabilities are enforced anywhere in the app yet.
 
+**Regression coverage added (commit `75a6628`):** `app/tests/capabilities/` —
+first test coverage for `app/core/capabilities.py`, locking the scope fix
+directly against `resolve_capabilities`/`assert_has_capability` (pure, no DB,
+no routes) so it can't silently regress.
+
 Still out of scope: wiring real enforcement for the still-decorative
 capabilities (`content:*`, `infra:*`, `analytics:*`, `play:*`,
 `event:read`/`event:manage` themselves) — a feature decision, not a rename.
