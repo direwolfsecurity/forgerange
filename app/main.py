@@ -23,6 +23,7 @@ from app.routes import dictionaries
 # Ensure model modules import so SQLAlchemy registers them
 from app.models import Experience, Participant, ExperienceParticipant, TargetInstance, ExperienceAssignment, Dimension
 from app.routes import experiences, participants, experience_assignments
+from app.routes import experience_participants
 from app.routes import target_templates, target_instances
 from app.routes import provision
 from app.routes.evidence import router as evidence_router
@@ -98,6 +99,7 @@ app.include_router(dictionaries.router, tags=["Dictionaries"])
 app.include_router(experiences.router)
 app.include_router(participants.router)
 app.include_router(experience_assignments.router)
+app.include_router(experience_participants.router)
 app.include_router(target_templates.router)
 app.include_router(target_instances.router)
 app.include_router(provision.router)

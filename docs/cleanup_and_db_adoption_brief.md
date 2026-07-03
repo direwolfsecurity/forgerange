@@ -369,3 +369,38 @@ neither anchor is platform-admin-only (`_enforce_instance_org` in
 `target_instances.py`). Global-inventory reads (`GET /api/read/dimensions`,
 `GET /api/read/sensors`) remain intentionally unauthenticated per the audit's
 "global catalog" classification — only the experience-*scoped* reads were guarded.
+
+---
+
+# DECISION — Fork 1: Teams + event enrollment (2026-07-03)
+
+First feature on the secured auth pattern. Locked decisions:
+
+1. **Enrollment is independent.** Event roster (`event_teams`) and experience-
+   level enrollment (`experience_participants`) are separate tracks. No cascade
+   FK between them — joining an event does not auto-enroll a participant in its
+   experiences, and vice versa.
+2. **Teams are first-class event members via a join table** `event_teams`
+   (many-to-many), NOT a `teams.event_id` column. Teams are standing org entities
+   that compete in many events.
+3. **Events are tenant-scoped.** Nullable `events.org_id`: set = single-org event
+   (same-org teams only); NULL = platform event (cross-org teams,
+   super_admin-managed). Event routes move off role-literal `get_current_admin`
+   onto `event:read` (reads) / `event:manage` (writes) via the secured helper —
+   this closes the audit's "event:* is decorative" finding and lets instructors
+   (who hold `event:manage`) manage their org's events.
+4. **Org data is retained.** Organizations are marked inactive, never hard-
+   deleted; all scoring/performance data is preserved. `events.org_id` therefore
+   uses `ON DELETE SET NULL` (data survives even the discouraged delete path; a
+   detached event becomes a super_admin-managed platform event). Follow-up (NOT
+   in this fork): `delete_org` still hard-deletes — converting orgs to soft-
+   delete/inactive is its own pass.
+
+Capability note: `resolve_capabilities` prunes `event:manage` without an
+`event_id` in scope; event *creation* pre-generates the event UUID and authorizes
+against it (event_id is a presence flag, never identity-matched), so no
+capability-layer change was needed.
+
+Out of scope: participant-facing `play:*` routes, event scoring/territory/brackets
+(`event_teams.seed`/`bracket_position` are placeholders), individual (non-team)
+direct event enrollment.
