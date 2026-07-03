@@ -12,7 +12,7 @@ import {
   type Capability,
 } from "@/lib/nav/navRegistry";
 
-import type { UserRole } from "@/lib/capabilities/resolveCapabilities";
+import type { RoleType } from "@/types/auth";
 import { AppShellContext } from "./AppShellContext";
 
 /**
@@ -22,7 +22,7 @@ export type Me = {
   id: string;
   username: string;
   email: string;
-  role: UserRole;
+  role: RoleType;
   org_id: string;
   avatar_variant?: string;
   avatar_color?: string;

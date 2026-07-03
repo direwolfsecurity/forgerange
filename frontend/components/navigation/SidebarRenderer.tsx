@@ -34,6 +34,7 @@ type Props = {
 function hasCapabilities(item: NavItem, caps: Capability[]): boolean {
   if (!item.requiredCapabilities.length) return true;
   const set = new Set(caps);
+  if (set.has("*")) return true; // platform-admin wildcard, mirrors backend has_capability
   return item.requiredCapabilities.every((c) => set.has(c));
 }
 
@@ -70,9 +71,6 @@ export function SidebarRenderer({
   userCapabilities,
   scopeContext,
 }: Props) {
-  console.log("Sidebar caps:", userCapabilities);
-  console.log("Sidebar scope:", scopeContext);
-
   const pathname = usePathname();
 
   /* ---------------- Filter visible sidebar items ---------------- */

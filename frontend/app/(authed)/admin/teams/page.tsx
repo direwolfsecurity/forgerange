@@ -35,7 +35,8 @@ export default function AdminTeamsPage() {
 
   const canRead = canReadTeams(capabilities);
   const canWrite = canWriteTeams(capabilities);
-  const isPlatformAdmin = capabilities.includes("platform:admin");
+  const isPlatformAdmin =
+    capabilities.includes("*") || capabilities.includes("platform:admin");
 
   const [teams, setTeams] = useState<Team[]>([]);
   const [orgs, setOrgs] = useState<Organization[]>([]);

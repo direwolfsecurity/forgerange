@@ -7,17 +7,14 @@ import { useRouter } from "next/navigation";
 
 import { api } from "@/lib/api";
 import { AppShell } from "@/components/shell/AppShell";
-import type { ScopeContext } from "@/lib/nav/navRegistry";
-import {
-  resolveCapabilities,
-  type UserRole,
-} from "@/lib/capabilities/resolveCapabilities";
+import type { ScopeContext, Capability } from "@/lib/nav/navRegistry";
+import type { RoleType } from "@/types/auth";
 
 type Me = {
   id: string;
   username: string;
   email: string;
-  role: UserRole;
+  role: RoleType;
   org_id: string;
   teams: Array<{
     id: string;
@@ -32,19 +29,26 @@ export default function AuthedLayout({
 }) {
   const router = useRouter();
   const [me, setMe] = useState<Me | null>(null);
+  const [capabilities, setCapabilities] = useState<Capability[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   // ------------------------------------------------------------------
-  // Load current user via /api/me
+  // Load current user + their resolved capabilities (backend-fed —
+  // GET /api/me/capabilities, coarse nav/affordance-gating set).
   // ------------------------------------------------------------------
   useEffect(() => {
     let cancelled = false;
 
     (async () => {
       try {
-        const user = (await api.me()) as Me;
-        if (!cancelled) setMe(user);
-      } 
+        const [user, caps] = await Promise.all([
+          api.me() as Promise<Me>,
+          api.myCapabilities(),
+        ]);
+        if (cancelled) return;
+        setMe(user);
+        setCapabilities(caps as Capability[]);
+      }
       catch (err: unknown) {
         if (cancelled) return;
 
@@ -78,18 +82,6 @@ export default function AuthedLayout({
       // teamId can be inferred later from route or selector
     };
   }, [me]);
-
-  // ------------------------------------------------------------------
-  // Capability Resolution
-  // ------------------------------------------------------------------
-  const capabilities = useMemo(() => {
-    if (!me) return [];
-    return resolveCapabilities({
-      role: me.role,
-      scope: scopeContext,
-      deploymentMode: "self_hosted", // flip to "saas" when needed
-    });
-  }, [me, scopeContext]);
 
   // ------------------------------------------------------------------
   // Render States

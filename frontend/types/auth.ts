@@ -1,4 +1,9 @@
-export type RoleType = "admin" | "instructor" | "player" | "observer";
+export type RoleType =
+  | "admin"
+  | "instructor"
+  | "player"
+  | "observer"
+  | "super_admin";
 
 export interface CurrentUser {
   id: string;

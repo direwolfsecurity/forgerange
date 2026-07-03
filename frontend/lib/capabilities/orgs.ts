@@ -9,6 +9,7 @@ import type { Capability } from "@/lib/nav/navRegistry";
  */
 export function canReadOrgs(capabilities: Capability[]): boolean {
   return (
+    capabilities.includes("*") ||
     capabilities.includes("platform:admin") ||
     capabilities.includes("org:read") ||
     capabilities.includes("org:manage")
@@ -22,6 +23,7 @@ export function canReadOrgs(capabilities: Capability[]): boolean {
  */
 export function canManageOrgs(capabilities: Capability[]): boolean {
   return (
+    capabilities.includes("*") ||
     capabilities.includes("platform:admin") ||
     capabilities.includes("org:manage")
   );

@@ -7,7 +7,11 @@ export function canReadTeams(
   capabilities?: Capability[]
 ): boolean {
   if (!capabilities || capabilities.length === 0) return false;
-  return capabilities.includes("teams:read");
+  return (
+    capabilities.includes("*") ||
+    capabilities.includes("platform:admin") ||
+    capabilities.includes("teams:read")
+  );
 }
 
 /**
@@ -19,7 +23,8 @@ export function canWriteTeams(
   if (!capabilities || capabilities.length === 0) return false;
 
   return (
-    capabilities.includes("teams:write") ||
-    capabilities.includes("platform:admin")
+    capabilities.includes("*") ||
+    capabilities.includes("platform:admin") ||
+    capabilities.includes("teams:write")
   );
 }

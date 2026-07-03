@@ -9,6 +9,7 @@ export type Scope = "global" | "org" | "event" | "team" | "self";
 export type NavPlacement = "sidebar" | "topbar";
 
 export type Capability =
+  | "*" // super_admin wildcard, mirrors backend has_capability
   | "platform:admin"
 
   // Organizations
@@ -23,11 +24,15 @@ export type Capability =
   | "teams:read"
   | "teams:write"
 
-  // Events
-  | "events:read"
-  | "events:write"
+  // Events (backend vocabulary: event:read / event:manage)
+  | "event:read"
+  | "event:manage"
 
-  // Content
+  // Experiences (backend-enforced authoring capabilities)
+  | "experience:read"
+  | "experience:write"
+
+  // Content (aspirational — no backend routes exist yet)
   | "content:read"
   | "content:assign"
   | "content:write"
@@ -148,7 +153,7 @@ export const NAV_ITEMS: NavItem[] = [
     placement: "sidebar",
     order: 30,
     scope: "event",
-    requiredCapabilities: ["events:read"],
+    requiredCapabilities: ["event:read"],
     route: (ctx) => (ctx.eventId ? `/events/${ctx.eventId}` : "/events"),
   },
 
@@ -186,7 +191,9 @@ export const NAV_ITEMS: NavItem[] = [
     placement: "sidebar",
     order: 15,
     scope: "org",
-    requiredCapabilities: ["content:read"],
+    // Real, working page — gate on the real backend-enforced capability
+    // rather than the aspirational content:read (no backend route yet).
+    requiredCapabilities: ["experience:read"],
     route: () => "/admin/experiences",
   },
 
@@ -265,7 +272,7 @@ export const NAV_ITEMS: NavItem[] = [
     placement: "sidebar",
     order: 10,
     scope: "org",
-    requiredCapabilities: ["events:read"],
+    requiredCapabilities: ["event:read"],
     route: () => "/events",
   },
   {
@@ -276,7 +283,7 @@ export const NAV_ITEMS: NavItem[] = [
     placement: "sidebar",
     order: 20,
     scope: "org",
-    requiredCapabilities: ["events:write"],
+    requiredCapabilities: ["event:manage"],
     route: () => "/events/manage",
   },
   {

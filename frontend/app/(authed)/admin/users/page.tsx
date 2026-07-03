@@ -30,7 +30,8 @@ export default function AdminUsersPage() {
 
   const canRead = canReadUsers(capabilities);
   const canWrite = canWriteUsers(capabilities);
-  const isPlatformAdmin = capabilities.includes("platform:admin");
+  const isPlatformAdmin =
+    capabilities.includes("*") || capabilities.includes("platform:admin");
 
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
