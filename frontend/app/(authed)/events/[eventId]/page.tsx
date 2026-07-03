@@ -18,6 +18,14 @@ import {
   DimensionStrip,
 } from "@/components/competition";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
 import { Plus } from "lucide-react";
 
 function canManageEvent(
@@ -43,6 +51,11 @@ export default function EventDetailPage() {
   const [teamsById, setTeamsById] = useState<Record<string, Team>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const [enrollOpen, setEnrollOpen] = useState(false);
+  const [selectedTeamId, setSelectedTeamId] = useState("");
+  const [enrolling, setEnrolling] = useState(false);
+  const [enrollError, setEnrollError] = useState<string | null>(null);
 
   async function load() {
     if (!eventId) return;
@@ -70,6 +83,34 @@ export default function EventDetailPage() {
   }, [eventId]);
 
   const canManage = canManageEvent(event, me.org_id, capabilities);
+
+  // Not the enforcement — the backend rejects the real violations regardless
+  // (event_teams.py: org-scoped events require a same-org team). This just
+  // avoids offering an obviously-wrong choice in the picker.
+  const enrolledTeamIds = new Set(eventTeams.map((et) => et.team_id));
+  const candidateTeams = Object.values(teamsById).filter((t) => {
+    if (enrolledTeamIds.has(t.id)) return false;
+    if (event && event.org_id !== null && t.org_id !== event.org_id) return false;
+    return true;
+  });
+
+  async function handleEnroll() {
+    if (!eventId || !selectedTeamId) return;
+    setEnrolling(true);
+    setEnrollError(null);
+    try {
+      await api.enrollTeam(eventId, { team_id: selectedTeamId });
+      setEnrollOpen(false);
+      setSelectedTeamId("");
+      await load();
+    } catch (err) {
+      setEnrollError(
+        err instanceof Error ? err.message : "Failed to enroll team"
+      );
+    } finally {
+      setEnrolling(false);
+    }
+  }
 
   if (loading) {
     return (
@@ -130,7 +171,12 @@ export default function EventDetailPage() {
             className="flex-1"
           />
           {canManage && (
-            <Button size="sm" variant="outline" className="ml-3" disabled>
+            <Button
+              size="sm"
+              variant="outline"
+              className="ml-3"
+              onClick={() => setEnrollOpen(true)}
+            >
               <Plus className="w-4 h-4 mr-1" />
               Enroll Team
             </Button>
@@ -176,6 +222,54 @@ export default function EventDetailPage() {
           </PanelBody>
         </Panel>
       </div>
+
+      <Dialog open={enrollOpen} onOpenChange={setEnrollOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Enroll a Team</DialogTitle>
+          </DialogHeader>
+
+          <div className="space-y-3 py-2">
+            {candidateTeams.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                No eligible teams to enroll.
+              </p>
+            ) : (
+              <div className="space-y-1">
+                <Label>Team</Label>
+                <select
+                  className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                  value={selectedTeamId}
+                  onChange={(e) => setSelectedTeamId(e.target.value)}
+                  disabled={enrolling}
+                >
+                  <option value="">Select a team…</option>
+                  {candidateTeams.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {enrollError && (
+              <p className="text-sm text-destructive">{enrollError}</p>
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setEnrollOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={handleEnroll}
+              disabled={enrolling || !selectedTeamId}
+            >
+              {enrolling ? "Enrolling…" : "Enroll"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
