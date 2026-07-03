@@ -90,6 +90,31 @@
   --chart-3: var(--fr-orange-mid);
   --chart-4: var(--fr-blue-mid);
   --chart-5: #ffd285;
+
+  /* ============================================================
+     COMPETITION SURFACE TOKENS — tactical HUD, scoped to
+     app/(authed)/events/** only. NOT part of the admin theme above;
+     do not use comp-* classes outside competition components.
+     ============================================================ */
+  --comp-base: #0D1017;
+  --comp-panel: #141A24;
+  --comp-panel-alt: #1B2331;
+  --comp-line: #28323F;
+  --comp-line-strong: #38465A;
+  --comp-signal: #F2A64B;    /* amber — attention / live-act marker */
+  --comp-telemetry: #4FC3D9; /* cyan — informational / enrolling */
+  --comp-hold: #56C271;      /* green — means "held," nothing else */
+  --comp-text: #E4EAF2;
+  --comp-text-dim: #8A97AB;
+  --comp-text-faint: #5A6880;
+
+  /* Team tokens (HexBadge). Exact 4 not specified in the source brief —
+     chosen to be visually distinct from the signal/telemetry/hold accents
+     above so a team color is never mistaken for a status color. */
+  --comp-team-1: #E85D5D; /* crimson */
+  --comp-team-2: #9D6FE0; /* violet */
+  --comp-team-3: #4E8DF5; /* azure */
+  --comp-team-4: #A8D24C; /* chartreuse */
 }
 
 /* ============================================================
@@ -147,6 +172,29 @@
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
+
+  /* Competition surface tokens -> Tailwind utilities (bg-comp-panel, etc.) */
+  --color-comp-base: var(--comp-base);
+  --color-comp-panel: var(--comp-panel);
+  --color-comp-panel-alt: var(--comp-panel-alt);
+  --color-comp-line: var(--comp-line);
+  --color-comp-line-strong: var(--comp-line-strong);
+  --color-comp-signal: var(--comp-signal);
+  --color-comp-telemetry: var(--comp-telemetry);
+  --color-comp-hold: var(--comp-hold);
+  --color-comp-text: var(--comp-text);
+  --color-comp-text-dim: var(--comp-text-dim);
+  --color-comp-text-faint: var(--comp-text-faint);
+  --color-comp-team-1: var(--comp-team-1);
+  --color-comp-team-2: var(--comp-team-2);
+  --color-comp-team-3: var(--comp-team-3);
+  --color-comp-team-4: var(--comp-team-4);
+
+  /* Competition surface fonts, wired by app/(authed)/events/layout.tsx via
+     next/font CSS variable classNames scoped to that subtree. */
+  --font-comp-display: var(--font-chakra-petch);
+  --font-comp-body: var(--font-ibm-plex-sans);
+  --font-comp-mono: var(--font-ibm-plex-mono);
 }
 
 /* ============================================================
