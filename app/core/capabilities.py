@@ -148,6 +148,42 @@ def resolve_capabilities(
     return caps
 
 
+def resolve_nav_capabilities(
+    *,
+    user: User,
+    org_id: UUID | None = None,
+) -> Set[Capability]:
+    """
+    Coarse, nav/affordance-gating capability set: role-granted capabilities,
+    pruned only by ORG context (present at the session level for every
+    authenticated user) — NOT by event/experience/team context, which is
+    resource-specific and doesn't apply at the "what can this role do" level.
+
+    resolve_capabilities() would strip event:manage (and the other
+    event/team-scoped capabilities) from every instructor when no event_id is
+    passed, which would wrongly hide UI for a capability the role genuinely
+    has. Fine-grained "can I act on THIS resource" gating stays in
+    per-resource policy responses (compute_authoring_policy is the existing
+    pattern) — this function is for coarse nav/affordance visibility only.
+    """
+    role_caps = ROLE_CAPABILITIES.get(user.role, set()).copy()
+
+    if "*" in role_caps:
+        return {"*"}
+
+    caps: Set[Capability] = set(role_caps)
+
+    if not org_id:
+        caps.discard("org:read")
+        caps.discard("org:manage")
+        caps.discard("directory:write")
+        caps.discard("infra:read")
+        caps.discard("infra:write")
+        caps.discard("analytics:export")
+
+    return caps
+
+
 # ------------------------------------------------------------
 # Capability helpers (used by policies)
 # ------------------------------------------------------------

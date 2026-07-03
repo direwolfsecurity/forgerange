@@ -7,11 +7,13 @@ from app.db import get_db
 from app.models import User
 from app.schemas.auth import LoginRequest, Token
 from app.schemas.users import UserOut
+from app.schemas.capabilities import CapabilitiesOut
 from app.core.security import (
     verify_password,
     create_access_token,
     get_current_user,
 )
+from app.core.capabilities import resolve_nav_capabilities
 
 router = APIRouter(
     prefix="/api",
@@ -65,6 +67,21 @@ def whoami(current_user: User = Depends(get_current_user)):
     Return a fully serialized user that matches UserOut exactly.
     """
     return current_user
+
+
+# ================================================================
+# MY CAPABILITIES — coarse, nav/affordance-gating capability set
+# ================================================================
+@router.get("/me/capabilities", response_model=CapabilitiesOut)
+def my_capabilities(current_user: User = Depends(get_current_user)):
+    """
+    Self-scoped: a user reading their own resolved capabilities. Returns the
+    role-granted, org-pruned-only set (see resolve_nav_capabilities) for
+    coarse UI gating — not the fully scope-pruned set resolve_capabilities
+    computes for a specific resource action.
+    """
+    caps = resolve_nav_capabilities(user=current_user, org_id=current_user.org_id)
+    return CapabilitiesOut(capabilities=sorted(caps))
 
 
 # ================================================================

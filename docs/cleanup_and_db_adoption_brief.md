@@ -404,3 +404,26 @@ capability-layer change was needed.
 Out of scope: participant-facing `play:*` routes, event scoring/territory/brackets
 (`event_teams.seed`/`bracket_position` are placeholders), individual (non-team)
 direct event enrollment.
+
+---
+
+# DECISION — Frontend Tier A: repair plumbing (2026-07-04)
+
+Locked decisions:
+
+1. **Capabilities are backend-fed.** The frontend consumes a resolved
+   capability set from `GET /api/me/capabilities` instead of re-deriving
+   `ROLE_CAPABILITIES` client-side. Ends the capability drift class the
+   frontend audit found; mirrors the authoring-policy pattern (the one
+   contract that never drifted, because the backend computes it).
+2. **Analytics is delegated to Grafana/LRS.** In-app analytics views (metrics,
+   timelines, anchor-coverage) are dropped; the backend will not build those
+   routes. `frontend/lib/api/read.ts` (the dead wrapper layer for these) is
+   deleted rather than repaired.
+
+Mechanics: a new pure `resolve_nav_capabilities()` (app/core/capabilities.py)
+provides org-pruned-only (not event/team-pruned) capabilities for coarse
+nav/affordance gating, avoiding the trap where an absent event/experience
+context would hide capabilities like `event:manage` from an instructor with no
+event selected. Fine-grained per-resource gating stays in per-resource policy
+responses (compute_authoring_policy).
