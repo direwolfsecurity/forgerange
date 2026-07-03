@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict AvCGYtBCkxFYrbn2MN8aly9N2nMOx9bMr15Pz3RIOD43f2SaquVNb6hHRdpFQdI
+\restrict 7F6WXuQ1KrpTRMFLV7IPFaphdb7JxFEPWwxbUme0X7mJ3jLlG9eIwpTHIN0CkH8
 
 -- Dumped from database version 16.14 (Ubuntu 16.14-0ubuntu0.24.04.1)
 -- Dumped by pg_dump version 16.14 (Ubuntu 16.14-0ubuntu0.24.04.1)
@@ -260,6 +260,7 @@ CREATE TABLE forgerange.events (
     mitre_technique_id uuid,
     mitre_tactic_id uuid,
     is_active boolean DEFAULT false,
+    org_id uuid,
     CONSTRAINT events_phase_check CHECK ((phase = ANY (ARRAY['PreReg'::text, 'Reg'::text, 'Prep'::text, 'Active'::text, 'Pause'::text, 'Reporting'::text, 'Archive'::text])))
 );
 
@@ -2856,6 +2857,14 @@ ALTER TABLE ONLY forgerange.events
 
 
 --
+-- Name: events events_org_fk; Type: FK CONSTRAINT; Schema: forgerange; Owner: -
+--
+
+ALTER TABLE ONLY forgerange.events
+    ADD CONSTRAINT events_org_fk FOREIGN KEY (org_id) REFERENCES forgerange.organizations(id) ON DELETE SET NULL;
+
+
+--
 -- Name: evidence_events evidence_events_objective_id_fkey; Type: FK CONSTRAINT; Schema: forgerange; Owner: -
 --
 
@@ -3579,5 +3588,5 @@ ALTER TABLE ONLY purser.xapi_mapping_event
 -- PostgreSQL database dump complete
 --
 
-\unrestrict AvCGYtBCkxFYrbn2MN8aly9N2nMOx9bMr15Pz3RIOD43f2SaquVNb6hHRdpFQdI
+\unrestrict 7F6WXuQ1KrpTRMFLV7IPFaphdb7JxFEPWwxbUme0X7mJ3jLlG9eIwpTHIN0CkH8
 

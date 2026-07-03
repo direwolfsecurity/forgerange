@@ -35,6 +35,13 @@ class Event(Base):
 
     is_active = mapped_column(Boolean, default=False, nullable=False)
 
+    # Tenant scope: set = single-org event; NULL = platform event.
+    org_id = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("forgerange.organizations.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
     # IMPORTANT:
     # Event should ONLY have a relationship to Experience, NOT TargetInstance
     experiences: Mapped[List["Experience"]] = relationship(

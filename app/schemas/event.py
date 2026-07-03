@@ -13,7 +13,8 @@ class EventBase(BaseModel):
     is_active: bool = False
 
 class EventCreate(EventBase):
-    pass
+    # None → platform event (super_admin only); set → single-org event.
+    org_id: UUID | None = None
 
 class EventUpdate(BaseModel):
     name: str | None = None
@@ -27,6 +28,7 @@ class EventUpdate(BaseModel):
 
 class EventOut(EventBase):
     id: UUID
+    org_id: UUID | None = None
     created_at: datetime
 
     class Config:

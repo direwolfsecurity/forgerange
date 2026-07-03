@@ -7,6 +7,8 @@ from app.models.enums import RoleType, ExperienceMode
 from app.models.organization import Organization
 from app.models.experience import Experience
 from app.models.participant import Participant
+from app.models.event import Event
+from app.models.team import Team
 
 
 def make_user(role: RoleType, org_id=None) -> SimpleNamespace:
@@ -37,3 +39,17 @@ def make_participant(db: Session, org_id) -> Participant:
     db.add(p)
     db.flush()
     return p
+
+
+def make_event(db: Session, org_id, name: str | None = None) -> Event:
+    event = Event(name=name or f"Event-{uuid4().hex[:8]}", org_id=org_id)
+    db.add(event)
+    db.flush()
+    return event
+
+
+def make_team(db: Session, org_id, name: str | None = None) -> Team:
+    team = Team(name=name or f"Team-{uuid4().hex[:8]}", org_id=org_id)
+    db.add(team)
+    db.flush()
+    return team
