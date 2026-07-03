@@ -351,3 +351,21 @@ Behavior locked by pure tests in `app/tests/security/`. Out of scope for this
 pass (next): capability-gating alignment (event/infra routes still use
 role-literal `get_current_admin` instead of `event:*`/`infra:*`), fork-1
 enrollment features, and membership-level enforcement.
+
+**Status — remediation complete (2026-07-03).** Landed in three tiers:
+- Tier 0 (`3229831`): unauthenticated surfaces closed — targets + all subresources,
+  read/frameworks bare `require_roles`, evidence per-row cross-org leak.
+- Tier 1 (`d846b02`): systemic helpers — `is_super_admin` replaces the `is_admin`
+  cross-org bypass in `require_same_org`/`scoped_query`/`require_user_has_org`;
+  `assert_has_capability` enforces org-identity.
+- Tier 2 (`9411380`): residual per-route gaps — route-level `is_admin`→`is_super_admin`
+  sweep (`is_admin` retired), `require_roles` lets super_admin pass any gate,
+  tenant guards added to the role-only + formerly-no-auth experience routes,
+  role-only deletes guarded, two dead route files removed.
+
+One incidental design nuance settled during Tier 2: a `TargetInstance` has no
+`org_id`; its tenant derives from participant → experience, and an instance with
+neither anchor is platform-admin-only (`_enforce_instance_org` in
+`target_instances.py`). Global-inventory reads (`GET /api/read/dimensions`,
+`GET /api/read/sensors`) remain intentionally unauthenticated per the audit's
+"global catalog" classification — only the experience-*scoped* reads were guarded.
