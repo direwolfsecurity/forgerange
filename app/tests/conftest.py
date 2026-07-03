@@ -28,8 +28,11 @@ def override_auth():
     Automatically override authentication for all tests.
     """
     def _get_current_user_override():
-        # Default to a user with write capability
-        return TestUser(capabilities={"experience:write"})
+        # Default to a privileged super_admin author: functional route tests
+        # (authoring, validation) are not about tenant isolation, and tenant
+        # rules now reject an org-less admin. Tenant behavior itself is locked
+        # by the dedicated pure suite in tests/security/.
+        return TestUser(capabilities={"experience:write"}, role="super_admin")
 
     app.dependency_overrides[get_current_user] = _get_current_user_override
     yield

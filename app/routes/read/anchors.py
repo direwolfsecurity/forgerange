@@ -13,14 +13,17 @@ All anchor truth lives in:
 - app/routes/anchor_definitions.py
 """
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 from uuid import UUID
 
 from app.db import get_db
-from app.core.security import require_roles
+from app.core.security import require_roles, require_same_org
 from app.models.enums import RoleType
+from app.models.experience import Experience
+from app.models.anchor import Anchor
+from app.models.anchor_award import AnchorAward
 from app.schemas.read.anchors import (
     AnchorProgressOut,
     AnchorTraceRowOut,
@@ -38,8 +41,13 @@ def get_anchor_progress(
     experience_id: UUID,
     participant_id: UUID,
     db: Session = Depends(get_db),
-    _user=Depends(require_roles(RoleType.admin, RoleType.instructor)),
+    current_user=Depends(require_roles(RoleType.admin, RoleType.instructor)),
 ):
+    experience = db.get(Experience, experience_id)
+    if experience is None:
+        raise HTTPException(status_code=404, detail="Experience not found")
+    require_same_org(experience.org_id, current_user)
+
     query = text("""
         SELECT
             a.id                         AS anchor_id,
@@ -99,8 +107,17 @@ def get_anchor_progress(
 def get_anchor_trace(
     anchor_award_id: UUID,
     db: Session = Depends(get_db),
-    _user=Depends(require_roles(RoleType.admin, RoleType.instructor)),
+    current_user=Depends(require_roles(RoleType.admin, RoleType.instructor)),
 ):
+    award = db.get(AnchorAward, anchor_award_id)
+    if award is None:
+        raise HTTPException(status_code=404, detail="Anchor award not found")
+    anchor = db.get(Anchor, award.anchor_id)
+    experience = db.get(Experience, anchor.experience_id) if anchor else None
+    if experience is None:
+        raise HTTPException(status_code=404, detail="Experience not found")
+    require_same_org(experience.org_id, current_user)
+
     query = text("""
         SELECT
             aa.id                     AS anchor_award_id,
@@ -151,8 +168,13 @@ def get_experience_state(
     experience_id: UUID,
     participant_id: UUID,
     db: Session = Depends(get_db),
-    _user=Depends(require_roles(RoleType.admin, RoleType.instructor)),
+    current_user=Depends(require_roles(RoleType.admin, RoleType.instructor)),
 ):
+    experience = db.get(Experience, experience_id)
+    if experience is None:
+        raise HTTPException(status_code=404, detail="Experience not found")
+    require_same_org(experience.org_id, current_user)
+
     query = text("""
         SELECT
             CASE

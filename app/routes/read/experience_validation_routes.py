@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.core.security import get_current_user
+from app.core.security import get_current_user, require_same_org
 from app.core.capabilities import resolve_capabilities, has_capability
 from app.authoring.policy import compute_authoring_policy
 from app.routes.read.experience_validation import validate_experience
@@ -32,7 +32,13 @@ router = APIRouter(
 def get_experience_validation(
     experience_id: UUID,
     db: Session = Depends(get_db),
+    user=Depends(get_current_user),
 ):
+    experience = db.get(Experience, experience_id)
+    if experience is None:
+        raise HTTPException(status_code=404, detail="Experience not found")
+    require_same_org(experience.org_id, user)
+
     return validate_experience(db, experience_id)
 
 

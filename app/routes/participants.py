@@ -13,7 +13,7 @@ from app.core.security import (
     require_roles,
     require_same_org,
     scoped_query,
-    is_admin,
+    is_super_admin,
 )
 from app.models.participant import Participant
 from app.models.enums import RoleType
@@ -54,13 +54,13 @@ def list_participants(
         query = query.filter(Participant.team_id == team_id)
 
     # org_id filter:
-    # - admin may filter arbitrarily
-    # - instructor cannot override org scope
+    # - super_admin may filter arbitrarily (cross-org)
+    # - admin/instructor are confined to their own org by scoped_query above
     if org_id is not None:
-        if not is_admin(current_user):
+        if not is_super_admin(current_user):
             raise HTTPException(
                 status_code=403,
-                detail="Instructors may not filter by org_id",
+                detail="Only platform admins may filter by org_id",
             )
         query = query.filter(Participant.org_id == org_id)
 
@@ -78,7 +78,9 @@ def create_participant(
     db: Session = Depends(get_db),
     current_user=Depends(require_roles(RoleType.admin, RoleType.instructor)),
 ):
-    org_id = payload.org_id if is_admin(current_user) else current_user.org_id
+    # Only super_admin may create into an arbitrary org; everyone else is
+    # forced to their own org.
+    org_id = payload.org_id if is_super_admin(current_user) else current_user.org_id
 
     p = Participant(
         type=payload.type,
@@ -130,11 +132,11 @@ def update_participant(
 
     data = payload.model_dump(exclude_unset=True)
 
-    # Prevent instructors from reassigning org
-    if "org_id" in data and not is_admin(current_user):
+    # Only super_admin may move a participant across orgs
+    if "org_id" in data and not is_super_admin(current_user):
         raise HTTPException(
             status_code=403,
-            detail="Only admins may reassign participant organization",
+            detail="Only platform admins may reassign participant organization",
         )
 
     for field, value in data.items():
@@ -158,6 +160,8 @@ def delete_participant(
     p = db.query(Participant).filter(Participant.id == participant_id).first()
     if not p:
         raise HTTPException(status_code=404, detail="Participant not found")
+
+    require_same_org(p.org_id, current_user)
 
     db.delete(p)
     db.commit()

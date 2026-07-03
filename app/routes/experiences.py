@@ -16,7 +16,7 @@ from app.core.security import (
     require_roles,
     require_same_org,
     scoped_query,
-    is_admin,
+    is_super_admin,
 )
 from app.models.experience import Experience
 from app.models.experience_assignment import ExperienceAssignment
@@ -60,8 +60,11 @@ def list_experiences(
     query = (
         db.query(Experience)
         .options(selectinload(Experience.framework_links))
-        .filter(Experience.org_id == current_user.org_id)
     )
+
+    # super_admin sees all orgs; everyone else is confined to their own org.
+    if not is_super_admin(current_user):
+        query = query.filter(Experience.org_id == current_user.org_id)
 
     if mode is not None:
         query = query.filter(Experience.mode == mode)
@@ -127,10 +130,10 @@ def update_experience(
     for field, value in data.items():
         setattr(exp, field, value)
 
-    if payload.org_id is not None and not is_admin(current_user):
+    if payload.org_id is not None and not is_super_admin(current_user):
         raise HTTPException(
             status_code=403,
-            detail="Only admins may reassign experience organization",
+            detail="Only platform admins may reassign experience organization",
         )
 
     db.commit()
@@ -147,6 +150,8 @@ def delete_experience(
     exp = db.query(Experience).filter(Experience.id == experience_id).first()
     if not exp:
         raise HTTPException(status_code=404, detail="Experience not found")
+
+    require_same_org(exp.org_id, current_user)
 
     db.delete(exp)
     db.commit()

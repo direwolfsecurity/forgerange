@@ -2,17 +2,20 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.db import get_db
+from app.core.security import require_roles, require_same_org
+from app.models.enums import RoleType
+from app.models.experience import Experience
 from app.models.sensor import Sensor
 from app.models.experience_required_sensor import ExperienceRequiredSensor
 from app.schemas.sensors import (
     SensorOut,
     SensorForExperienceOut,
     SensorDimensionBindingOut,
-     SensorsForExperienceResponse, 
+     SensorsForExperienceResponse,
 )
 
 router = APIRouter(
@@ -55,7 +58,13 @@ def list_sensors(db: Session = Depends(get_db)):
 def get_sensors_for_experience(
     experience_id: UUID,
     db: Session = Depends(get_db),
+    current_user=Depends(require_roles(RoleType.admin, RoleType.instructor)),
 ):
+    experience = db.get(Experience, experience_id)
+    if experience is None:
+        raise HTTPException(status_code=404, detail="Experience not found")
+    require_same_org(experience.org_id, current_user)
+
     sensors = (
         db.query(Sensor)
         .join(

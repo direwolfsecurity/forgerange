@@ -21,7 +21,7 @@ from app.core.security import (
     require_roles,
     require_same_org,
     scoped_query,
-    is_admin,
+    is_super_admin,
 )
 from app.models.enums import RoleType
 
@@ -30,6 +30,28 @@ router = APIRouter(
     prefix="/api/target-instances",
     tags=["target-instances"],
 )
+
+
+def _enforce_instance_org(db: Session, inst: TargetInstance, user) -> None:
+    """
+    A TargetInstance has no org_id of its own; its tenant derives from the
+    participant it's assigned to, else the experience it belongs to. An instance
+    with neither anchor has no tenant and is platform-admin-only.
+    """
+    if inst.participant_id:
+        participant = db.get(Participant, inst.participant_id)
+        if participant is not None:
+            require_same_org(participant.org_id, user)
+            return
+    if inst.experience_id:
+        from app.models.experience import Experience
+
+        experience = db.get(Experience, inst.experience_id)
+        if experience is not None:
+            require_same_org(experience.org_id, user)
+            return
+    if not is_super_admin(user):
+        raise HTTPException(status_code=404, detail="TargetInstance not found")
 
 
 # ============================================================
@@ -56,9 +78,8 @@ def list_instances(
         if not experience:
             raise HTTPException(status_code=404, detail="Experience not found")
 
-        # Enforce org boundary via EXPERIENCE
-        if not is_admin(current_user):
-            require_same_org(experience.org_id, current_user)
+        # Enforce org boundary via EXPERIENCE (super_admin bypasses inside)
+        require_same_org(experience.org_id, current_user)
 
         q = q.filter(TargetInstance.experience_id == experience_id)
 
@@ -68,8 +89,7 @@ def list_instances(
         if not participant:
             raise HTTPException(status_code=404, detail="Participant not found")
 
-        if not is_admin(current_user):
-            require_same_org(participant.org_id, current_user)
+        require_same_org(participant.org_id, current_user)
 
         q = q.filter(TargetInstance.participant_id == participant_id)
 
@@ -129,9 +149,7 @@ def get_instance(
     if not inst:
         raise HTTPException(status_code=404, detail="TargetInstance not found")
 
-    if inst.participant_id:
-        participant = db.get(Participant, inst.participant_id)
-        require_same_org(participant.org_id, current_user)
+    _enforce_instance_org(db, inst, current_user)
 
     return inst
 
@@ -152,9 +170,7 @@ def update_instance(
     if not inst:
         raise HTTPException(status_code=404, detail="TargetInstance not found")
 
-    if inst.participant_id:
-        participant = db.get(Participant, inst.participant_id)
-        require_same_org(participant.org_id, current_user)
+    _enforce_instance_org(db, inst, current_user)
 
     updates = payload.model_dump(exclude_unset=True)
     for key, value in updates.items():
@@ -178,6 +194,8 @@ def delete_instance(
     inst = db.get(TargetInstance, instance_id)
     if not inst:
         raise HTTPException(status_code=404, detail="TargetInstance not found")
+
+    _enforce_instance_org(db, inst, current_user)
 
     db.delete(inst)
     db.commit()

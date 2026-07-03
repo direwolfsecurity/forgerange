@@ -127,8 +127,12 @@ def require_roles(*allowed_roles: RoleType) -> Callable[[User], User]:
     """
     Dependency factory:
       current_user = Depends(require_roles(RoleType.admin, RoleType.instructor))
+
+    super_admin is platform authority and passes every role gate.
     """
     def _dep(user: User = Depends(get_current_user)) -> User:
+        if is_super_admin(user):
+            return user
         if user.role not in allowed_roles:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -136,10 +140,6 @@ def require_roles(*allowed_roles: RoleType) -> Callable[[User], User]:
             )
         return user
     return _dep
-
-
-def is_admin(user: User) -> bool:
-    return user.role == RoleType.admin
 
 
 def is_super_admin(user: User) -> bool:

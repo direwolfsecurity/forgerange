@@ -16,14 +16,15 @@ All anchor truth lives in:
 from __future__ import annotations
 
 from uuid import UUID
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import select
 
 from app.db import get_db
-from app.core.security import require_roles
+from app.core.security import require_roles, require_same_org
 from app.models.enums import RoleType
 from app.models.anchor_award_proposal import AnchorAwardProposal
+from app.models.participant import Participant
 from app.schemas.read.anchor_proposals import AnchorAwardProposalOut
 
 
@@ -40,8 +41,13 @@ router = APIRouter(
 def list_anchor_proposals_for_participant(
     participant_id: UUID,
     db: Session = Depends(get_db),
-    _user=Depends(require_roles(RoleType.admin, RoleType.instructor)),
+    current_user=Depends(require_roles(RoleType.admin, RoleType.instructor)),
 ):
+    participant = db.get(Participant, participant_id)
+    if participant is None:
+        return []
+    require_same_org(participant.org_id, current_user)
+
     rows = (
         db.execute(
             select(AnchorAwardProposal)
@@ -65,15 +71,23 @@ def list_anchor_proposals_for_participant(
 def get_anchor_proposal(
     proposal_id: UUID,
     db: Session = Depends(get_db),
-    _user=Depends(require_roles(RoleType.admin, RoleType.instructor)),
+    current_user=Depends(require_roles(RoleType.admin, RoleType.instructor)),
 ):
     row = (
         db.execute(
             select(AnchorAwardProposal)
             .where(AnchorAwardProposal.id == proposal_id)
         )
-        .scalar_one()
+        .scalar_one_or_none()
     )
+
+    if row is None:
+        raise HTTPException(status_code=404, detail="Anchor proposal not found")
+
+    participant = db.get(Participant, row.participant_id)
+    if participant is None:
+        raise HTTPException(status_code=404, detail="Participant not found")
+    require_same_org(participant.org_id, current_user)
 
     return AnchorAwardProposalOut.model_validate(
         row, from_attributes=True

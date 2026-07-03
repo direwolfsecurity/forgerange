@@ -22,9 +22,12 @@ from sqlalchemy.orm import Session
 from sqlalchemy import select
 
 from app.db import get_db
-from app.core.security import get_current_admin
+from app.core.security import require_roles, require_same_org
+from app.models.enums import RoleType
 from app.models.anchor_award import AnchorAward
 from app.models.anchor import Anchor
+from app.models.experience import Experience
+from app.models.participant import Participant
 from app.schemas.anchor_award import AnchorAwardOut
 from app.services.skill_evaluator import evaluate_anchor_award
 
@@ -60,7 +63,7 @@ def award_anchor(
     notes: str | None = None,
     context_json: dict | None = None, 
     db: Session = Depends(get_db),
-    _user=Depends(get_current_admin),
+    current_user=Depends(require_roles(RoleType.admin, RoleType.instructor)),
 ):
     """
     Explicitly award an anchor to a participant.
@@ -74,6 +77,18 @@ def award_anchor(
 
     if not anchor:
         raise HTTPException(status_code=404, detail="Anchor not found")
+
+    # Tenant boundary: caller must share the org of both the anchor's experience
+    # and the participant being awarded.
+    experience = db.get(Experience, anchor.experience_id)
+    if experience is None:
+        raise HTTPException(status_code=404, detail="Experience not found")
+    require_same_org(experience.org_id, current_user)
+
+    participant = db.get(Participant, participant_id)
+    if participant is None:
+        raise HTTPException(status_code=404, detail="Participant not found")
+    require_same_org(participant.org_id, current_user)
 
     # Check for existing award (idempotent)
     existing = db.execute(
