@@ -14,6 +14,8 @@ import * as authoringApi from "./authoring";
 import { readExperiencesApi } from "./read/experiences";
 import { sensorsApi } from "./sensors";
 import { dimensionsApi } from "./dimensions";
+import { eventsApi } from "./events";
+import { eventTeamsApi } from "./eventTeams";
 
 export const api = {
   ...authApi,
@@ -30,6 +32,8 @@ export const api = {
   ...readExperiencesApi,
   ...sensorsApi,
   ...dimensionsApi,
+  ...eventsApi,
+  ...eventTeamsApi,
 };
 
 // ⚠️ NO wildcard re-exports

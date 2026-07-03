@@ -5,8 +5,8 @@ import type { NextRequest } from "next/server";
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // Protect /admin routes only
-  if (pathname.startsWith("/admin")) {
+  // Protect /admin and /events routes
+  if (pathname.startsWith("/admin") || pathname.startsWith("/events")) {
     // MUST match FastAPI cookie name
     const cookie = request.cookies.get("session");
 
@@ -19,7 +19,7 @@ export function middleware(request: NextRequest) {
   return NextResponse.next();
 }
 
-// Apply middleware only to /admin/** routes
+// Apply middleware to /admin/** and /events/** routes
 export const config = {
-  matcher: ["/admin/:path*"],
+  matcher: ["/admin/:path*", "/events/:path*"],
 };
