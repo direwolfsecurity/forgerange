@@ -14,6 +14,7 @@ from app.routes import auth
 from app.routes import users
 from app.routes import teams
 from app.routes import event
+from app.routes import event_teams
 from app.routes import targets
 from app.routes import proxmox
 from app.routes import organizations
@@ -90,6 +91,7 @@ app.include_router(auth.router)
 app.include_router(users.router, tags=["Users"])
 app.include_router(teams.router, tags=["Teams"])
 app.include_router(event.router, tags=["Events"])
+app.include_router(event_teams.router)
 app.include_router(targets.router, tags=["Targets"])
 app.include_router(proxmox.router, tags=["Proxmox"])
 app.include_router(organizations.router, tags=["Organizations"])

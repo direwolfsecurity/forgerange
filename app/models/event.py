@@ -14,6 +14,8 @@ from .enums import EventPhase
 
 if TYPE_CHECKING:
     from .experience import Experience
+    from .event_team import EventTeam
+    from .team import Team
 
 class Event(Base):
     __tablename__ = "events"
@@ -47,4 +49,16 @@ class Event(Base):
     experiences: Mapped[List["Experience"]] = relationship(
         "Experience",
         back_populates="event",
+    )
+
+    # Enrolled teams (association object for writes; viewonly M:N for reads).
+    team_links: Mapped[List["EventTeam"]] = relationship(
+        "EventTeam",
+        back_populates="event",
+        cascade="all, delete-orphan",
+    )
+    teams: Mapped[List["Team"]] = relationship(
+        "Team",
+        secondary="forgerange.event_teams",
+        viewonly=True,
     )

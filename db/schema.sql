@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 7F6WXuQ1KrpTRMFLV7IPFaphdb7JxFEPWwxbUme0X7mJ3jLlG9eIwpTHIN0CkH8
+\restrict usTFmsC9YFUZMO5IAKqMOLgkqI6SrqmJUA7h5kLr80yNrHt2wAbDSrTJbw6XD9d
 
 -- Dumped from database version 16.14 (Ubuntu 16.14-0ubuntu0.24.04.1)
 -- Dumped by pg_dump version 16.14 (Ubuntu 16.14-0ubuntu0.24.04.1)
@@ -242,6 +242,22 @@ CREATE TABLE forgerange.dimensions (
     name text NOT NULL,
     description text NOT NULL,
     metadata_json jsonb DEFAULT '{}'::jsonb NOT NULL
+);
+
+
+--
+-- Name: event_teams; Type: TABLE; Schema: forgerange; Owner: -
+--
+
+CREATE TABLE forgerange.event_teams (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    event_id uuid NOT NULL,
+    team_id uuid NOT NULL,
+    status text DEFAULT 'enrolled'::text NOT NULL,
+    seed integer,
+    bracket_position integer,
+    joined_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT event_teams_status_check CHECK ((status = ANY (ARRAY['enrolled'::text, 'withdrawn'::text])))
 );
 
 
@@ -1540,6 +1556,22 @@ ALTER TABLE ONLY forgerange.dimensions
 
 
 --
+-- Name: event_teams event_teams_event_team_key; Type: CONSTRAINT; Schema: forgerange; Owner: -
+--
+
+ALTER TABLE ONLY forgerange.event_teams
+    ADD CONSTRAINT event_teams_event_team_key UNIQUE (event_id, team_id);
+
+
+--
+-- Name: event_teams event_teams_pkey; Type: CONSTRAINT; Schema: forgerange; Owner: -
+--
+
+ALTER TABLE ONLY forgerange.event_teams
+    ADD CONSTRAINT event_teams_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: events_log events_log_pkey; Type: CONSTRAINT; Schema: forgerange; Owner: -
 --
 
@@ -2817,6 +2849,22 @@ ALTER TABLE ONLY forgerange.anchors
 
 
 --
+-- Name: event_teams event_teams_event_id_fkey; Type: FK CONSTRAINT; Schema: forgerange; Owner: -
+--
+
+ALTER TABLE ONLY forgerange.event_teams
+    ADD CONSTRAINT event_teams_event_id_fkey FOREIGN KEY (event_id) REFERENCES forgerange.events(id) ON DELETE CASCADE;
+
+
+--
+-- Name: event_teams event_teams_team_id_fkey; Type: FK CONSTRAINT; Schema: forgerange; Owner: -
+--
+
+ALTER TABLE ONLY forgerange.event_teams
+    ADD CONSTRAINT event_teams_team_id_fkey FOREIGN KEY (team_id) REFERENCES forgerange.teams(id) ON DELETE CASCADE;
+
+
+--
 -- Name: events_log events_log_event_id_fkey; Type: FK CONSTRAINT; Schema: forgerange; Owner: -
 --
 
@@ -3588,5 +3636,5 @@ ALTER TABLE ONLY purser.xapi_mapping_event
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 7F6WXuQ1KrpTRMFLV7IPFaphdb7JxFEPWwxbUme0X7mJ3jLlG9eIwpTHIN0CkH8
+\unrestrict usTFmsC9YFUZMO5IAKqMOLgkqI6SrqmJUA7h5kLr80yNrHt2wAbDSrTJbw6XD9d
 

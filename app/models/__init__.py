@@ -65,6 +65,9 @@ from .anchor_award import AnchorAward
 from .anchor_award_proposal import AnchorAwardProposal  # noqa: F401
 from .skills_progress_state import SkillProgressState
 
+# Event <-> Team enrollment (depends on Event + Team, imported above)
+from .event_team import EventTeam
+
 
 
 __all__ = [
