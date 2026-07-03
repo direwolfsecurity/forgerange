@@ -112,7 +112,7 @@ export const experiencesApi = {
     payload: FrameworksFacetUpdate
   ) =>
     put<FrameworksFacetUpdate, void>(
-  `/api/experiences/${experienceId}/facets/frameworks`,
+  `/api/authoring/${experienceId}/facets/frameworks`,
   payload
 )
 

@@ -12,7 +12,6 @@ import {
   resolveCapabilities,
   type UserRole,
 } from "@/lib/capabilities/resolveCapabilities";
-console.log("AUTHED LAYOUT ACTIVE");
 
 type Me = {
   id: string;

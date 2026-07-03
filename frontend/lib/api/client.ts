@@ -1,7 +1,5 @@
 // frontend/lib/api/client.ts
 
-console.log(">>> API CLIENT LOADED <<<");
-
 // ------------------------------------------------------
 // Base URL for FastAPI
 // ------------------------------------------------------
@@ -33,8 +31,6 @@ export async function apiFetch<TResponse = unknown>(
 ): Promise<TResponse> {
   const normalizedPath = normalizePath(path);
   const url = `${API_BASE}${normalizedPath}`;
-
-  console.log("API_FETCH:", url, options);
 
   const isFormData = options.body instanceof FormData;
 

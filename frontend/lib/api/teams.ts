@@ -1,5 +1,5 @@
 // lib/api/teams.ts
-import { get, post, put, del, apiFetch } from "./client";
+import { get, post, put, del } from "./client";
 import type { Team } from "../types";
 
 // ------------------------------------------------------
@@ -48,16 +48,6 @@ export const teamsApi = {
   deleteTeam: (id: string) =>
     del<void>(`/api/teams/${id}`),
 
-  // Upload a team logo
-  uploadTeamLogo: (id: string, file: File) => {
-    const formData = new FormData();
-    formData.append("file", file);
-
-    return apiFetch<Team>(`/api/teams/${id}/logo`, {
-      method: "POST",
-      body: formData,
-    });
-  },
   // -------------------------
 // TEAM MEMBERS
 // -------------------------

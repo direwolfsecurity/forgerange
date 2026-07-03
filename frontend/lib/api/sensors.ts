@@ -1,7 +1,6 @@
 // lib/api/sensors.ts
 
 import { get } from "./client";
-import { Sensor } from "@/types/sensors";
 
 /*
  * Endpoint-specific response types
@@ -34,8 +33,6 @@ export type SensorsForExperienceResponse = {
  */
 
 export const sensorsApi = {
-  listSensors: () => get<Sensor[]>("/api/sensors"),
-
   getByExperience: (experienceID: string) =>
     get<SensorsForExperienceResponse>(
       `/api/read/sensors/by-experience/${experienceID}`
