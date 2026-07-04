@@ -16,6 +16,8 @@ import { sensorsApi } from "./sensors";
 import { dimensionsApi } from "./dimensions";
 import { eventsApi } from "./events";
 import { eventTeamsApi } from "./eventTeams";
+import { targetsApi } from "./targets";
+import { dictionaries as dictionariesApi } from "./dictionaries";
 
 export const api = {
   ...authApi,
@@ -34,6 +36,8 @@ export const api = {
   ...dimensionsApi,
   ...eventsApi,
   ...eventTeamsApi,
+  ...targetsApi,
+  ...dictionariesApi,
 };
 
 // ⚠️ NO wildcard re-exports

@@ -6,6 +6,8 @@ from app.core.security import get_current_user
 from app.core.policies import (
     assert_org_context_or_platform_admin,
     assert_platform_admin,
+    assert_can_read_content,
+    assert_can_write_content,
 )
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -101,6 +103,11 @@ class TargetServicePayload(BaseModel):
 class TargetCvePayload(BaseModel):
     cve_id: str
     notes: Optional[str] = None
+    # Only applied when this cve_id doesn't already exist in the shared
+    # CVE registry; re-attaching an existing CVE never overwrites its score.
+    cvss_score: Optional[float] = None
+    cvss_vector: Optional[str] = None
+    summary: Optional[str] = None
 
 
 class ScoringPayload(BaseModel):
@@ -142,6 +149,7 @@ def list_targets(
     user=Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> List[TargetOut]:
+    assert_can_read_content(user=user, org_id=user.org_id)
     assert_org_context_or_platform_admin(user)
 
     # Platform admin sees all targets
@@ -172,6 +180,7 @@ def create_target(
     db: Session = Depends(get_db),
 ) -> TargetOut:
     # Create the core target
+    assert_can_write_content(user=user, org_id=user.org_id)
     assert_org_context_or_platform_admin(user)
 
     target = Target(
@@ -218,6 +227,7 @@ def get_target(
     target = db.query(Target).filter(Target.id == target_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="Target not found")
+    assert_can_read_content(user=user, org_id=user.org_id)
     _assert_can_read_target(target, user)
     return target
 
@@ -232,6 +242,7 @@ def update_target(
     target = db.query(Target).filter(Target.id == target_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="Target not found")
+    assert_can_write_content(user=user, org_id=user.org_id)
     _assert_can_write_target(target, user)
 
     # Update core fields if provided
@@ -282,6 +293,7 @@ def delete_target(
     target = db.query(Target).filter(Target.id == target_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="Target not found")
+    assert_can_write_content(user=user, org_id=user.org_id)
     _assert_can_write_target(target, user)
 
     db.delete(target)
@@ -303,6 +315,7 @@ def get_target_industries(
     target = db.query(Target).filter(Target.id == target_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="Target not found")
+    assert_can_read_content(user=user, org_id=user.org_id)
     _assert_can_read_target(target, user)
 
     results: List[dict] = []
@@ -328,6 +341,7 @@ def set_target_industries(
     target = db.query(Target).filter(Target.id == target_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="Target not found")
+    assert_can_write_content(user=user, org_id=user.org_id)
     _assert_can_write_target(target, user)
 
     db.query(TargetIndustry).filter(
@@ -369,6 +383,7 @@ def get_target_services(
     target = db.query(Target).filter(Target.id == target_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="Target not found")
+    assert_can_read_content(user=user, org_id=user.org_id)
     _assert_can_read_target(target, user)
 
     results: List[dict] = []
@@ -405,6 +420,7 @@ def add_target_service(
     target = db.query(Target).filter(Target.id == target_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="Target not found")
+    assert_can_write_content(user=user, org_id=user.org_id)
     _assert_can_write_target(target, user)
 
     service = db.query(Service).filter(Service.id == payload.service_id).first()
@@ -447,6 +463,7 @@ def delete_target_service(
     target = db.query(Target).filter(Target.id == target_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="Target not found")
+    assert_can_write_content(user=user, org_id=user.org_id)
     _assert_can_write_target(target, user)
 
     ts = (
@@ -479,6 +496,7 @@ def get_target_cves(
     target = db.query(Target).filter(Target.id == target_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="Target not found")
+    assert_can_read_content(user=user, org_id=user.org_id)
     _assert_can_read_target(target, user)
 
     results: List[dict] = []
@@ -513,11 +531,17 @@ def add_target_cve(
     target = db.query(Target).filter(Target.id == target_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="Target not found")
+    assert_can_write_content(user=user, org_id=user.org_id)
     _assert_can_write_target(target, user)
 
     cve = db.query(CVE).filter(CVE.cve_id == payload.cve_id).first()
     if not cve:
-        cve = CVE(cve_id=payload.cve_id)
+        cve = CVE(
+            cve_id=payload.cve_id,
+            cvss_score=payload.cvss_score,
+            cvss_vector=payload.cvss_vector,
+            summary=payload.summary,
+        )
         db.add(cve)
         db.flush()
 
@@ -554,6 +578,7 @@ def delete_target_cve(
     target = db.query(Target).filter(Target.id == target_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="Target not found")
+    assert_can_write_content(user=user, org_id=user.org_id)
     _assert_can_write_target(target, user)
 
     tc = (

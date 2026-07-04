@@ -32,7 +32,9 @@ export type Capability =
   | "experience:read"
   | "experience:write"
 
-  // Content (aspirational — no backend routes exist yet)
+  // Content: content:read/content:write are backend-enforced on
+  // /api/targets (instructor+admin read, admin write). content:assign
+  // remains aspirational — no route calls assert_has_capability with it yet.
   | "content:read"
   | "content:assign"
   | "content:write"
@@ -195,6 +197,18 @@ export const NAV_ITEMS: NavItem[] = [
     // rather than the aspirational content:read (no backend route yet).
     requiredCapabilities: ["experience:read"],
     route: () => "/admin/experiences",
+  },
+
+  {
+    id: "content.targets.list",
+    label: "Targets",
+    icon: "cpu",
+    group: "content",
+    placement: "sidebar",
+    order: 17,
+    scope: "org",
+    requiredCapabilities: ["content:read"],
+    route: () => "/targets",
   },
 
   {

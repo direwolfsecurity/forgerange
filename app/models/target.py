@@ -29,7 +29,7 @@ class Target(Base):
     
     org_id = Column(
         UUID(as_uuid=True),
-        ForeignKey("orgs.id"),
+        ForeignKey("forgerange.organizations.id", ondelete="SET NULL"),
         nullable=True,
     )
 

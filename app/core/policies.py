@@ -190,6 +190,34 @@ def assert_can_write_teams(
 
 
 # ============================================================
+# Content (targets) policies
+# ============================================================
+
+def assert_can_read_content(
+    *,
+    user: User,
+    org_id: UUID | None,
+) -> None:
+    assert_has_capability(
+        user=user,
+        capability="content:read",
+        org_id=org_id,
+    )
+
+
+def assert_can_write_content(
+    *,
+    user: User,
+    org_id: UUID | None,
+) -> None:
+    assert_has_capability(
+        user=user,
+        capability="content:write",
+        org_id=org_id,
+    )
+
+
+# ============================================================
 # Context enforcement helpers
 # ============================================================
 

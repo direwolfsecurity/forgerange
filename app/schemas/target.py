@@ -49,6 +49,7 @@ class TargetOut(TargetBase):
     as dedicated read models once the relationships are finalized.
     """
     id: UUID
+    org_id: Optional[UUID] = None
     created_at: datetime
     updated_at: datetime
 
