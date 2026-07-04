@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ForgeRange — design direction</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --base:#0D1017; --panel:#141A24; --panel-2:#1B2331; --raise:#222C3C;
+    --line:#28323F; --line-strong:#38465A;
+    --signal:#F2A64B;      /* amber — action / ICS-HMI / alert */
+    --signal-dim:#7A5A2C;
+    --telemetry:#4FC3D9;   /* cyan — data / sensors */
+    --hold:#56C271;        /* green — reserved: territory held */
+    --text:#E4EAF2; --dim:#8A97AB; --faint:#5A6880;
+    --t-red:#E5675F; --t-blue:#5AA6E8; --t-green:#5EC08A; --t-violet:#A98BE0;
+  }
+  *{box-sizing:border-box; margin:0; padding:0}
+  body{
+    background:
+      radial-gradient(1200px 600px at 80% -10%, #10161F 0%, transparent 60%),
+      var(--base);
+    color:var(--text); font-family:"IBM Plex Sans",system-ui,sans-serif;
+    line-height:1.5; -webkit-font-smoothing:antialiased;
+    min-height:100vh;
+  }
+  .wrap{max-width:1040px; margin:0 auto; padding:0 28px 64px}
+  .mono{font-family:"IBM Plex Mono",monospace}
+  .hud{font-family:"Chakra Petch",sans-serif}
+  .eyebrow{font-family:"IBM Plex Mono",monospace; font-size:11px; letter-spacing:.22em;
+    text-transform:uppercase; color:var(--faint)}
+
+  /* top command bar */
+  .topbar{display:flex; align-items:center; gap:20px; padding:16px 28px;
+    border-bottom:1px solid var(--line); position:sticky; top:0;
+    background:rgba(13,16,23,.86); backdrop-filter:blur(8px); z-index:5}
+  .brand{display:flex; align-items:center; gap:11px}
+  .mark{width:22px; height:24px; background:var(--signal);
+    clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%)}
+  .brand b{font-family:"Chakra Petch",sans-serif; font-weight:600; letter-spacing:.16em;
+    font-size:15px; text-transform:uppercase}
+  .crumb{color:var(--faint); font-size:13px}
+  .crumb .mono{color:var(--dim)}
+  .spacer{flex:1}
+  .who{display:flex; align-items:center; gap:9px; font-size:13px; color:var(--dim)}
+  .who .dot{width:26px; height:26px; border-radius:50%; background:var(--panel-2);
+    border:1px solid var(--line-strong); display:grid; place-items:center;
+    font-size:11px; color:var(--telemetry); font-family:"IBM Plex Mono",monospace}
+
+  /* hero */
+  .hero{padding:40px 0 8px; border-bottom:1px solid var(--line)}
+  .hero-top{display:flex; align-items:flex-start; gap:20px; flex-wrap:wrap}
+  .status{display:inline-flex; align-items:center; gap:8px; padding:5px 12px;
+    border:1px solid var(--signal-dim); border-radius:2px;
+    font-family:"IBM Plex Mono",monospace; font-size:11px; letter-spacing:.14em;
+    text-transform:uppercase; color:var(--signal)}
+  .status .pulse{width:7px; height:7px; border-radius:50%; background:var(--signal);
+    box-shadow:0 0 0 0 rgba(242,166,75,.5); animation:p 2.4s infinite}
+  @keyframes p{0%{box-shadow:0 0 0 0 rgba(242,166,75,.45)}70%{box-shadow:0 0 0 7px rgba(242,166,75,0)}100%{box-shadow:0 0 0 0 rgba(242,166,75,0)}}
+  h1.title{font-family:"Chakra Petch",sans-serif; font-weight:700; font-size:44px;
+    line-height:1.02; letter-spacing:-.01em; margin:16px 0 10px}
+  .subline{display:flex; gap:18px; flex-wrap:wrap; color:var(--dim); font-size:13px}
+  .subline .mono{color:var(--telemetry)}
+
+  /* five-act narrative rail */
+  .acts{display:flex; gap:2px; margin:28px 0 4px}
+  .act{flex:1; padding:11px 12px 12px; border-top:2px solid var(--line);
+    background:var(--panel); position:relative}
+  .act .n{font-family:"Chakra Petch",sans-serif; font-size:12px; color:var(--faint);
+    letter-spacing:.1em}
+  .act .nm{font-size:12.5px; color:var(--dim); margin-top:2px}
+  .act.done{border-top-color:var(--line-strong)}
+  .act.done .nm{color:var(--dim)}
+  .act.now{border-top-color:var(--signal); background:var(--panel-2)}
+  .act.now .n{color:var(--signal)} .act.now .nm{color:var(--text)}
+  .act.done .n::after{content:" ✓"; color:var(--hold)}
+
+  /* section head */
+  .sec{display:flex; align-items:baseline; gap:14px; margin:40px 0 18px}
+  .sec h2{font-family:"Chakra Petch",sans-serif; font-weight:600; font-size:16px;
+    letter-spacing:.14em; text-transform:uppercase}
+  .sec .rule{flex:1; height:1px; background:var(--line)}
+  .sec .count{font-family:"IBM Plex Mono",monospace; font-size:12px; color:var(--faint)}
+
+  /* team roster — hex tokens */
+  .roster{display:grid; grid-template-columns:repeat(auto-fill,minmax(232px,1fr)); gap:14px}
+  .team{background:var(--panel); border:1px solid var(--line); border-radius:3px;
+    padding:16px; display:flex; gap:14px; align-items:center; transition:border-color .15s}
+  .team:hover{border-color:var(--line-strong)}
+  .hex{width:46px; height:52px; flex:none; display:grid; place-items:center;
+    clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);
+    font-family:"Chakra Petch",sans-serif; font-weight:700; font-size:19px; color:#0D1017}
+  .team .nm{font-family:"Chakra Petch",sans-serif; font-weight:600; font-size:15.5px;
+    letter-spacing:.02em}
+  .team .meta{font-family:"IBM Plex Mono",monospace; font-size:11.5px; color:var(--dim);
+    margin-top:5px; display:flex; gap:12px}
+  .team .meta .held{color:var(--hold)}
+  .add{background:transparent; border:1px dashed var(--line-strong); border-radius:3px;
+    padding:16px; display:flex; gap:12px; align-items:center; color:var(--dim);
+    cursor:pointer; font-family:"IBM Plex Sans",sans-serif; font-size:14px; transition:.15s}
+  .add:hover{border-color:var(--signal); color:var(--signal)}
+  .add .plus{width:46px; height:52px; flex:none; display:grid; place-items:center;
+    clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);
+    background:var(--panel-2); font-size:22px; color:var(--signal)}
+
+  /* scoring dimensions preview */
+  .dims{display:grid; grid-template-columns:repeat(5,1fr); gap:2px; margin-top:14px;
+    border:1px solid var(--line); border-radius:3px; overflow:hidden}
+  .dim{background:var(--panel); padding:15px 14px}
+  .dim .k{font-family:"IBM Plex Mono",monospace; font-size:10.5px; letter-spacing:.14em;
+    text-transform:uppercase; color:var(--faint)}
+  .dim .v{font-family:"Chakra Petch",sans-serif; font-size:15px; margin-top:7px; color:var(--text)}
+  .dim .bar{height:3px; background:var(--line); margin-top:10px; border-radius:2px; overflow:hidden}
+  .dim .bar i{display:block; height:100%; border-radius:2px}
+
+  /* actions */
+  .cta-row{display:flex; gap:12px; margin-top:26px; align-items:center}
+  .btn{font-family:"Chakra Petch",sans-serif; font-weight:600; letter-spacing:.06em;
+    font-size:13px; text-transform:uppercase; padding:11px 20px; border-radius:3px;
+    cursor:pointer; border:1px solid transparent}
+  .btn.primary{background:var(--signal); color:#0D1017}
+  .btn.primary:hover{background:#F5B563}
+  .btn.ghost{background:transparent; border-color:var(--line-strong); color:var(--dim)}
+  .btn.ghost:hover{border-color:var(--telemetry); color:var(--telemetry)}
+  .hint{font-family:"IBM Plex Mono",monospace; font-size:11.5px; color:var(--faint)}
+
+  footer{margin-top:44px; padding-top:16px; border-top:1px solid var(--line);
+    font-family:"IBM Plex Mono",monospace; font-size:11px; color:var(--faint);
+    display:flex; gap:20px; flex-wrap:wrap}
+  footer .ok{color:var(--hold)}
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand"><span class="mark" aria-hidden="true"></span><b>ForgeRange</b></div>
+    <span class="crumb">events&nbsp; / &nbsp;<span class="mono">HARBOR-CITY-BLACKOUT</span></span>
+    <span class="spacer"></span>
+    <span class="who">instructor · Dire Wolf Security <span class="dot">TR</span></span>
+  </div>
+
+  <div class="wrap">
+    <section class="hero">
+      <div class="hero-top">
+        <span class="status"><span class="pulse"></span> live · enrolling</span>
+        <span class="eyebrow" style="align-self:center">event&nbsp;·&nbsp;team competition</span>
+      </div>
+      <h1 class="title">Harbor City Blackout</h1>
+      <div class="subline">
+        <span>Dire Wolf Security — Cyber</span>
+        <span>·</span>
+        <span class="mono">4 teams</span>
+        <span>·</span>
+        <span class="mono">starts 0900 · 6h window</span>
+      </div>
+
+      <div class="acts" role="list" aria-label="Five-act incident narrative">
+        <div class="act done" role="listitem"><div class="n hud">ACT I</div><div class="nm">Reconnaissance</div></div>
+        <div class="act now" role="listitem"><div class="n hud">ACT II</div><div class="nm">Intrusion</div></div>
+        <div class="act" role="listitem"><div class="n hud">ACT III</div><div class="nm">Containment</div></div>
+        <div class="act" role="listitem"><div class="n hud">ACT IV</div><div class="nm">Eradication</div></div>
+        <div class="act" role="listitem"><div class="n hud">ACT V</div><div class="nm">Recovery</div></div>
+      </div>
+    </section>
+
+    <div class="sec"><h2>Enrolled teams</h2><span class="rule"></span><span class="count">04 / 08 slots</span></div>
+    <div class="roster">
+      <div class="team">
+        <span class="hex" style="background:var(--t-red)">RV</span>
+        <div><div class="nm">Redcell Vanguard</div>
+          <div class="meta"><span>6 operators</span><span class="held">3 nodes held</span></div></div>
+      </div>
+      <div class="team">
+        <span class="hex" style="background:var(--t-blue)">BH</span>
+        <div><div class="nm">Blue Harbor</div>
+          <div class="meta"><span>5 operators</span><span class="held">2 nodes held</span></div></div>
+      </div>
+      <div class="team">
+        <span class="hex" style="background:var(--t-green)">GW</span>
+        <div><div class="nm">Grid Wardens</div>
+          <div class="meta"><span>6 operators</span><span class="held">4 nodes held</span></div></div>
+      </div>
+      <div class="team">
+        <span class="hex" style="background:var(--t-violet)">NT</span>
+        <div><div class="nm">Null Tide</div>
+          <div class="meta"><span>4 operators</span><span>0 nodes held</span></div></div>
+      </div>
+      <button class="add"><span class="plus" aria-hidden="true">+</span> Enroll a team</button>
+    </div>
+
+    <div class="sec"><h2>Scoring dimensions</h2><span class="rule"></span><span class="count">live board opens act III</span></div>
+    <div class="dims">
+      <div class="dim"><div class="k">Story</div><div class="v">Act II / V</div><div class="bar"><i style="width:40%;background:var(--signal)"></i></div></div>
+      <div class="dim"><div class="k">Territory</div><div class="v">9 nodes</div><div class="bar"><i style="width:56%;background:var(--hold)"></i></div></div>
+      <div class="dim"><div class="k">Economy</div><div class="v mono">1,240 ⬡</div><div class="bar"><i style="width:31%;background:var(--telemetry)"></i></div></div>
+      <div class="dim"><div class="k">Service health</div><div class="v">L2 · nominal</div><div class="bar"><i style="width:78%;background:var(--hold)"></i></div></div>
+      <div class="dim"><div class="k">Adversary</div><div class="v">tier 2</div><div class="bar"><i style="width:50%;background:var(--t-red)"></i></div></div>
+    </div>
+
+    <div class="cta-row">
+      <button class="btn primary">Enroll a team</button>
+      <button class="btn ghost">Manage event</button>
+      <span class="hint">// same-org teams · platform events allow cross-org</span>
+    </div>
+
+    <footer>
+      <span><span class="ok">●</span> range online</span>
+      <span>sensors 12/12 reporting</span>
+      <span>evt://harbor-city-blackout</span>
+    </footer>
+  </div>
+</body>
+</html>
