@@ -8,6 +8,10 @@ from pydantic import BaseModel, Field
 
 class AnchorRuleAuthoringOut(BaseModel):
     id: UUID
+    match_verb_iri: str | None
+    match_object_iri_prefix: str | None
+    target_instance_id: UUID | None
+    require_target_instance_id: bool
     created_at: datetime
 
     class Config:

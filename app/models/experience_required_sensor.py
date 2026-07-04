@@ -6,21 +6,22 @@ from app.models.base import Base
 
 class ExperienceRequiredSensor(Base):
     __tablename__ = "experience_required_sensors"
+    __table_args__ = {"schema": "forgerange"}
 
     experience_id = Column(
         UUID,
-        ForeignKey("experiences.id", ondelete="CASCADE"),
+        ForeignKey("forgerange.experiences.id", ondelete="CASCADE"),
         primary_key=True,
     )
 
     sensor_id = Column(
         UUID,
-        ForeignKey("sensors.id", ondelete="CASCADE"),
+        ForeignKey("forgerange.sensors.id", ondelete="CASCADE"),
         primary_key=True,
     )
 
     dimension_key = Column(
         Text,
-        ForeignKey("dimensions.key", ondelete="SET NULL"),
+        ForeignKey("forgerange.dimensions.key", ondelete="SET NULL"),
         primary_key=True,
     )

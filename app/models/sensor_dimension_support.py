@@ -9,16 +9,17 @@ from app.models.base import Base
 
 class SensorDimensionSupport(Base):
     __tablename__ = "sensor_dimension_support"
+    __table_args__ = {"schema": "forgerange"}
 
     sensor_id = Column(
         UUID,
-        ForeignKey("sensors.id", ondelete="CASCADE"),
+        ForeignKey("forgerange.sensors.id", ondelete="CASCADE"),
         primary_key=True,
     )
 
     dimension_key = Column(
         Text,
-        ForeignKey("dimensions.key", ondelete="CASCADE"),
+        ForeignKey("forgerange.dimensions.key", ondelete="CASCADE"),
         primary_key=True,
     )
 

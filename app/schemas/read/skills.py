@@ -12,3 +12,16 @@ class SkillProgressOut(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class SkillCatalogOut(BaseModel):
+    id: UUID
+    key: str
+    name: str
+    description: str | None
+    framework: str
+    domain: str
+    technique_id: str
+
+    class Config:
+        from_attributes = True

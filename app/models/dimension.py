@@ -9,6 +9,7 @@ from app.models.base import Base
 
 class Dimension(Base):
     __tablename__ = "dimensions"
+    __table_args__ = {"schema": "forgerange"}
 
     key = Column(Text, primary_key=True)
     name = Column(Text, nullable=False)

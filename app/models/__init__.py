@@ -35,6 +35,9 @@ from .capture import Capture
 #Frameworks
 from .framework import Framework
 
+# Skills catalog (must come before AnchorContextRequirement, which FKs it)
+from .skill import Skill
+
 # LRS / xAPI
 from .lrs_connection import LrsConnection
 from .xapi_profile import XapiProfile
@@ -61,6 +64,7 @@ from .experience_required_sensor import ExperienceRequiredSensor
 from .sensor_dimension_support import SensorDimensionSupport
 
 from .anchor_rule import AnchorRule
+from .anchor_context_requirement import AnchorContextRequirement
 from .anchor_award import AnchorAward
 from .anchor_award_proposal import AnchorAwardProposal  # noqa: F401
 from .skills_progress_state import SkillProgressState

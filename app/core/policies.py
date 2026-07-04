@@ -217,6 +217,21 @@ def assert_can_write_content(
     )
 
 
+def assert_experience_not_operational(experience) -> None:
+    """
+    Mirrors app/authoring/policy.py's OPERATIONAL_LOCK reasoning: every facet
+    (anchors included) is locked for editing once an experience is
+    operational. compute_authoring_policy expresses this for the UI; this is
+    the server-side enforcement so the API itself refuses the write, not just
+    the frontend hiding the affordance.
+    """
+    if experience.lifecycle_state == "operational":
+        raise HTTPException(
+            status_code=403,
+            detail="Operational experiences are locked for editing.",
+        )
+
+
 # ============================================================
 # Context enforcement helpers
 # ============================================================

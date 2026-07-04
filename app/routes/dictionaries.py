@@ -76,6 +76,28 @@ def get_target_types() -> List[DictionaryItem]:
 
 
 # ---------------------------------------------------------
+# Dreyfus levels – static (DB CHECK-constrained, 5 fixed stages)
+# ---------------------------------------------------------
+DREYFUS_LEVELS: List[DictionaryItem] = [
+    DictionaryItem(id="novice", label="Novice"),
+    DictionaryItem(id="advanced_beginner", label="Advanced Beginner"),
+    DictionaryItem(id="competent", label="Competent"),
+    DictionaryItem(id="proficient", label="Proficient"),
+    DictionaryItem(id="expert", label="Expert"),
+]
+
+
+@router.get("/dreyfus-levels", response_model=List[DictionaryItem])
+def get_dreyfus_levels() -> List[DictionaryItem]:
+    """
+    Static list of the 5 Dreyfus skill-acquisition stages, matching
+    anchor_context_requirements' DB CHECK constraint and
+    app/services/skill_evaluator.py's DREYFUS_ORDER.
+    """
+    return DREYFUS_LEVELS
+
+
+# ---------------------------------------------------------
 # Industries – from DB (HYBRID: DB-backed)
 # ---------------------------------------------------------
 @router.get("/industries", response_model=List[DictionaryItem])

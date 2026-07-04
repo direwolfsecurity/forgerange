@@ -39,6 +39,7 @@ from app.routes.experience_lifecycle import router as experiences_lifecycle_rout
 from app.routes.authoring_frameworks import router as authoring_frameworks_router
 from app.routes.read import frameworks as read_frameworks
 from app.routes.anchor_rules import router as anchor_rules_router
+from app.routes.anchor_context_requirements import router as anchor_context_requirements_router
 from app.routes.read import sensors
 from app.routes.read.dimensions import router as read_dimensions_router
 
@@ -108,6 +109,7 @@ app.include_router(provision.router)
 app.include_router(evidence_router)
 app.include_router(anchor_awards_router)
 app.include_router(anchor_definitions_router)
+app.include_router(anchor_context_requirements_router)
 app.include_router(anchors_read_router)
 app.include_router(read_anchors.router)
 app.include_router(read_anchor_proposals.router)

@@ -11,6 +11,7 @@ from app.models.sensor_dimension_support import SensorDimensionSupport
 
 class Sensor(Base):
     __tablename__ = "sensors"
+    __table_args__ = {"schema": "forgerange"}
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     key = Column(Text, unique=True, nullable=False)

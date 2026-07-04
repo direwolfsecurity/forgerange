@@ -8,12 +8,16 @@ from app.models.anchor_rule import AnchorRule
 
 from app.db import get_db
 from app.core.security import (
-    require_roles,
+    get_current_user,
     require_same_org,
+)
+from app.core.policies import (
+    assert_can_read_content,
+    assert_can_write_content,
+    assert_experience_not_operational,
 )
 from app.models.anchor import Anchor
 from app.models.experience import Experience
-from app.models.enums import RoleType
 from app.schemas.anchor_authoring import (
     AnchorAuthoringOut,
     AnchorAuthoringCreate,
@@ -34,8 +38,10 @@ router = APIRouter(
 def list_anchors_for_experience(
     experience_id: UUID,
     db: Session = Depends(get_db),
-    current_user=Depends(require_roles(RoleType.admin, RoleType.instructor)),
+    current_user=Depends(get_current_user),
 ):
+    assert_can_read_content(user=current_user, org_id=current_user.org_id)
+
     exp = db.get(Experience, experience_id)
     if not exp:
         return []
@@ -63,13 +69,16 @@ def list_anchors_for_experience(
 def create_anchor_definition(
     data: AnchorAuthoringCreate,
     db: Session = Depends(get_db),
-    current_user=Depends(require_roles(RoleType.admin, RoleType.instructor)),
+    current_user=Depends(get_current_user),
 ):
+    assert_can_write_content(user=current_user, org_id=current_user.org_id)
+
     exp = db.get(Experience, data.experience_id)
     if not exp:
         raise HTTPException(status_code=400, detail="Unknown experience_id")
 
     require_same_org(exp.org_id, current_user)
+    assert_experience_not_operational(exp)
 
     exists = db.execute(
         select(Anchor.id).where(
@@ -100,8 +109,10 @@ def update_anchor_definition(
     anchor_id: UUID,
     data: AnchorAuthoringUpdate,
     db: Session = Depends(get_db),
-    current_user=Depends(require_roles(RoleType.admin, RoleType.instructor)),
+    current_user=Depends(get_current_user),
 ):
+    assert_can_write_content(user=current_user, org_id=current_user.org_id)
+
     anchor = db.get(Anchor, anchor_id)
     if not anchor:
         raise HTTPException(status_code=404, detail="Anchor not found")
@@ -111,6 +122,7 @@ def update_anchor_definition(
         raise HTTPException(status_code=404, detail="Experience not found")
 
     require_same_org(exp.org_id, current_user)
+    assert_experience_not_operational(exp)
 
     for k, v in data.model_dump(exclude_unset=True).items():
         setattr(anchor, k, v)
@@ -118,3 +130,30 @@ def update_anchor_definition(
     db.commit()
     db.refresh(anchor)
     return AnchorAuthoringOut.model_validate(anchor, from_attributes=True)
+
+
+@router.delete(
+    "/{anchor_id}",
+    status_code=204,
+)
+def delete_anchor_definition(
+    anchor_id: UUID,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    assert_can_write_content(user=current_user, org_id=current_user.org_id)
+
+    anchor = db.get(Anchor, anchor_id)
+    if not anchor:
+        raise HTTPException(status_code=404, detail="Anchor not found")
+
+    exp = db.get(Experience, anchor.experience_id)
+    if not exp:
+        raise HTTPException(status_code=404, detail="Experience not found")
+
+    require_same_org(exp.org_id, current_user)
+    assert_experience_not_operational(exp)
+
+    db.delete(anchor)
+    db.commit()
+    return None

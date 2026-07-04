@@ -24,8 +24,11 @@ from sqlalchemy.orm import Session
 from sqlalchemy import select
 
 from app.db import get_db
-from app.core.security import require_roles, require_same_org
-from app.models.enums import RoleType
+from app.core.security import get_current_user, require_same_org
+from app.core.policies import (
+    assert_can_write_content,
+    assert_experience_not_operational,
+)
 from app.models.anchor import Anchor
 from app.models.anchor_rule import AnchorRule
 from app.models.experience import Experience
@@ -52,8 +55,10 @@ def create_anchor_rule(
     anchor_id: UUID,
     data: AnchorRuleCreate,
     db: Session = Depends(get_db),
-    current_user=Depends(require_roles(RoleType.admin, RoleType.instructor)),
+    current_user=Depends(get_current_user),
 ):
+    assert_can_write_content(user=current_user, org_id=current_user.org_id)
+
     # 1. Load anchor
     anchor = db.get(Anchor, anchor_id)
     if not anchor:
@@ -65,6 +70,7 @@ def create_anchor_rule(
         raise HTTPException(status_code=404, detail="Experience not found")
 
     require_same_org(exp.org_id, current_user)
+    assert_experience_not_operational(exp)
 
     # 3. Create rule (semantics are opaque at V2)
     rule = AnchorRule(
@@ -89,8 +95,10 @@ def create_anchor_rule(
 def delete_anchor_rule(
     rule_id: UUID,
     db: Session = Depends(get_db),
-    current_user=Depends(require_roles(RoleType.admin, RoleType.instructor)),
+    current_user=Depends(get_current_user),
 ):
+    assert_can_write_content(user=current_user, org_id=current_user.org_id)
+
     # 1. Load rule
     rule = db.get(AnchorRule, rule_id)
     if not rule:
@@ -106,6 +114,7 @@ def delete_anchor_rule(
         raise HTTPException(status_code=404, detail="Experience not found")
 
     require_same_org(exp.org_id, current_user)
+    assert_experience_not_operational(exp)
 
     # 3. Delete
     db.delete(rule)
