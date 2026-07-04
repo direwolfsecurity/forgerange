@@ -33,7 +33,7 @@ export type Capability =
   | "experience:write"
 
   // Content: content:read/content:write are backend-enforced on
-  // /api/targets (instructor+admin read, admin write). content:assign
+  // /api/targets (instructor+admin, both read AND write). content:assign
   // remains aspirational — no route calls assert_has_capability with it yet.
   | "content:read"
   | "content:assign"

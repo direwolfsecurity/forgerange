@@ -33,7 +33,9 @@ def test_industries_roundtrip_no_500(auth_as, db, client):
     assert str(industry.id) in ids
 
 
-def test_industries_write_requires_content_write(auth_as, db, client):
+def test_industries_write_allowed_for_instructor(auth_as, db, client):
+    # Instructors hold content:write (alongside admin) as of the
+    # instructor-authors-their-own-content decision.
     org = make_org(db)
     target = make_target(db, org_id=org.id)
     industry = make_industry(db)
@@ -45,7 +47,7 @@ def test_industries_write_requires_content_write(auth_as, db, client):
         f"/api/targets/{target.id}/industries",
         json={"industry_ids": [str(industry.id)]},
     )
-    assert res.status_code == 403, res.text
+    assert res.status_code == 200, res.text
 
     res = client.get(f"/api/targets/{target.id}/industries")
     assert res.status_code == 200, res.text

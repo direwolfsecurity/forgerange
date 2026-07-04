@@ -46,28 +46,52 @@ def test_instructor_can_list_and_read_targets(auth_as, db, client):
     assert res.status_code == 200, res.text
 
 
-def test_instructor_cannot_create_target(auth_as, db, client):
+def test_instructor_can_create_update_delete_target(auth_as, db, client):
+    # Instructors author their own content: content:write is granted to
+    # instructor alongside admin (not admin-only).
     org = make_org(db)
     db.commit()
 
     auth_as(make_user(RoleType.instructor, org_id=org.id))
 
     res = client.post("/api/targets", json={"name": "T1", "target_type": "vm"})
-    assert res.status_code == 403, res.text
+    assert res.status_code == 200, res.text
+    target_id = res.json()["id"]
+    assert res.json()["org_id"] == str(org.id)
+
+    res = client.put(f"/api/targets/{target_id}", json={"name": "T1-renamed"})
+    assert res.status_code == 200, res.text
+    assert res.json()["name"] == "T1-renamed"
+
+    res = client.delete(f"/api/targets/{target_id}")
+    assert res.status_code == 200, res.text
 
 
-def test_instructor_cannot_update_or_delete_target(auth_as, db, client):
+def test_instructor_cannot_write_other_org_target(auth_as, db, client):
+    org_a = make_org(db)
+    org_b = make_org(db)
+    target_b = make_target(db, org_id=org_b.id)
+    db.commit()
+
+    auth_as(make_user(RoleType.instructor, org_id=org_a.id))
+
+    res = client.put(f"/api/targets/{target_b.id}", json={"name": "hijacked"})
+    assert res.status_code == 404, res.text
+
+    res = client.delete(f"/api/targets/{target_b.id}")
+    assert res.status_code == 404, res.text
+
+
+def test_instructor_cannot_write_global_target(auth_as, db, client):
     org = make_org(db)
-    target = make_target(db, org_id=org.id)
+    global_target = make_target(db, org_id=None)
     db.commit()
 
     auth_as(make_user(RoleType.instructor, org_id=org.id))
 
-    res = client.put(f"/api/targets/{target.id}", json={"name": "Renamed"})
+    res = client.put(f"/api/targets/{global_target.id}", json={"name": "hijacked"})
     assert res.status_code == 403, res.text
-
-    res = client.delete(f"/api/targets/{target.id}")
-    assert res.status_code == 403, res.text
+    assert "platform administrators" in res.json()["detail"]
 
 
 def test_admin_can_create_update_delete_target(auth_as, db, client):
