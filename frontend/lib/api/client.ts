@@ -125,5 +125,15 @@ export const put = <TBody = unknown, TResponse = unknown>(
     headers: { "Content-Type": "application/json" },
   });
 
+export const patch = <TBody = unknown, TResponse = unknown>(
+  path: string,
+  data?: TBody
+) =>
+  apiFetch<TResponse>(path, {
+    method: "PATCH",
+    body: data !== undefined ? JSON.stringify(data) : undefined,
+    headers: { "Content-Type": "application/json" },
+  });
+
 export const del = <TResponse = unknown>(path: string) =>
   apiFetch<TResponse>(path, { method: "DELETE" });

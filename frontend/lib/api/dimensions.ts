@@ -28,4 +28,6 @@ export const dimensionsApi = {
     get<DimensionsForExperienceResponse>(
       `/api/read/experiences/${experienceID}/dimensions`
     ),
+
+  listAll: () => get<DimensionForExperience[]>("/api/read/dimensions"),
 };

@@ -32,6 +32,10 @@ export const dictionaries = {
     return get("/api/dictionaries/services");
   },
 
+  async dreyfusLevels(): Promise<DictionaryItem[]> {
+    return get("/api/dictionaries/dreyfus-levels");
+  },
+
   mitre: {
     async tactics(): Promise<MitreTactic[]> {
       return get("/api/dictionaries/mitre/tactics");

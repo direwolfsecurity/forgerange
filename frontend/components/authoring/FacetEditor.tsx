@@ -3,7 +3,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -70,6 +70,7 @@ export function FacetEditorCard({
   const isAnchors = name === "anchors";
 
   const params = useParams();
+  const router = useRouter();
   const experienceId =
     typeof params.experienceID === "string"
       ? params.experienceID
@@ -298,66 +299,38 @@ export function FacetEditorCard({
                     key={anchor.id}
                     className="rounded-md border px-3 py-2"
                   >
-                    <div className="flex items-center justify-between gap-4">
-                      <div>
-                        <div className="font-medium">
-                          {anchor.name}{" "}
-                          <span className="text-muted-foreground">
-                            ({anchor.key})
-                          </span>
-                        </div>
+                    <div className="font-medium">
+                      {anchor.name}{" "}
+                      <span className="text-muted-foreground">
+                        ({anchor.key})
+                      </span>
+                    </div>
 
-                        {anchor.description ? (
-                          <div className="text-muted-foreground">
-                            {anchor.description}
-                          </div>
-                        ) : null}
-
-                        <div className="mt-1 text-xs text-muted-foreground">
-                          {anchor.enabled ? "Enabled" : "Disabled"}
-                        </div>
+                    {anchor.description ? (
+                      <div className="text-muted-foreground">
+                        {anchor.description}
                       </div>
+                    ) : null}
 
-                      {canEdit ? (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={async () => {
-                            await anchorsApi.addRule(anchor.id);
-
-                            if (onRefresh) {
-                              await onRefresh();
-                            }
-                          }}
-                        >
-                          Add rule
-                        </Button>
-                      ) : null}
+                    <div className="mt-1 text-xs text-muted-foreground">
+                      {anchor.enabled ? "Enabled" : "Disabled"} ·{" "}
+                      {anchor.rules.length} rule
+                      {anchor.rules.length === 1 ? "" : "s"}
                     </div>
                   </li>
                 ))}
               </ul>
             )}
 
-            {canEdit ? (
+            {experienceId ? (
               <Button
                 size="sm"
                 variant="outline"
-                onClick={async () => {
-                  if (!experienceId) return;
-
-                  await anchorsApi.createAnchor({
-                    experience_id: experienceId,
-                    key: `anchor-${Date.now()}`,
-                    name: "New Anchor",
-                  });
-
-                  if (onRefresh) {
-                    await onRefresh();
-                  }
-                }}
+                onClick={() =>
+                  router.push(`/admin/experiences/${experienceId}/anchors`)
+                }
               >
-                Add anchor
+                Manage Anchors
               </Button>
             ) : null}
           </div>

@@ -18,6 +18,8 @@ import { eventsApi } from "./events";
 import { eventTeamsApi } from "./eventTeams";
 import { targetsApi } from "./targets";
 import { dictionaries as dictionariesApi } from "./dictionaries";
+import { anchorsApi } from "./anchors";
+import { skillsApi } from "./skills";
 
 export const api = {
   ...authApi,
@@ -38,6 +40,8 @@ export const api = {
   ...eventTeamsApi,
   ...targetsApi,
   ...dictionariesApi,
+  ...anchorsApi,
+  ...skillsApi,
 };
 
 // ⚠️ NO wildcard re-exports

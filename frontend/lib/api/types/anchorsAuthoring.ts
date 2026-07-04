@@ -15,6 +15,40 @@
 
 export type AnchorRuleAuthoringOut = {
   id: string;
+  match_verb_iri: string | null;
+  match_object_iri_prefix: string | null;
+  target_instance_id: string | null;
+  require_target_instance_id: boolean;
+  created_at: string; // ISO timestamp
+};
+
+export type AnchorRuleCreate = {
+  match_verb_iri?: string | null;
+  match_object_iri_prefix?: string | null;
+  target_instance_id?: string | null;
+  require_target_instance_id?: boolean;
+};
+
+export type AnchorRuleOut = AnchorRuleCreate & {
+  id: string;
+  anchor_id: string;
+  created_at: string; // ISO timestamp
+};
+
+/* ----------------------------
+ * Anchor Context Requirements (Authoring)
+ * ---------------------------- */
+
+export type AnchorContextRequirementCreate = {
+  skill_id: string;
+  dreyfus_level: string;
+  min_instruction_scaffolding: string;
+  min_environment_ambiguity: string;
+};
+
+export type AnchorContextRequirementOut = AnchorContextRequirementCreate & {
+  id: string;
+  anchor_id: string;
   created_at: string; // ISO timestamp
 };
 

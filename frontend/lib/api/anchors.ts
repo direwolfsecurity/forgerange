@@ -1,6 +1,6 @@
 // frontend/lib/api/anchors.ts
 
-import { get, post, put, del } from "./client";
+import { get, post, patch, del } from "./client";
 
 /* ============================================================
  * Authoring Types (V2 Truth Layer)
@@ -10,6 +10,10 @@ import type {
   AnchorAuthoringOut,
   AnchorAuthoringCreate,
   AnchorAuthoringUpdate,
+  AnchorRuleCreate,
+  AnchorRuleOut,
+  AnchorContextRequirementCreate,
+  AnchorContextRequirementOut,
 } from "./types/anchorsAuthoring";
 
 /* ============================================================
@@ -45,22 +49,44 @@ export const anchorsApi = {
     anchorID: string,
     data: AnchorAuthoringUpdate
   ) =>
-    put<AnchorAuthoringUpdate, AnchorAuthoringOut>(
+    patch<AnchorAuthoringUpdate, AnchorAuthoringOut>(
       `/api/anchors/${anchorID}`,
       data
     ),
+
+  deleteAnchor: (anchorID: string) =>
+    del<void>(`/api/anchors/${anchorID}`),
 
   /* ----------------------------------------------------------
    * AUTHORING — Anchor Rules (Determinism Only)
    * ---------------------------------------------------------- */
 
-  addRule: (anchorID: string) =>
-  post<Record<string, never>, unknown>(
-    `/api/anchors/${anchorID}/rules`,
-    {}
-  ),
+  addRule: (anchorID: string, data: AnchorRuleCreate) =>
+    post<AnchorRuleCreate, AnchorRuleOut>(
+      `/api/anchors/${anchorID}/rules`,
+      data
+    ),
   deleteRule: (ruleID: string) =>
     del<void>(`/api/anchors/rules/${ruleID}`),
+
+  /* ----------------------------------------------------------
+   * AUTHORING — Anchor Context Requirements
+   * ---------------------------------------------------------- */
+
+  listContextRequirements: (anchorID: string) =>
+    get<AnchorContextRequirementOut[]>(
+      `/api/anchors/${anchorID}/context-requirements`
+    ),
+  addContextRequirement: (
+    anchorID: string,
+    data: AnchorContextRequirementCreate
+  ) =>
+    post<AnchorContextRequirementCreate, AnchorContextRequirementOut>(
+      `/api/anchors/${anchorID}/context-requirements`,
+      data
+    ),
+  deleteContextRequirement: (requirementID: string) =>
+    del<void>(`/api/anchors/context-requirements/${requirementID}`),
 
   /* ----------------------------------------------------------
    * RUNTIME — Read Lenses (Out of Scope for Authoring)
