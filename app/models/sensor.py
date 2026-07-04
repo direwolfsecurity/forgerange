@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime
 from sqlalchemy import (
     Column, Text, String, ForeignKey, CheckConstraint,
     TIMESTAMP, Float
@@ -23,7 +24,7 @@ class Sensor(Base):
     limitations_json = Column(JSONB, nullable=False, default=dict)
     metadata_json = Column(JSONB, nullable=False, default=dict)
 
-    created_at = Column(TIMESTAMP(timezone=True), nullable=False)
+    created_at = Column(TIMESTAMP(timezone=True), nullable=False, default=datetime.utcnow)
 
     dimension_support = relationship(
         "SensorDimensionSupport",

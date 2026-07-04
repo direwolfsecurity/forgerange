@@ -98,6 +98,47 @@ def get_dreyfus_levels() -> List[DictionaryItem]:
 
 
 # ---------------------------------------------------------
+# Sensor types – static (DB CHECK-constrained, 6 fixed classes)
+# ---------------------------------------------------------
+SENSOR_TYPES: List[DictionaryItem] = [
+    DictionaryItem(id="hypervisor", label="Hypervisor Sensor"),
+    DictionaryItem(id="network", label="Network Sensor"),
+    DictionaryItem(id="host", label="Host Sensor"),
+    DictionaryItem(id="ids", label="IDS / Network Intrusion Detection"),
+    DictionaryItem(id="physical", label="Physical Sensor"),
+    DictionaryItem(id="custom", label="Custom Sensor"),
+]
+
+
+@router.get("/sensor-types", response_model=List[DictionaryItem])
+def get_sensor_types() -> List[DictionaryItem]:
+    """
+    Static list of the 6 sensor types, matching the sensors_type_check
+    DB CHECK constraint exactly.
+    """
+    return SENSOR_TYPES
+
+
+# ---------------------------------------------------------
+# Sensor dimension-support roles – static (DB CHECK-constrained, 3 values)
+# ---------------------------------------------------------
+SENSOR_DIMENSION_ROLES: List[DictionaryItem] = [
+    DictionaryItem(id="primary", label="Primary"),
+    DictionaryItem(id="secondary", label="Secondary"),
+    DictionaryItem(id="augmenting", label="Augmenting"),
+]
+
+
+@router.get("/sensor-dimension-roles", response_model=List[DictionaryItem])
+def get_sensor_dimension_roles() -> List[DictionaryItem]:
+    """
+    Static list of the 3 sensor-dimension-support roles, matching the
+    sensor_dimension_role_check DB CHECK constraint exactly.
+    """
+    return SENSOR_DIMENSION_ROLES
+
+
+# ---------------------------------------------------------
 # Industries – from DB (HYBRID: DB-backed)
 # ---------------------------------------------------------
 @router.get("/industries", response_model=List[DictionaryItem])

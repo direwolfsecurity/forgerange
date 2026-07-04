@@ -36,6 +36,14 @@ export const dictionaries = {
     return get("/api/dictionaries/dreyfus-levels");
   },
 
+  async sensorTypes(): Promise<DictionaryItem[]> {
+    return get("/api/dictionaries/sensor-types");
+  },
+
+  async sensorDimensionRoles(): Promise<DictionaryItem[]> {
+    return get("/api/dictionaries/sensor-dimension-roles");
+  },
+
   mitre: {
     async tactics(): Promise<MitreTactic[]> {
       return get("/api/dictionaries/mitre/tactics");

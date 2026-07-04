@@ -212,6 +212,18 @@ export const NAV_ITEMS: NavItem[] = [
   },
 
   {
+    id: "content.sensors.list",
+    label: "Sensors",
+    icon: "radio",
+    group: "content",
+    placement: "sidebar",
+    order: 18,
+    scope: "org",
+    requiredCapabilities: ["content:read"],
+    route: () => "/sensors",
+  },
+
+  {
     id: "content.assigned",
     label: "Assigned Content",
     icon: "layers",

@@ -41,6 +41,7 @@ from app.routes.read import frameworks as read_frameworks
 from app.routes.anchor_rules import router as anchor_rules_router
 from app.routes.anchor_context_requirements import router as anchor_context_requirements_router
 from app.routes.read import sensors
+from app.routes.sensors import router as sensors_write_router
 from app.routes.read.dimensions import router as read_dimensions_router
 
 
@@ -50,6 +51,7 @@ app = FastAPI(title="ForgeRange Backend", version="2.2")
 app.include_router(experiences_admin.router)
 app.include_router(anchor_rules_router)
 app.include_router(sensors.router)
+app.include_router(sensors_write_router)
 app.include_router(read_dimensions_router)
 
 # ----------------------------------------
