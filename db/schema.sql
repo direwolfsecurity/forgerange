@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict usTFmsC9YFUZMO5IAKqMOLgkqI6SrqmJUA7h5kLr80yNrHt2wAbDSrTJbw6XD9d
+\restrict 4xvHblC7NTYxuBXtWykCpUJFiystQawHpz8Dv93iBynArR4y4cJoJDIhoJaoHLO
 
 -- Dumped from database version 16.14 (Ubuntu 16.14-0ubuntu0.24.04.1)
 -- Dumped by pg_dump version 16.14 (Ubuntu 16.14-0ubuntu0.24.04.1)
@@ -484,7 +484,8 @@ CREATE TABLE forgerange.experience_sessions (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     started_at timestamp with time zone,
     ended_at timestamp with time zone,
-    CONSTRAINT experience_sessions_state_check CHECK ((state = ANY (ARRAY['starting'::text, 'running'::text, 'stopping'::text, 'stopped'::text, 'error'::text])))
+    queue_claimed_at timestamp with time zone,
+    CONSTRAINT experience_sessions_state_check CHECK ((state = ANY (ARRAY['queued'::text, 'starting'::text, 'running'::text, 'stopping'::text, 'stopped'::text, 'error'::text])))
 );
 
 
@@ -685,7 +686,8 @@ CREATE TABLE forgerange.proxmox_nodes (
     password_encrypted text NOT NULL,
     status text DEFAULT 'unknown'::text,
     last_checked timestamp with time zone,
-    created_at timestamp with time zone DEFAULT now()
+    created_at timestamp with time zone DEFAULT now(),
+    max_concurrent_sessions integer DEFAULT 6 NOT NULL
 );
 
 
@@ -799,6 +801,22 @@ CREATE TABLE forgerange.services (
     description text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: session_events; Type: TABLE; Schema: forgerange; Owner: -
+--
+
+CREATE TABLE forgerange.session_events (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    session_id uuid NOT NULL,
+    event_type text NOT NULL,
+    actor_type text,
+    occurred_at timestamp with time zone DEFAULT now() NOT NULL,
+    metadata_json jsonb,
+    CONSTRAINT session_events_actor_type_check CHECK (((actor_type IS NULL) OR (actor_type = ANY (ARRAY['participant'::text, 'instructor'::text, 'timeout'::text, 'system'::text])))),
+    CONSTRAINT session_events_event_type_check CHECK ((event_type = ANY (ARRAY['started'::text, 'provisioned'::text, 'marked_done'::text, 'stopped'::text, 'error'::text])))
 );
 
 
@@ -1676,14 +1694,6 @@ ALTER TABLE ONLY forgerange.experience_required_sensors
 
 
 --
--- Name: experience_sessions experience_sessions_participant_id_key; Type: CONSTRAINT; Schema: forgerange; Owner: -
---
-
-ALTER TABLE ONLY forgerange.experience_sessions
-    ADD CONSTRAINT experience_sessions_participant_id_key UNIQUE (participant_id) DEFERRABLE;
-
-
---
 -- Name: experience_sessions experience_sessions_pkey; Type: CONSTRAINT; Schema: forgerange; Owner: -
 --
 
@@ -1913,6 +1923,14 @@ ALTER TABLE ONLY forgerange.sensors
 
 ALTER TABLE ONLY forgerange.services
     ADD CONSTRAINT services_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: session_events session_events_pkey; Type: CONSTRAINT; Schema: forgerange; Owner: -
+--
+
+ALTER TABLE ONLY forgerange.session_events
+    ADD CONSTRAINT session_events_pkey PRIMARY KEY (id);
 
 
 --
@@ -2340,6 +2358,13 @@ ALTER TABLE ONLY purser.xapi_mapping_event
 
 
 --
+-- Name: experience_sessions_active_participant_uidx; Type: INDEX; Schema: forgerange; Owner: -
+--
+
+CREATE UNIQUE INDEX experience_sessions_active_participant_uidx ON forgerange.experience_sessions USING btree (participant_id) WHERE (state <> ALL (ARRAY['stopped'::text, 'error'::text]));
+
+
+--
 -- Name: idx_exp_assign_experience; Type: INDEX; Schema: forgerange; Owner: -
 --
 
@@ -2722,6 +2747,13 @@ CREATE INDEX ix_skill_nodes_kind ON forgerange.skill_nodes USING btree (kind);
 --
 
 CREATE INDEX ix_skill_nodes_parent_id ON forgerange.skill_nodes USING btree (parent_id);
+
+
+--
+-- Name: session_events_session_id_idx; Type: INDEX; Schema: forgerange; Owner: -
+--
+
+CREATE INDEX session_events_session_id_idx ON forgerange.session_events USING btree (session_id, occurred_at);
 
 
 --
@@ -3337,6 +3369,14 @@ ALTER TABLE ONLY forgerange.sensor_dimension_support
 
 
 --
+-- Name: session_events session_events_session_id_fkey; Type: FK CONSTRAINT; Schema: forgerange; Owner: -
+--
+
+ALTER TABLE ONLY forgerange.session_events
+    ADD CONSTRAINT session_events_session_id_fkey FOREIGN KEY (session_id) REFERENCES forgerange.experience_sessions(id) ON DELETE CASCADE;
+
+
+--
 -- Name: session_vm_allocations session_vm_allocations_proxmox_vm_id_fkey; Type: FK CONSTRAINT; Schema: forgerange; Owner: -
 --
 
@@ -3636,5 +3676,5 @@ ALTER TABLE ONLY purser.xapi_mapping_event
 -- PostgreSQL database dump complete
 --
 
-\unrestrict usTFmsC9YFUZMO5IAKqMOLgkqI6SrqmJUA7h5kLr80yNrHt2wAbDSrTJbw6XD9d
+\unrestrict 4xvHblC7NTYxuBXtWykCpUJFiystQawHpz8Dv93iBynArR4y4cJoJDIhoJaoHLO
 
