@@ -12,6 +12,8 @@ import { readAnchorsApi } from "./readAnchors";
 import { experiencesApi } from "./experiences";
 import * as authoringApi from "./authoring";
 import { readExperiencesApi } from "./read/experiences";
+import { readSessionCompletionApi } from "./read/sessionCompletion";
+import { sessionsApi } from "./sessions";
 import { sensorsApi } from "./sensors";
 import { dimensionsApi } from "./dimensions";
 import { eventsApi } from "./events";
@@ -34,6 +36,8 @@ export const api = {
   ...experiencesApi,
   ...authoringApi,
   ...readExperiencesApi,
+  ...readSessionCompletionApi,
+  ...sessionsApi,
   ...sensorsApi,
   ...dimensionsApi,
   ...eventsApi,
