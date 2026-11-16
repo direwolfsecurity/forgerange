@@ -14,6 +14,7 @@ from .helpers import (
     make_experience,
     make_anchor,
     make_anchor_rule,
+    make_anchor_context_requirement,
     make_skill,
 )
 
@@ -64,6 +65,29 @@ def test_writes_blocked_on_operational_experience(auth_as, db, client):
     res = client.delete(f"/api/anchors/{anchor.id}")
     assert res.status_code == 403, res.text
     assert res.json()["detail"] == LOCK_MESSAGE
+
+
+def test_context_requirement_delete_blocked_on_operational_experience(
+    auth_as, db, client
+):
+    # The one anchor write route the test above does not exercise.
+    org = make_org(db)
+    exp = make_experience(db, org_id=org.id, lifecycle_state="operational")
+    anchor = make_anchor(db, experience_id=exp.id)
+    skill = make_skill(db)
+    req = make_anchor_context_requirement(db, anchor_id=anchor.id, skill_id=skill.id)
+    db.commit()
+
+    auth_as(make_user(RoleType.admin, org_id=org.id))
+
+    res = client.delete(f"/api/anchors/context-requirements/{req.id}")
+    assert res.status_code == 403, res.text
+    assert res.json()["detail"] == LOCK_MESSAGE
+
+    # Still there.
+    res = client.get(f"/api/anchors/{anchor.id}/context-requirements")
+    assert res.status_code == 200, res.text
+    assert [r["id"] for r in res.json()] == [str(req.id)]
 
 
 def test_reads_unaffected_on_operational_experience(auth_as, db, client):
