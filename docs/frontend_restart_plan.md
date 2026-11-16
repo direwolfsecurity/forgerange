@@ -1,6 +1,7 @@
 # Frontend restart — plan and static-export evaluation
 
-Status: **draft for review, 2026-11-16. Nothing here is started.**
+Status: **approved 2026-11-16; starts after Phase 0i.** Decisions are recorded
+at the end and override the text above where they differ.
 
 Builds on `docs/frontend_audit_2026-11.md` and the decisions locked in
 `docs/cleanup_and_db_adoption_brief.md` (2026-11-16): restart the structure
@@ -240,12 +241,20 @@ Small, and each is its own approved change:
 | Option C: a Next convention in a "keep" file that was missed | The 28 files importing `next/*` are listed and converted in R0 before any page is ported |
 | The current frontend rots while the restart runs | Close 0c now; only security fixes go to the old tree |
 
-## Decisions needed to start
+## Decisions (2026-11-16)
 
-1. **Framework:** leave Next for a static SPA (recommended), static export on
-   Next, or stay on `next start`.
-2. **0c:** deploy the patched Next build now, independent of 1.
-3. **First module:** Labs (recommended) or Exercise.
-4. **Same-origin deployment** behind nginx (recommended with a static build):
-   yes or no. It changes how `config.json`, CORS and the session cookie are
-   set up, so it is cheaper to decide before R0 than after.
+1. **Framework: option C, a Vite SPA.** Router: **TanStack Router** (typed
+   params and search, pairs with TanStack Query).
+2. **0c** deployed 2026-11-16, independent of the restart.
+3. **First module: Labs.**
+4. **Same-origin behind nginx: yes.** R0 documents the session cookie flags
+   (HttpOnly, Secure, SameSite) and the CSRF stance explicitly.
+
+Additions to the steps:
+
+- **R0:** cookie and CSRF document, as above.
+- **R1:** keep a dev-only primitives preview route, excluded from production
+  builds.
+- **R3 (Labs):** a performance budget for student-facing routes. Students run
+  low-powered laptops; a bundle-size limit is set and checked in the build,
+  so exceeding it fails the build.

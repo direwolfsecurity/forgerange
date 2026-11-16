@@ -1,7 +1,8 @@
 # Global experiences — plan
 
-Status: **draft for review, 2026-11-16. Nothing here is built.** Schema would
-go in migration 007.
+Status: **approved 2026-11-16.** Decisions on the open questions are recorded
+at the end. Built so far: the session-view fix (3cf0a47). Migration 007 is
+drafted on branch `global-exp/007-schema` and not applied.
 
 ## What is being asked for
 
@@ -156,25 +157,23 @@ across orgs until everything that could leak is already closed.
 - Deleting an org that owns an experience is refused by the database.
 - A draft global experience is not listed for org users.
 
-## Open decisions
+## Decisions (2026-11-16)
 
-1. **The 11 existing NULL-org drafts.** Delete them, or assign each to an
-   org? They have no anchors, sessions or evidence. Recommendation: delete
-   after you have looked at the list.
-2. **NULL means global, or an explicit flag?** NULL matches targets and needs
-   no new column, but "missing org" and "deliberately global" stay the same
-   value, which is how the 11 came about. Recommendation: keep NULL to match
-   targets, and make creation explicit (`super_admin` must pass
-   `global: true`; the API never falls back to NULL).
-3. **Does skill credit carry from a global experience to an org's copy?**
-   If copied anchors keep the original's `root_anchor_id`, a participant who
-   earned an anchor on the global experience is not credited again on the
-   copy (same rule as anchor versions). If copies start new lineages, they
-   are. Recommendation: new lineage — an org copy can be edited into
-   something different, and the two are separate experiences to a
-   participant — with `source_anchor_id` left NULL and the link kept at
-   experience level only.
-4. **Who may copy.** Org `admin` only, or also `instructor` (who already has
-   `content:write`)?
-5. **Global events.** Not covered here. An event that spans orgs raises the
-   same scoping questions for scoreboards and is a separate plan.
+1. **The 11 NULL-org drafts:** delete. All are "Framework Test Experience"
+   from 2026-01-31 with no dependent rows.
+2. **NULL means global.** Creation requires an explicit `global: true` from
+   a `super_admin`; the API never falls back to NULL.
+3. **Copies start new anchor lineages.** No skill credit carries from the
+   original to an org's copy.
+4. **Who may copy:** anyone with `content:write`, instructors included.
+5. **Global events:** deferred to a future plan (multi-school competitions).
+
+Changes to the plan above that came out of the review:
+
+- Migration 007 also covers `events.org_id` and `participants.org_id`
+  (SET NULL → RESTRICT) and adds the missing foreign key on
+  `targets.org_id`. Targets had no FK at all, so an org delete left dangling
+  ids rather than publishing them.
+- `participants.org_id` is NULL for user participants; the org is the linked
+  user's. Section 3 ("scope by participant") resolves the org as
+  `participants.org_id`, falling back to the user's `org_id`.

@@ -631,8 +631,8 @@ rejects those writes is Phase 0e.
   key and the rest of `.env` (JWT secret, LRS credentials), and the **DB
   password**, which was also written into `runtime/reset_experience_lab.py`
   until 170742d.
-- **Zeek sensor VMs and their template: check for the `yes` public key** in
-  `authorized_keys`. Not yet checked; every other host was clear.
+- Zeek sensor VMs and their template checked for the `yes` public key
+  (by the user, 2026-11-16): **clear**. The key is authorized nowhere.
 - Dev-host hardening script for production lockdown.
 - **Classroom / production deployment generates every secret fresh**: DB
   password, `JWT_SECRET`, Fernet key, LRS credentials, Proxmox credential.
@@ -649,17 +649,50 @@ rejects those writes is Phase 0e.
   at build time, so every site must build its own frontend. That is an
   argument for `output: 'export'` plus a runtime `config.json` (one build,
   many sites). Include in the evaluation.
-- **Plans written, awaiting review, not started:**
-  `docs/global_experiences_plan.md` and `docs/frontend_restart_plan.md`
-  (the latter includes the static-export evaluation and recommends leaving
-  Next for a static SPA as the first step of the restart).
-- **Global experiences** (requirement 2026-11-16, plan awaiting approval):
-  one experience serves every org, following the global-targets pattern
-  (`org_id IS NULL`); super_admin-only writes; org copies with lineage;
-  evidence stays org-scoped. Facts that shape it: 11 of 83 experiences
-  already have `org_id NULL` and would become global the moment the rule
-  ships; `fk_experiences_org` is `ON DELETE SET NULL`, so deleting an org
-  would turn its experiences global. Schema goes in migration 007.
+- **Global experiences — plan approved 2026-11-16**
+  (`docs/global_experiences_plan.md`). Decisions:
+  1. The 11 NULL-org drafts ("Framework Test Experience", 2026-01-31, no
+     dependent rows of any kind) are test leftovers; to be deleted by the
+     user before any code treats NULL as global.
+  2. `org_id IS NULL` stays the meaning of global. Creating one requires an
+     explicit `global: true` from a `super_admin`; the API never falls back
+     to NULL.
+  3. An org's copy starts new anchor lineages (no skill credit carried from
+     the original).
+  4. Anyone with `content:write` may copy, instructors included.
+  5. **Global events are deferred** — a future plan, for multi-school
+     competitions.
+  Order: cleanup → migration 007 → write sweep → participant scoping →
+  open reads → copy → frontend. The tightening steps may run in parallel
+  with frontend R0–R2, after 0i.
+  - **Done (3cf0a47):** `_can_view_session` no longer skips the org check
+    for a NULL-org experience; such sessions are scoped by the participant's
+    org.
+  - **Migration 007 drafted on branch `global-exp/007-schema`, not applied,
+    awaiting review.** Adds `experiences.source_experience_id` /
+    `source_experience_version`; changes the org foreign keys on
+    experiences, events and participants from SET NULL to RESTRICT; gives
+    `targets.org_id` the foreign key it never had (so deleting an org left
+    dangling ids rather than publishing targets); `DELETE /api/orgs/{id}`
+    answers 409. Apply and deploy the code together: old code returns 500
+    instead of 409 on a refused delete.
+  - Fact found on the way: `participants.org_id` is NULL for user
+    participants; their org is the linked user's. Participant scoping
+    (plan step 4) must resolve org that way, or the column must be
+    backfilled and kept filled.
+- **Frontend restart — plan approved 2026-11-16**
+  (`docs/frontend_restart_plan.md`). Decisions:
+  1. **Framework: Vite SPA (option C), TanStack Router** with TanStack
+     Query. Next.js is left behind as part of R0/R7.
+  2. First module: **Labs**.
+  3. **Same-origin behind nginx.** R0 documents the session cookie flags
+     (HttpOnly, Secure, SameSite) and the CSRF stance explicitly.
+  4. **Performance budget for student-facing routes (Labs):** students use
+     low-powered laptops. A bundle-size limit is set and checked in the
+     build.
+  5. A dev-only primitives preview route, excluded from production builds,
+     is kept for R1.
+  Starts after 0i.
 
 ## Fernet key rotation plan (report only, 2026-11-16)
 
