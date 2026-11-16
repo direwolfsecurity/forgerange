@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Text, Boolean, DateTime, ForeignKey
+from sqlalchemy import Text, Boolean, DateTime, ForeignKey, Integer
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -34,6 +34,22 @@ class Anchor(Base):
         Boolean,
         nullable=False,
         default=True,
+    )
+
+    # --- Lineage (migration 006) ---
+    # An anchor with awards is immutable; edits go to a copy. The copy points
+    # back at the anchor it was made from and takes the next version number,
+    # so an award always identifies the exact version that produced it.
+    source_anchor_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("forgerange.anchors.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
+
+    version: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=1,
     )
 
     # --- Truth-layer bindings (ALREADY IN DB) ---

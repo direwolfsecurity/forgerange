@@ -64,6 +64,14 @@ class AnchorAuthoringOut(BaseModel):
     dimension_key: str | None
     assertion_semantics: dict[str, Any]
 
+    # Lineage: the anchor this one was copied from, and its version number.
+    source_anchor_id: UUID | None = None
+    version: int = 1
+
+    # True once any award exists. The anchor is then immutable; the UI offers
+    # "copy to edit" from this flag rather than deciding anything itself.
+    has_awards: bool = False
+
     created_at: datetime
     rules: List[AnchorRuleAuthoringOut] = Field(default_factory=list)
 

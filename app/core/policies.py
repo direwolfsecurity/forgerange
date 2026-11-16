@@ -217,6 +217,37 @@ def assert_can_write_content(
     )
 
 
+ANCHOR_AWARDED_LOCK_MESSAGE = (
+    "This anchor has awards and is immutable. Copy it to make changes."
+)
+
+
+def anchor_has_awards(db, anchor_id) -> bool:
+    """True once any award exists against the anchor (someone has played it)."""
+    from sqlalchemy import select
+    from app.models.anchor_award import AnchorAward
+
+    return (
+        db.execute(
+            select(AnchorAward.id).where(AnchorAward.anchor_id == anchor_id).limit(1)
+        ).first()
+        is not None
+    )
+
+
+def assert_anchor_not_awarded(db, anchor_id) -> None:
+    """
+    Evidence-based lock, independent of the experience lifecycle: an anchor
+    with at least one award is frozen — definition, rules and context
+    requirements. Edits go to a copy (POST /api/anchors/{id}/copy) so awards
+    stay traceable to the exact version that produced them. Migration 006
+    enforces the same rule in the database with triggers; this is the API's
+    clean 409 in front of it.
+    """
+    if anchor_has_awards(db, anchor_id):
+        raise HTTPException(status_code=409, detail=ANCHOR_AWARDED_LOCK_MESSAGE)
+
+
 def assert_experience_not_operational(experience) -> None:
     """
     Mirrors app/authoring/policy.py's OPERATIONAL_LOCK reasoning: every facet
