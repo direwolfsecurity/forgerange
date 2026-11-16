@@ -4,7 +4,7 @@ set -e
 # === CONFIG ===
 FRONTEND_DIR="/opt/forgerange/frontend"
 BASE44_ZIP="/home/sadmin/base44.zip"
-API_URL="http://192.168.100.202:8000"
+API_URL="${NEXT_PUBLIC_API_BASE_URL:?set NEXT_PUBLIC_API_BASE_URL to the backend URL}"
 
 echo "🚧 Resetting ForgeRange Frontend Environment..."
 

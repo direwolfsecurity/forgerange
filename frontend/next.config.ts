@@ -1,11 +1,17 @@
 import type { NextConfig } from "next";
 
+// The backend's URL. Read when the app is built (rewrites are fixed at build
+// time), from frontend/.env.local or the environment. See .env.example.
+const API_BASE = (
+  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000"
+).replace(/\/+$/, "");
+
 const nextConfig: NextConfig = {
   async rewrites() {
     return [
       {
         source: "/uploads/:path*",
-        destination: "http://192.168.100.202:8000/uploads/:path*", 
+        destination: `${API_BASE}/uploads/:path*`,
       },
     ];
   },

@@ -122,12 +122,15 @@ async def ingest_xapi_statement(
         )
 
     # 3) Forward verbatim to LRS
-    lrs_base = os.getenv(
-        "FORGERANGE_LRS_BASE_URL",
-        "http://192.168.100.201:8080",
-    )
+    lrs_base = os.getenv("FORGERANGE_LRS_BASE_URL")
     lrs_username = os.getenv("FORGERANGE_LRS_USERNAME")
     lrs_password = os.getenv("FORGERANGE_LRS_PASSWORD")
+
+    if not lrs_base:
+        raise HTTPException(
+            status_code=500,
+            detail="LRS base URL not configured",
+        )
 
     if not lrs_username or not lrs_password:
         raise HTTPException(

@@ -1,20 +1,29 @@
 #!/usr/bin/env python3
 
+import os
+import sys
+
 import psycopg2
+from dotenv import load_dotenv
 
-EXPERIENCE_ID = "4400c6d6-f33c-470e-a1c1-97976f8dcb81"
+load_dotenv()
 
-DB_CONFIG = {
-    "dbname": "forgerange",
-    "user": "forgerange",
-    "password": "REMOVED",
-    "host": "192.168.100.200",
-    "port": 5432,
-}
+# The experience to reset: first argument, else FORGERANGE_RESET_EXPERIENCE_ID,
+# else the original lab experience. The database comes from POSTGRES_URL
+# (.env) — no host or password is written into this file.
+EXPERIENCE_ID = (
+    (sys.argv[1] if len(sys.argv) > 1 else None)
+    or os.getenv("FORGERANGE_RESET_EXPERIENCE_ID")
+    or "4400c6d6-f33c-470e-a1c1-97976f8dcb81"
+)
+DATABASE_URL = os.getenv("POSTGRES_URL")
+
+if not DATABASE_URL:
+    sys.exit("POSTGRES_URL must be set (see .env.example).")
 
 
 def main():
-    conn = psycopg2.connect(**DB_CONFIG)
+    conn = psycopg2.connect(DATABASE_URL)
     conn.autocommit = False
     cur = conn.cursor()
 

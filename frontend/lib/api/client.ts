@@ -3,8 +3,10 @@
 // ------------------------------------------------------
 // Base URL for FastAPI
 // ------------------------------------------------------
+// Set NEXT_PUBLIC_API_BASE_URL in frontend/.env.local (see .env.example). It
+// is baked in at build time; the fallback only suits a backend on this machine.
 export const API_BASE =
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://192.168.100.202:8000";
+  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
 
 // ------------------------------------------------------
 // Normalize Path

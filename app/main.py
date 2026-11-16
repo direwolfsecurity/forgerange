@@ -3,6 +3,8 @@
 from fastapi import Depends, FastAPI
 from sqlalchemy import text
 from fastapi.middleware.cors import CORSMiddleware
+
+from app.config import settings
 from app.db import get_db
 from fastapi.staticfiles import StaticFiles
 from app.routes import experiences_admin
@@ -60,11 +62,7 @@ app.include_router(read_dimensions_router)
 # ----------------------------------------
 # CORS (CRITICAL FOR COOKIE AUTH)
 # ----------------------------------------
-origins = [
-    "http://192.168.100.202:3000",
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
-]
+origins = settings.CORS_ORIGINS  # FORGERANGE_CORS_ORIGINS
 
 app.add_middleware(
     CORSMiddleware,
