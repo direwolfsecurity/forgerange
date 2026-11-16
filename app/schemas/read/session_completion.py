@@ -34,6 +34,12 @@ class IntentAnchorOut(BaseModel):
     anchor_key: str
     anchor_name: str
     anchor_description: Optional[str]
+    # Which version of the anchor this is. For an awarded anchor it is the
+    # exact version that produced the award, even if a later copy has since
+    # replaced it (retired = True).
+    anchor_version: int = 1
+    source_anchor_id: Optional[UUID] = None
+    retired: bool = False
     awarded: bool
     awarded_at: Optional[datetime]
 

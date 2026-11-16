@@ -27,7 +27,8 @@ from app.db import get_db
 from app.core.security import get_current_user, require_same_org
 from app.core.policies import (
     assert_can_write_content,
-    assert_experience_not_operational,
+    assert_experience_not_locked,
+    assert_anchor_not_awarded,
 )
 from app.models.anchor import Anchor
 from app.models.anchor_rule import AnchorRule
@@ -70,7 +71,8 @@ def create_anchor_rule(
         raise HTTPException(status_code=404, detail="Experience not found")
 
     require_same_org(exp.org_id, current_user)
-    assert_experience_not_operational(exp)
+    assert_experience_not_locked(exp)
+    assert_anchor_not_awarded(db, anchor.id)
 
     # 3. Create rule (semantics are opaque at V2)
     rule = AnchorRule(
@@ -114,7 +116,8 @@ def delete_anchor_rule(
         raise HTTPException(status_code=404, detail="Experience not found")
 
     require_same_org(exp.org_id, current_user)
-    assert_experience_not_operational(exp)
+    assert_experience_not_locked(exp)
+    assert_anchor_not_awarded(db, anchor.id)
 
     # 3. Delete
     db.delete(rule)

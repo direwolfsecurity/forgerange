@@ -23,7 +23,7 @@ class AnchorAward(Base):
 
     anchor_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("forgerange.anchors.id", ondelete="CASCADE"),
+        ForeignKey("forgerange.anchors.id", ondelete="RESTRICT"),
         nullable=False,
     )
 

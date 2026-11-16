@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 4xvHblC7NTYxuBXtWykCpUJFiystQawHpz8Dv93iBynArR4y4cJoJDIhoJaoHLO
+\restrict QJmYV6v2afddyEvSK4Tz9jjS8zoHVuPEIDTsT9Eyhk6ZWd0JpSDXBp0lbC2aeTt
 
 -- Dumped from database version 16.14 (Ubuntu 16.14-0ubuntu0.24.04.1)
 -- Dumped by pg_dump version 16.14 (Ubuntu 16.14-0ubuntu0.24.04.1)
@@ -127,6 +127,110 @@ CREATE TYPE public.roletype AS ENUM (
 );
 
 
+--
+-- Name: anchor_children_guard_awarded(); Type: FUNCTION; Schema: forgerange; Owner: -
+--
+
+CREATE FUNCTION forgerange.anchor_children_guard_awarded() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+  affected uuid[];
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    affected := ARRAY[NEW.anchor_id];
+  ELSIF TG_OP = 'DELETE' THEN
+    affected := ARRAY[OLD.anchor_id];
+  ELSE
+    affected := ARRAY[OLD.anchor_id, NEW.anchor_id];
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM forgerange.anchor_awards WHERE anchor_id = ANY (affected)
+  ) THEN
+    RAISE EXCEPTION
+      '% on % rejected: anchor has awards and is immutable; copy it to edit',
+      TG_OP, TG_TABLE_NAME
+      USING ERRCODE = 'restrict_violation';
+  END IF;
+
+  IF TG_OP = 'DELETE' THEN
+    RETURN OLD;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: anchors_guard_awarded(); Type: FUNCTION; Schema: forgerange; Owner: -
+--
+
+CREATE FUNCTION forgerange.anchors_guard_awarded() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM forgerange.anchor_awards WHERE anchor_id = OLD.id
+  ) THEN
+    IF TG_OP = 'DELETE' THEN
+      RETURN OLD;
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  -- Awarded. The only change allowed is retiring / re-enabling.
+  IF TG_OP = 'UPDATE'
+     AND (to_jsonb(NEW) - 'enabled') = (to_jsonb(OLD) - 'enabled') THEN
+    RETURN NEW;
+  END IF;
+
+  RAISE EXCEPTION
+    'anchor % has awards and is immutable; copy it to edit', OLD.id
+    USING ERRCODE = 'restrict_violation';
+END;
+$$;
+
+
+--
+-- Name: anchors_set_lineage(); Type: FUNCTION; Schema: forgerange; Owner: -
+--
+
+CREATE FUNCTION forgerange.anchors_set_lineage() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+  source_root uuid;
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.source_anchor_id IS NULL THEN
+      NEW.root_anchor_id := NEW.id;
+    ELSE
+      SELECT root_anchor_id INTO source_root
+        FROM forgerange.anchors
+       WHERE id = NEW.source_anchor_id;
+      IF source_root IS NULL THEN
+        RAISE EXCEPTION 'source anchor % does not exist', NEW.source_anchor_id
+          USING ERRCODE = 'foreign_key_violation';
+      END IF;
+      NEW.root_anchor_id := source_root;
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF NEW.id <> OLD.id
+     OR NEW.source_anchor_id IS DISTINCT FROM OLD.source_anchor_id
+     OR NEW.root_anchor_id IS DISTINCT FROM OLD.root_anchor_id THEN
+    RAISE EXCEPTION
+      'anchor % lineage (id, source_anchor_id, root_anchor_id) cannot change',
+      OLD.id
+      USING ERRCODE = 'restrict_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
@@ -207,7 +311,13 @@ CREATE TABLE forgerange.anchors (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     framework_id uuid,
     dimension_key text,
-    assertion_semantics jsonb DEFAULT '{}'::jsonb NOT NULL
+    assertion_semantics jsonb DEFAULT '{}'::jsonb NOT NULL,
+    source_anchor_id uuid,
+    root_anchor_id uuid NOT NULL,
+    version integer DEFAULT 1 NOT NULL,
+    CONSTRAINT anchors_root_matches_source_check CHECK (((source_anchor_id IS NULL) = (root_anchor_id = id))),
+    CONSTRAINT anchors_source_not_self_check CHECK ((source_anchor_id <> id)),
+    CONSTRAINT anchors_version_check CHECK ((version >= 1))
 );
 
 
@@ -1534,14 +1644,6 @@ ALTER TABLE ONLY forgerange.anchor_rules
 
 
 --
--- Name: anchors anchors_experience_id_key_key; Type: CONSTRAINT; Schema: forgerange; Owner: -
---
-
-ALTER TABLE ONLY forgerange.anchors
-    ADD CONSTRAINT anchors_experience_id_key_key UNIQUE (experience_id, key);
-
-
---
 -- Name: anchors anchors_pkey1; Type: CONSTRAINT; Schema: forgerange; Owner: -
 --
 
@@ -2358,6 +2460,13 @@ ALTER TABLE ONLY purser.xapi_mapping_event
 
 
 --
+-- Name: anchors_experience_key_enabled_uidx; Type: INDEX; Schema: forgerange; Owner: -
+--
+
+CREATE UNIQUE INDEX anchors_experience_key_enabled_uidx ON forgerange.anchors USING btree (experience_id, key) WHERE enabled;
+
+
+--
 -- Name: experience_sessions_active_participant_uidx; Type: INDEX; Schema: forgerange; Owner: -
 --
 
@@ -2631,6 +2740,20 @@ CREATE INDEX ix_anchor_rules_target ON forgerange.anchor_rules USING btree (targ
 
 
 --
+-- Name: ix_anchors_root_anchor; Type: INDEX; Schema: forgerange; Owner: -
+--
+
+CREATE INDEX ix_anchors_root_anchor ON forgerange.anchors USING btree (root_anchor_id);
+
+
+--
+-- Name: ix_anchors_source_anchor; Type: INDEX; Schema: forgerange; Owner: -
+--
+
+CREATE INDEX ix_anchors_source_anchor ON forgerange.anchors USING btree (source_anchor_id);
+
+
+--
 -- Name: ix_evidence_events_actor; Type: INDEX; Schema: forgerange; Owner: -
 --
 
@@ -2785,6 +2908,34 @@ CREATE UNIQUE INDEX ux_skill_nodes_code ON forgerange.skill_nodes USING btree (c
 
 
 --
+-- Name: anchor_context_requirements anchor_context_requirements_guard_awarded; Type: TRIGGER; Schema: forgerange; Owner: -
+--
+
+CREATE TRIGGER anchor_context_requirements_guard_awarded BEFORE INSERT OR DELETE OR UPDATE ON forgerange.anchor_context_requirements FOR EACH ROW EXECUTE FUNCTION forgerange.anchor_children_guard_awarded();
+
+
+--
+-- Name: anchor_rules anchor_rules_guard_awarded; Type: TRIGGER; Schema: forgerange; Owner: -
+--
+
+CREATE TRIGGER anchor_rules_guard_awarded BEFORE INSERT OR DELETE OR UPDATE ON forgerange.anchor_rules FOR EACH ROW EXECUTE FUNCTION forgerange.anchor_children_guard_awarded();
+
+
+--
+-- Name: anchors anchors_guard_awarded; Type: TRIGGER; Schema: forgerange; Owner: -
+--
+
+CREATE TRIGGER anchors_guard_awarded BEFORE DELETE OR UPDATE ON forgerange.anchors FOR EACH ROW EXECUTE FUNCTION forgerange.anchors_guard_awarded();
+
+
+--
+-- Name: anchors anchors_set_lineage; Type: TRIGGER; Schema: forgerange; Owner: -
+--
+
+CREATE TRIGGER anchors_set_lineage BEFORE INSERT OR UPDATE ON forgerange.anchors FOR EACH ROW EXECUTE FUNCTION forgerange.anchors_set_lineage();
+
+
+--
 -- Name: anchor_award_proposals anchor_award_proposals_evidence_record_id_fkey; Type: FK CONSTRAINT; Schema: forgerange; Owner: -
 --
 
@@ -2805,7 +2956,7 @@ ALTER TABLE ONLY forgerange.anchor_award_proposals
 --
 
 ALTER TABLE ONLY forgerange.anchor_awards
-    ADD CONSTRAINT anchor_awards_anchor_id_fkey FOREIGN KEY (anchor_id) REFERENCES forgerange.anchors(id) ON DELETE CASCADE;
+    ADD CONSTRAINT anchor_awards_anchor_id_fkey FOREIGN KEY (anchor_id) REFERENCES forgerange.anchors(id) ON DELETE RESTRICT;
 
 
 --
@@ -2878,6 +3029,22 @@ ALTER TABLE ONLY forgerange.anchors
 
 ALTER TABLE ONLY forgerange.anchors
     ADD CONSTRAINT anchors_framework_fk FOREIGN KEY (framework_id) REFERENCES forgerange.frameworks(id) ON DELETE SET NULL;
+
+
+--
+-- Name: anchors anchors_root_anchor_id_fkey; Type: FK CONSTRAINT; Schema: forgerange; Owner: -
+--
+
+ALTER TABLE ONLY forgerange.anchors
+    ADD CONSTRAINT anchors_root_anchor_id_fkey FOREIGN KEY (root_anchor_id) REFERENCES forgerange.anchors(id);
+
+
+--
+-- Name: anchors anchors_source_anchor_id_fkey; Type: FK CONSTRAINT; Schema: forgerange; Owner: -
+--
+
+ALTER TABLE ONLY forgerange.anchors
+    ADD CONSTRAINT anchors_source_anchor_id_fkey FOREIGN KEY (source_anchor_id) REFERENCES forgerange.anchors(id) ON DELETE RESTRICT;
 
 
 --
@@ -3676,5 +3843,5 @@ ALTER TABLE ONLY purser.xapi_mapping_event
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 4xvHblC7NTYxuBXtWykCpUJFiystQawHpz8Dv93iBynArR4y4cJoJDIhoJaoHLO
+\unrestrict QJmYV6v2afddyEvSK4Tz9jjS8zoHVuPEIDTsT9Eyhk6ZWd0JpSDXBp0lbC2aeTt
 

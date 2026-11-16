@@ -103,13 +103,16 @@ def get_session_completion(
     ).mappings().all()
     events = [SessionEventOut.model_validate(dict(row)) for row in events_rows]
 
-    intent_rows = db.execute(
+    # All versions of the experience's anchors; which ones are shown is
+    # decided below, once this session's awards are known.
+    anchor_rows = db.execute(
         text(
             """
             SELECT id AS anchor_id, key AS anchor_key, name AS anchor_name,
-                   description AS anchor_description
+                   description AS anchor_description, enabled,
+                   version AS anchor_version, source_anchor_id
             FROM anchors
-            WHERE experience_id = :experience_id AND enabled = TRUE
+            WHERE experience_id = :experience_id
             ORDER BY created_at
             """
         ),
@@ -189,12 +192,31 @@ def get_session_completion(
     awards_by_anchor = {row["anchor_id"]: row for row in award_rows}
     awarded_evidence_ids = {row["evidence_record_id"] for row in award_rows}
 
+    # One row per anchor key: the version this session was awarded against
+    # if there is one (possibly since retired by a later copy), otherwise the
+    # version that is live now. An award therefore always shows the exact
+    # anchor version that produced it, never a successor's wording.
+    awarded_keys = {
+        row["anchor_key"]
+        for row in anchor_rows
+        if row["anchor_id"] in awards_by_anchor
+    }
+    intent_rows = [
+        row
+        for row in anchor_rows
+        if row["anchor_id"] in awards_by_anchor
+        or (row["enabled"] and row["anchor_key"] not in awarded_keys)
+    ]
+
     intent = [
         IntentAnchorOut(
             anchor_id=row["anchor_id"],
             anchor_key=row["anchor_key"],
             anchor_name=row["anchor_name"],
             anchor_description=row["anchor_description"],
+            anchor_version=row["anchor_version"],
+            source_anchor_id=row["source_anchor_id"],
+            retired=not row["enabled"],
             awarded=row["anchor_id"] in awards_by_anchor,
             awarded_at=(
                 awards_by_anchor[row["anchor_id"]]["awarded_at"]

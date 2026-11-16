@@ -102,3 +102,25 @@ def make_anchor_context_requirement(
     db.add(req)
     db.flush()
     return req
+
+
+def make_participant(db: Session, org_id=None):
+    from app.models.participant import Participant
+
+    participant = Participant(type="org-npc", org_id=org_id)
+    db.add(participant)
+    db.flush()
+    return participant
+
+
+def make_award(db: Session, anchor_id, participant_id, evidence_record_id=None):
+    from app.models.anchor_award import AnchorAward
+
+    award = AnchorAward(
+        anchor_id=anchor_id,
+        participant_id=participant_id,
+        evidence_record_id=evidence_record_id,
+    )
+    db.add(award)
+    db.flush()
+    return award

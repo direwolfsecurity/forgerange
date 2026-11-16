@@ -217,19 +217,56 @@ def assert_can_write_content(
     )
 
 
-def assert_experience_not_operational(experience) -> None:
+ANCHOR_AWARDED_LOCK_MESSAGE = (
+    "This anchor has awards and is immutable. Copy it to make changes."
+)
+
+
+def anchor_has_awards(db, anchor_id) -> bool:
+    """True once any award exists against the anchor (someone has played it)."""
+    from sqlalchemy import select
+    from app.models.anchor_award import AnchorAward
+
+    return (
+        db.execute(
+            select(AnchorAward.id).where(AnchorAward.anchor_id == anchor_id).limit(1)
+        ).first()
+        is not None
+    )
+
+
+def assert_anchor_not_awarded(db, anchor_id) -> None:
     """
-    Mirrors app/authoring/policy.py's OPERATIONAL_LOCK reasoning: every facet
-    (anchors included) is locked for editing once an experience is
-    operational. compute_authoring_policy expresses this for the UI; this is
-    the server-side enforcement so the API itself refuses the write, not just
-    the frontend hiding the affordance.
+    Evidence-based lock, independent of the experience lifecycle: an anchor
+    with at least one award is frozen — definition, rules and context
+    requirements. Edits go to a copy (POST /api/anchors/{id}/copy) so awards
+    stay traceable to the exact version that produced them. Migration 006
+    enforces the same rule in the database with triggers; this is the API's
+    clean 409 in front of it.
     """
-    if experience.lifecycle_state == "operational":
-        raise HTTPException(
-            status_code=403,
-            detail="Operational experiences are locked for editing.",
-        )
+    if anchor_has_awards(db, anchor_id):
+        raise HTTPException(status_code=409, detail=ANCHOR_AWARDED_LOCK_MESSAGE)
+
+
+EXPERIENCE_LOCK_MESSAGES = {
+    "operational": "Operational experiences are locked for editing.",
+    "archived": "Archived experiences are locked for editing.",
+}
+
+
+def assert_experience_not_locked(experience) -> None:
+    """
+    Server-side lock on authoring writes, so the API itself refuses them
+    rather than relying on the frontend hiding the affordance.
+
+    - operational: mirrors app/authoring/policy.py's OPERATIONAL_LOCK — every
+      facet (anchors included) is locked once an experience is live.
+    - archived: an archived experience is a closed record. To reuse its
+      content, copy it; do not edit it in place (decision 2026-11-16).
+    """
+    message = EXPERIENCE_LOCK_MESSAGES.get(experience.lifecycle_state)
+    if message:
+        raise HTTPException(status_code=403, detail=message)
 
 
 # ============================================================
