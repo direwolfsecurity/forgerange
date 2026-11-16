@@ -572,6 +572,9 @@ rejects those writes is Phase 0e.
 - **Before any public push: `git filter-repo` pass.** History contains
   internal IPs and the dead `yes` keypair (commit 5fda976). The repo is
   private today; do not make it public or mirror it without this.
+  `.env` (database URL, Fernet key) is also tracked and in history: untrack
+  it, include it in the filter-repo pass, and rotate those secrets for
+  production.
 - **Zeek sensor VMs and their template: check for the `yes` public key** in
   `authorized_keys`. Not yet checked; every other host was clear.
 - `venv/` is tracked in git (2,206 files) despite being a build artifact;
