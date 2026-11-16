@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
@@ -8,8 +10,35 @@ import ipaddress
 
 from runtime.proxmox_client import ProxmoxClient
 from runtime.session_allocator import SessionAllocation
+from runtime.session_teardown import SessionTeardownService
 from runtime.traffic_mirror import TrafficMirrorManager
 from runtime.zeek_provisioner import ZeekProvisioner, ZeekSSHConfig
+
+LOG = logging.getLogger(__name__)
+
+
+# Proxmox storage types that support linked (CoW) clones. Anything else
+# (dir/nfs/cifs, etc.) is rejected by the linked-clone preflight rather than
+# left to fail deep inside a Proxmox lvcreate call.
+CLONE_COMPATIBLE_STORAGE_TYPES = {"lvmthin", "zfspool", "rbd"}
+
+# Boot-disk config keys checked, in priority order, when resolving a
+# template's disk storage for the linked-clone preflight. Matches this
+# project's templates, which are single-disk.
+BOOT_DISK_KEYS = ("scsi0", "virtio0", "sata0", "ide0")
+
+# Matches any Proxmox disk-slot config key, used to scan for a cloud-init
+# drive (a disk slot whose value contains "media=cloudinit") regardless of
+# which bus it's attached to.
+DISK_KEY_RE = re.compile(r"^(ide|sata|scsi|virtio)\d+$")
+
+
+class LinkedCloneUnsupportedError(RuntimeError):
+    pass
+
+
+class AgentIPFallbackError(RuntimeError):
+    pass
 
 
 def netmask_to_prefix(netmask: str | None) -> int:
@@ -28,6 +57,7 @@ class ProvisionedVMResult:
     assigned_ip: str | None
     hostname: str | None
     bridge_name: str
+    needs_agent_ip_fallback: bool = False
 
 
 @dataclass(frozen=True)
@@ -71,6 +101,12 @@ class SessionVMAllocationRepository(Protocol):
     def mark_error(self, allocation_id: UUID) -> None:
         ...
 
+    def mark_destroyed(self, allocation_id: UUID) -> None:
+        ...
+
+    def list_for_session(self, session_id: UUID) -> list:
+        ...
+
     def update_runtime_network(
         self,
         allocation_id: UUID,
@@ -99,6 +135,12 @@ class ProxmoxVMRepository(Protocol):
     def update_power_state(self, proxmox_vm_id: UUID, power_state: str) -> None:
         ...
 
+    def get_by_id(self, proxmox_vm_id: UUID):
+        ...
+
+    def mark_unmanaged(self, proxmox_vm_id: UUID) -> None:
+        ...
+
 
 class SessionRepository(Protocol):
     def mark_running(self, session_id: UUID) -> None:
@@ -107,11 +149,20 @@ class SessionRepository(Protocol):
     def mark_error(self, session_id: UUID) -> None:
         ...
 
+    def mark_stopped(self, session_id: UUID) -> None:
+        ...
+
+
+class NetworkBridgeRepository(Protocol):
+    def release_bridge_for_session(self, session_id: UUID) -> int:
+        ...
+
 
 class ProvisioningUnitOfWork(Protocol):
     session_vm_allocations: SessionVMAllocationRepository
     proxmox_vms: ProxmoxVMRepository
     sessions: SessionRepository
+    network_bridges: NetworkBridgeRepository
 
     def commit(self) -> None:
         ...
@@ -138,15 +189,22 @@ class SessionProvisioner:
     - configures Zeek node.cfg over SSH
     - starts Zeek and verifies it is running
     - marks session running
-
-    This version does NOT yet:
-    - destroy partial clones on failure
-    - remove tc mirroring automatically on teardown
+    - on failure, tears down whatever was already provisioned via
+      SessionTeardownService (destroys cloned VMs, removes tc mirrors, frees
+      the network bridge, marks the session errored) instead of leaving it
+      orphaned
     """
 
-    def __init__(self, uow: ProvisioningUnitOfWork, proxmox_client: ProxmoxClient):
+    def __init__(
+        self,
+        uow: ProvisioningUnitOfWork,
+        proxmox_client: ProxmoxClient,
+        *,
+        full_clone: bool = False,
+    ):
         self.uow = uow
         self.proxmox = proxmox_client
+        self.full_clone = full_clone
 
     def provision(self, allocation: SessionAllocation) -> SessionProvisioningResult:
         node_hostname = self.proxmox.discover_node_hostname()
@@ -154,6 +212,7 @@ class SessionProvisioner:
         results: list[ProvisionedVMResult] = []
         start_queue: list[tuple[int, UUID, UUID]] = []
         allocation_ids_by_role: dict[str, UUID] = {}
+        agent_ip_fallbacks: list[dict] = []
 
         planned_vms = self._build_planned_vms(allocation)
 
@@ -165,11 +224,17 @@ class SessionProvisioner:
                 results=results,
                 start_queue=start_queue,
                 allocation_ids_by_role=allocation_ids_by_role,
+                agent_ip_fallbacks=agent_ip_fallbacks,
             )
 
             self._start_vms(
                 node_hostname=node_hostname,
                 start_queue=start_queue,
+            )
+
+            self._apply_agent_ip_fallback(
+                specs=agent_ip_fallbacks,
+                node_hostname=node_hostname,
             )
 
             results = self._bring_up_sensor_and_enable_capture(
@@ -196,10 +261,23 @@ class SessionProvisioner:
         except Exception:
             self.uow.rollback()
             try:
-                self.uow.sessions.mark_error(allocation.session_id)
-                self.uow.commit()
+                SessionTeardownService(self.uow, self.proxmox).teardown_session(
+                    allocation.session_id,
+                    node_hostname=node_hostname,
+                    terminal_state="error",
+                )
             except Exception:
-                self.uow.rollback()
+                LOG.exception(
+                    "Teardown-on-failure also failed for session %s; falling back "
+                    "to marking it errored without cleanup",
+                    allocation.session_id,
+                )
+                try:
+                    self.uow.rollback()
+                    self.uow.sessions.mark_error(allocation.session_id)
+                    self.uow.commit()
+                except Exception:
+                    self.uow.rollback()
             raise
 
     def _build_planned_vms(self, allocation: SessionAllocation) -> list[dict]:
@@ -254,6 +332,7 @@ class SessionProvisioner:
         results: list[ProvisionedVMResult],
         start_queue: list[tuple[int, UUID, UUID]],
         allocation_ids_by_role: dict[str, UUID],
+        agent_ip_fallbacks: list[dict],
     ) -> None:
         for vm in planned_vms:
             template = self.proxmox.find_vm_by_name(
@@ -261,12 +340,45 @@ class SessionProvisioner:
                 node_hostname=node_hostname,
             )
             template_vmid = int(template["vmid"])
+            template_config = self.proxmox.get_vm_config(
+                template_vmid, node_hostname=node_hostname
+            )
+
+            if not self.full_clone:
+                self._preflight_linked_clone(
+                    template, config=template_config, node_hostname=node_hostname
+                )
+
+            needs_agent_ip_fallback = (
+                vm["kind"] in ("participant", "target")
+                and vm["assigned_ip"] is not None
+                and not self._has_cloudinit_drive(template_config)
+            )
 
             new_vmid = self.proxmox.clone_vm(
                 template_vmid=template_vmid,
                 new_name=vm["vm_name"],
                 node_hostname=node_hostname,
-                full=True,
+                full=self.full_clone,
+            )
+
+            if needs_agent_ip_fallback:
+                agent_ip_fallbacks.append(
+                    {
+                        "vmid": new_vmid,
+                        "ip_address": vm["assigned_ip"],
+                        "prefix": netmask_to_prefix(vm["netmask"]),
+                        "gateway": vm["gateway"],
+                    }
+                )
+
+            # Clones inherit `protection` from their template; templates are
+            # deliberately protected, but an ephemeral session clone must not
+            # be, or it can never be destroyed on teardown.
+            self.proxmox.set_vm_protection(
+                new_vmid,
+                protected=False,
+                node_hostname=node_hostname,
             )
 
             proxmox_vm = self.uow.proxmox_vms.create_managed_vm(
@@ -293,6 +405,13 @@ class SessionProvisioner:
             allocation_ids_by_role[vm["role"]] = allocation_row.id
 
             self.uow.session_vm_allocations.mark_cloning(allocation_row.id)
+
+            # Commit immediately: the clone already happened for real on
+            # Proxmox, so its DB record must be durable before the
+            # network-configuration calls below run — if one of those throws,
+            # a later rollback() must not erase the row for a VM that already
+            # exists.
+            self.uow.commit()
 
             if vm["kind"] in ("participant", "target"):
                 self._configure_static_exercise_vm(
@@ -325,10 +444,77 @@ class SessionProvisioner:
                     assigned_ip=vm["assigned_ip"],
                     hostname=vm["hostname"],
                     bridge_name=allocation.network_bridge.name,
+                    needs_agent_ip_fallback=needs_agent_ip_fallback,
                 )
             )
 
-        self.uow.commit()
+            # Commit per-VM (not once at the end of the loop): a clone that
+            # already happened on Proxmox must be durably recorded before
+            # moving to the next VM, so a later failure's rollback can't erase
+            # bookkeeping for VMs that were already created for real.
+            self.uow.commit()
+
+    def _preflight_linked_clone(
+        self,
+        template: dict,
+        *,
+        config: dict,
+        node_hostname: str,
+    ) -> None:
+        if not template.get("template"):
+            raise LinkedCloneUnsupportedError(
+                f"VM '{template.get('name')}' (vmid={template.get('vmid')}) is not "
+                "marked as a Proxmox template; a linked clone requires a template "
+                "source. Use full_clone=True or convert it to a template."
+            )
+
+        template_vmid = int(template["vmid"])
+
+        storage_id = None
+        for key in BOOT_DISK_KEYS:
+            value = config.get(key)
+            if value:
+                storage_id = str(value).split(":", 1)[0]
+                break
+
+        if storage_id is None:
+            raise LinkedCloneUnsupportedError(
+                f"Could not determine boot-disk storage for template "
+                f"'{template.get('name')}' (vmid={template_vmid}) while "
+                f"preflighting a linked clone (checked {BOOT_DISK_KEYS})."
+            )
+
+        storages = self.proxmox.list_node_storage(node_hostname=node_hostname)
+        storage = next(
+            (s for s in storages if s.get("storage") == storage_id),
+            None,
+        )
+
+        if storage is None:
+            raise LinkedCloneUnsupportedError(
+                f"Could not resolve storage '{storage_id}' referenced by template "
+                f"'{template.get('name')}' (vmid={template_vmid}) while "
+                "preflighting a linked clone."
+            )
+
+        storage_type = storage.get("type")
+        if storage_type not in CLONE_COMPATIBLE_STORAGE_TYPES:
+            raise LinkedCloneUnsupportedError(
+                f"Template '{template.get('name')}' (vmid={template_vmid}) disk is "
+                f"on storage '{storage_id}' (type={storage_type}), which does not "
+                f"support linked clones. Supported types: "
+                f"{sorted(CLONE_COMPATIBLE_STORAGE_TYPES)}. Use full_clone=True for "
+                "this template, or move it to thin-provisioned storage."
+            )
+
+    @staticmethod
+    def _has_cloudinit_drive(config: dict) -> bool:
+        for key, value in config.items():
+            if not DISK_KEY_RE.match(key):
+                continue
+            if "media=cloudinit" in str(value):
+                return True
+        return False
 
     def _start_vms(
         self,
@@ -363,7 +549,7 @@ class SessionProvisioner:
         target_results = self._find_target_results(results, allocation)
         sensor_result = self._find_sensor_result(results)
 
-        mirror = TrafficMirrorManager(proxmox_host="pve18")
+        mirror = TrafficMirrorManager(proxmox_host=self.proxmox.ssh_host)
 
         bootstrap_zeek = ZeekProvisioner(
             proxmox=self.proxmox,
@@ -421,6 +607,67 @@ class SessionProvisioner:
         )
 
         return results
+
+    def _apply_agent_ip_fallback(
+        self,
+        *,
+        specs: list[dict],
+        node_hostname: str,
+    ) -> None:
+        """
+        For participant/target clones whose template has no cloud-init drive
+        (set_vm_cloudinit_ipconfig would be a no-op there), set the static IP
+        directly in the guest via the qemu guest agent once it's booted and
+        reachable — the design doc's stated durable primitive for in-guest
+        control.
+        """
+        for spec in specs:
+            self.proxmox.wait_for_guest_agent(spec["vmid"], node_hostname=node_hostname)
+
+            interfaces = self.proxmox.get_guest_network_interfaces(
+                spec["vmid"], node_hostname=node_hostname
+            )
+            iface_name = self._pick_guest_interface_name(interfaces)
+
+            script = (
+                f"ip addr flush dev {iface_name} && "
+                f"ip addr add {spec['ip_address']}/{spec['prefix']} dev {iface_name} && "
+                f"ip link set {iface_name} up"
+            )
+            if spec["gateway"]:
+                script += f" && ip route replace default via {spec['gateway']}"
+
+            pid = self.proxmox.guest_exec(
+                spec["vmid"],
+                ["/bin/bash", "-c", script],
+                node_hostname=node_hostname,
+            )
+            self.proxmox.wait_for_guest_exec(
+                spec["vmid"], pid, node_hostname=node_hostname
+            )
+
+    @staticmethod
+    def _pick_guest_interface_name(
+        interfaces: list[dict],
+        preferred: tuple[str, ...] = ("ens18", "eth0"),
+    ) -> str:
+        by_name = {
+            iface.get("name"): iface
+            for iface in interfaces
+            if isinstance(iface, dict) and iface.get("name")
+        }
+
+        for name in preferred:
+            if name in by_name:
+                return name
+
+        for name in by_name:
+            if name != "lo":
+                return name
+
+        raise AgentIPFallbackError(
+            "Guest agent reported no usable non-loopback network interface"
+        )
 
     def _persist_sensor_management_ip(
         self,

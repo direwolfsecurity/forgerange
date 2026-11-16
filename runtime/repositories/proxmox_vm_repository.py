@@ -30,6 +30,81 @@ class ProxmoxVMRepository:
     def __init__(self, db: Session):
         self.db = db
 
+    def get_by_id(self, proxmox_vm_id: UUID) -> ProxmoxVMRecord | None:
+        sql = text(
+            """
+            SELECT
+                id,
+                node_id,
+                vm_id,
+                ct_id,
+                vm_type,
+                name,
+                hostname,
+                role,
+                power_state,
+                is_managed,
+                created_at,
+                updated_at
+            FROM forgerange.proxmox_vms
+            WHERE id = :proxmox_vm_id
+            LIMIT 1
+            """
+        )
+
+        row = self.db.execute(
+            sql,
+            {"proxmox_vm_id": proxmox_vm_id},
+        ).mappings().first()
+
+        if row is None:
+            return None
+
+        return self._row_to_record(row)
+
+    def list_managed_for_node(self, node_id: UUID) -> list[ProxmoxVMRecord]:
+        sql = text(
+            """
+            SELECT
+                id,
+                node_id,
+                vm_id,
+                ct_id,
+                vm_type,
+                name,
+                hostname,
+                role,
+                power_state,
+                is_managed,
+                created_at,
+                updated_at
+            FROM forgerange.proxmox_vms
+            WHERE node_id = :node_id
+              AND is_managed = TRUE
+            ORDER BY created_at
+            """
+        )
+
+        rows = self.db.execute(
+            sql,
+            {"node_id": node_id},
+        ).mappings().all()
+
+        return [self._row_to_record(row) for row in rows]
+
+    def mark_unmanaged(self, proxmox_vm_id: UUID) -> None:
+        sql = text(
+            """
+            UPDATE forgerange.proxmox_vms
+            SET
+                is_managed = FALSE,
+                power_state = 'destroyed',
+                updated_at = now()
+            WHERE id = :proxmox_vm_id
+            """
+        )
+        self.db.execute(sql, {"proxmox_vm_id": proxmox_vm_id})
+
     def get_by_node_and_vm_id(
         self,
         *,

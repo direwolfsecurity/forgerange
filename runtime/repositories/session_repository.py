@@ -16,8 +16,8 @@ from runtime.session_allocator import (
 )
 
 
-NON_TERMINAL_STATES = ("starting", "running", "stopping")
-ALL_SESSION_STATES = ("starting", "running", "stopping", "stopped", "error")
+NON_TERMINAL_STATES = ("queued", "starting", "running", "stopping")
+ALL_SESSION_STATES = ("queued", "starting", "running", "stopping", "stopped", "error")
 
 
 class SessionRepository:
@@ -50,7 +50,8 @@ class SessionRepository:
                 participant_id,
                 state,
                 proxmox_node_id,
-                created_at
+                created_at,
+                started_at
             FROM forgerange.experience_sessions
             WHERE participant_id = :participant_id
               AND state IN :non_terminal_states
@@ -78,7 +79,8 @@ class SessionRepository:
                 participant_id,
                 state,
                 proxmox_node_id,
-                created_at
+                created_at,
+                started_at
             FROM forgerange.experience_sessions
             WHERE id = :session_id
             LIMIT 1
@@ -107,7 +109,8 @@ class SessionRepository:
                 participant_id,
                 state,
                 proxmox_node_id,
-                created_at
+                created_at,
+                started_at
             FROM forgerange.experience_sessions
             WHERE participant_id = :participant_id
             ORDER BY created_at DESC
@@ -124,6 +127,44 @@ class SessionRepository:
             return None
 
         return self._row_to_record(row)
+
+    def list_stale_claims(
+        self,
+        proxmox_node_id: UUID,
+        staleness_threshold_s: int,
+    ) -> list[ExperienceSessionRecord]:
+        """
+        Sessions claimed (moved queued -> starting) more than
+        staleness_threshold_s seconds ago and still 'starting' — a worker
+        that died mid-provision. See runtime/reconciler.py's
+        reclaim_stale_claims.
+        """
+        sql = text(
+            """
+            SELECT
+                id,
+                experience_id,
+                participant_id,
+                state,
+                proxmox_node_id,
+                created_at,
+                started_at
+            FROM forgerange.experience_sessions
+            WHERE proxmox_node_id = :proxmox_node_id
+              AND state = 'starting'
+              AND queue_claimed_at IS NOT NULL
+              AND queue_claimed_at < now() - make_interval(secs => :staleness_threshold_s)
+            ORDER BY queue_claimed_at
+            """
+        )
+        rows = self.db.execute(
+            sql,
+            {
+                "proxmox_node_id": proxmox_node_id,
+                "staleness_threshold_s": staleness_threshold_s,
+            },
+        ).mappings().all()
+        return [self._row_to_record(row) for row in rows]
 
     # ---------------------------------------------------------
     # Write helpers
@@ -163,7 +204,8 @@ class SessionRepository:
                 participant_id,
                 state,
                 proxmox_node_id,
-                created_at
+                created_at,
+                started_at
             """
         )
 
@@ -185,6 +227,154 @@ class SessionRepository:
             ) from exc
 
         return self._row_to_record(row)
+
+    def create_queued_session(
+        self,
+        *,
+        experience_id: UUID,
+        participant_id: UUID,
+        proxmox_node_id: UUID,
+    ) -> ExperienceSessionRecord:
+        """
+        Create a new session row in 'queued'. The partial unique index
+        (experience_sessions_active_participant_uidx, migration 005) is what
+        actually enforces "one active session per participant" — this method
+        just surfaces that as AllocationConflictError instead of a raw
+        IntegrityError.
+        """
+        sql = text(
+            """
+            INSERT INTO forgerange.experience_sessions (
+                experience_id,
+                participant_id,
+                state,
+                proxmox_node_id
+            )
+            VALUES (
+                :experience_id,
+                :participant_id,
+                'queued',
+                :proxmox_node_id
+            )
+            RETURNING
+                id,
+                experience_id,
+                participant_id,
+                state,
+                proxmox_node_id,
+                created_at,
+                started_at
+            """
+        )
+
+        try:
+            row = self.db.execute(
+                sql,
+                {
+                    "experience_id": experience_id,
+                    "participant_id": participant_id,
+                    "proxmox_node_id": proxmox_node_id,
+                },
+            ).mappings().one()
+
+        except IntegrityError as exc:
+            raise AllocationConflictError(
+                "Could not create session row. "
+                "This participant already has an active session "
+                "(experience_sessions_active_participant_uidx)."
+            ) from exc
+
+        return self._row_to_record(row)
+
+    def claim_next_queued(
+        self,
+        proxmox_node_id: UUID,
+    ) -> ExperienceSessionRecord | None:
+        """
+        Atomically claim the oldest queued session for a node, subject to
+        the node's max_concurrent_sessions cap, and move it to 'starting'.
+
+        FOR UPDATE SKIP LOCKED (same primitive as
+        NetworkBridgeRepository.get_available_bridge_for_node) protects the
+        claimed row from being claimed twice. That alone doesn't protect the
+        *capacity count* though — two workers could both see "5 of 6 active"
+        and both claim a 6th. pg_advisory_xact_lock, scoped to this node,
+        serializes exactly that check; it releases automatically when the
+        caller commits (or rolls back) the transaction this call runs in.
+
+        Returns None if there's nothing queued, or the node is at capacity.
+        """
+        self.db.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext(:node_id))"),
+            {"node_id": str(proxmox_node_id)},
+        )
+
+        sql = text(
+            """
+            WITH cap AS (
+                SELECT max_concurrent_sessions
+                FROM forgerange.proxmox_nodes
+                WHERE id = :proxmox_node_id
+            ), active_count AS (
+                SELECT count(*) AS n
+                FROM forgerange.experience_sessions
+                WHERE proxmox_node_id = :proxmox_node_id
+                  AND state IN ('starting', 'running', 'stopping')
+            ), next_queued AS (
+                SELECT id
+                FROM forgerange.experience_sessions
+                WHERE proxmox_node_id = :proxmox_node_id
+                  AND state = 'queued'
+                ORDER BY created_at
+                FOR UPDATE SKIP LOCKED
+                LIMIT 1
+            )
+            UPDATE forgerange.experience_sessions
+            SET state = 'starting', queue_claimed_at = now()
+            WHERE id = (
+                SELECT id FROM next_queued
+                WHERE (SELECT n FROM active_count) < (SELECT max_concurrent_sessions FROM cap)
+            )
+            RETURNING
+                id,
+                experience_id,
+                participant_id,
+                state,
+                proxmox_node_id,
+                created_at,
+                started_at
+            """
+        )
+
+        row = self.db.execute(
+            sql,
+            {"proxmox_node_id": proxmox_node_id},
+        ).mappings().first()
+
+        if row is None:
+            return None
+
+        return self._row_to_record(row)
+
+    def count_ahead_in_queue(
+        self,
+        proxmox_node_id: UUID,
+        created_at: datetime,
+    ) -> int:
+        sql = text(
+            """
+            SELECT count(*) AS n
+            FROM forgerange.experience_sessions
+            WHERE proxmox_node_id = :proxmox_node_id
+              AND state = 'queued'
+              AND created_at < :created_at
+            """
+        )
+        row = self.db.execute(
+            sql,
+            {"proxmox_node_id": proxmox_node_id, "created_at": created_at},
+        ).mappings().one()
+        return int(row["n"])
 
     def mark_running(self, session_id: UUID) -> None:
         sql = text(
@@ -254,4 +444,5 @@ class SessionRepository:
             state=row["state"],
             proxmox_node_id=row["proxmox_node_id"],
             created_at=row["created_at"],
+            started_at=row["started_at"],
         )

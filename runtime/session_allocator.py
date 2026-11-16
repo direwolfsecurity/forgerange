@@ -102,6 +102,7 @@ class ExperienceSessionRecord:
     state: str
     proxmox_node_id: UUID | None
     created_at: datetime
+    started_at: datetime | None = None
 
 
 class SessionRepository(Protocol):
@@ -171,19 +172,7 @@ class SessionAllocator:
                 f"Participant already has an active session: {existing_session.id}"
             )
 
-        bridge_record = self.uow.network_bridges.get_available_bridge_for_node(
-            self.default_node_id
-        )
-
-        if bridge_record is None:
-            raise NoAvailableNetworkBridgeError(
-                f"No available network bridge for node {self.default_node_id}"
-            )
-
-        if bridge_record.state != "available":
-            raise AllocationConflictError(
-                f"Bridge {bridge_record.name} is not in available state"
-            )
+        bridge_record = self._get_available_bridge(self.default_node_id)
 
         try:
             session_record = self.uow.sessions.create_starting_session(
@@ -191,22 +180,94 @@ class SessionAllocator:
                 participant_id=participant_id,
                 proxmox_node_id=self.default_node_id,
             )
-
-            allocated = self.uow.network_bridges.allocate_bridge(
-                bridge_id=bridge_record.id,
-                session_id=session_record.id,
-            )
-            if not allocated:
-                raise AllocationConflictError(
-                    f"Bridge {bridge_record.name} could not be reserved atomically"
-                )
-
+            self._reserve_bridge(bridge_record, session_record.id)
             self.uow.commit()
-
         except Exception:
             self.uow.rollback()
             raise
 
+        return self._build_allocation(
+            plan,
+            session_id=session_record.id,
+            experience_id=experience_id,
+            participant_id=participant_id,
+            proxmox_node_id=self.default_node_id,
+            allocated_at=session_record.created_at,
+            bridge_record=bridge_record,
+        )
+
+    def allocate_for_existing_session(
+        self,
+        session_record: ExperienceSessionRecord,
+    ) -> SessionAllocation:
+        """
+        Build a SessionAllocation for a session that already exists and has
+        already been claimed (queued -> starting) elsewhere — e.g. by
+        SessionRepository.claim_next_queued via the queue worker. Same
+        config-load + bridge-reservation allocate() does, minus creating the
+        session row (it already exists, and is already 'starting').
+        """
+        loader = ConfigLoader(session_record.experience_id)
+        loader.validate_profiles()
+        plan = loader.build_deployment_plan()
+
+        bridge_record = self._get_available_bridge(session_record.proxmox_node_id)
+
+        try:
+            self._reserve_bridge(bridge_record, session_record.id)
+            self.uow.commit()
+        except Exception:
+            self.uow.rollback()
+            raise
+
+        return self._build_allocation(
+            plan,
+            session_id=session_record.id,
+            experience_id=session_record.experience_id,
+            participant_id=session_record.participant_id,
+            proxmox_node_id=session_record.proxmox_node_id,
+            allocated_at=session_record.created_at,
+            bridge_record=bridge_record,
+        )
+
+    def _get_available_bridge(self, proxmox_node_id: UUID) -> ReservedNetworkBridge:
+        bridge_record = self.uow.network_bridges.get_available_bridge_for_node(
+            proxmox_node_id
+        )
+
+        if bridge_record is None:
+            raise NoAvailableNetworkBridgeError(
+                f"No available network bridge for node {proxmox_node_id}"
+            )
+
+        if bridge_record.state != "available":
+            raise AllocationConflictError(
+                f"Bridge {bridge_record.name} is not in available state"
+            )
+
+        return bridge_record
+
+    def _reserve_bridge(self, bridge_record, session_id: UUID) -> None:
+        allocated = self.uow.network_bridges.allocate_bridge(
+            bridge_id=bridge_record.id,
+            session_id=session_id,
+        )
+        if not allocated:
+            raise AllocationConflictError(
+                f"Bridge {bridge_record.name} could not be reserved atomically"
+            )
+
+    def _build_allocation(
+        self,
+        plan,
+        *,
+        session_id: UUID,
+        experience_id: UUID,
+        participant_id: UUID,
+        proxmox_node_id: UUID,
+        allocated_at,
+        bridge_record,
+    ) -> SessionAllocation:
         participant = AllocatedVM(
             role=plan.participant.role,
             template_name=plan.participant.template_name,
@@ -246,11 +307,11 @@ class SessionAllocator:
         )
 
         return SessionAllocation(
-            session_id=session_record.id,
+            session_id=session_id,
             experience_id=experience_id,
             participant_id=participant_id,
-            proxmox_node_id=self.default_node_id,
-            allocated_at=session_record.created_at,
+            proxmox_node_id=proxmox_node_id,
+            allocated_at=allocated_at,
             network_bridge=ReservedNetworkBridge(
                 id=bridge_record.id,
                 proxmox_node_id=bridge_record.proxmox_node_id,

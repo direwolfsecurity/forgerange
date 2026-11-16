@@ -5,6 +5,7 @@ from __future__ import annotations
 from app.db import SessionLocal
 from runtime.repositories.network_bridge_repository import NetworkBridgeRepository
 from runtime.repositories.session_repository import SessionRepository
+from runtime.repositories.session_event_repository import SessionEventRepository
 from runtime.repositories.session_vm_allocation_repository import (
     SessionVMAllocationRepository,
 )
@@ -17,6 +18,7 @@ class RuntimeUnitOfWork:
         self.network_bridges = NetworkBridgeRepository(self.db)
         self.session_vm_allocations = SessionVMAllocationRepository(self.db)
         self.proxmox_vms = ProxmoxVMRepository(self.db)
+        self.session_events = SessionEventRepository(self.db)
     def commit(self) -> None:
         self.db.commit()
 

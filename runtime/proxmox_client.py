@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Optional
+from urllib.parse import quote
 import time
 
 import requests
@@ -98,6 +99,14 @@ class ProxmoxClient:
 
     def _base_api_url(self) -> str:
         return str(self.node_record["api_url"]).rstrip("/")
+
+    @property
+    def ssh_host(self) -> str:
+        """
+        The SSH-reachable address for this node (for TrafficMirrorManager),
+        as opposed to the Proxmox API's cluster node name used in API paths.
+        """
+        return str(self.node_record["ip_address"])
 
     def _login(self) -> ProxmoxAuth:
         """
@@ -248,6 +257,17 @@ class ProxmoxClient:
         node = self._node(node_hostname)
         return dict(self._get(f"nodes/{node}/qemu/{vmid}/config") or {})
 
+    def list_node_storage(
+        self,
+        *,
+        node_hostname: Optional[str] = None,
+    ) -> list[dict[str, Any]]:
+        """
+        GET /nodes/{node}/storage
+        """
+        node = self._node(node_hostname)
+        return list(self._get(f"nodes/{node}/storage") or [])
+
     # ------------------------------------------------------------------
     # Guest agent helpers
     # ------------------------------------------------------------------
@@ -276,6 +296,36 @@ class ProxmoxClient:
             return []
 
         return []
+
+    def wait_for_guest_agent(
+        self,
+        vmid: int,
+        *,
+        node_hostname: Optional[str] = None,
+        poll_interval_s: float = 2.0,
+        timeout_s: int = 60,
+    ) -> list[dict[str, Any]]:
+        """
+        Wait until qemu-guest-agent is reachable at all (unlike
+        wait_for_guest_ipv4_address, this does not require an IP to already
+        be assigned — used before we set the IP ourselves via guest_exec).
+        """
+        deadline = time.monotonic() + timeout_s
+        last_error: Exception | None = None
+
+        while time.monotonic() < deadline:
+            try:
+                return self.get_guest_network_interfaces(
+                    vmid, node_hostname=node_hostname
+                )
+            except Exception as exc:
+                last_error = exc
+
+            time.sleep(poll_interval_s)
+
+        raise ProxmoxAPIError(
+            f"Timed out waiting for guest agent on VM {vmid}. Last error: {last_error}"
+        )
 
     def get_guest_ipv4_address(
         self,
@@ -319,6 +369,130 @@ class ProxmoxClient:
                     return str(ip)
 
         return None
+
+    def guest_exec(
+        self,
+        vmid: int,
+        command: list[str],
+        *,
+        node_hostname: Optional[str] = None,
+    ) -> int:
+        """
+        POST /nodes/{node}/qemu/{vmid}/agent/exec
+
+        Runs directly, not in a shell — pass ["/bin/bash", "-c", "..."] for
+        redirection/chaining, per the PVE 8+ agent/exec contract. Returns pid.
+        """
+        node = self._node(node_hostname)
+        data = self._post(
+            f"nodes/{node}/qemu/{vmid}/agent/exec",
+            data={"command": command},
+        )
+        return int((data or {}).get("pid"))
+
+    def guest_exec_status(
+        self,
+        vmid: int,
+        pid: int,
+        *,
+        node_hostname: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """
+        GET /nodes/{node}/qemu/{vmid}/agent/exec-status
+        """
+        node = self._node(node_hostname)
+        return dict(
+            self._get(f"nodes/{node}/qemu/{vmid}/agent/exec-status?pid={pid}") or {}
+        )
+
+    def wait_for_guest_exec(
+        self,
+        vmid: int,
+        pid: int,
+        *,
+        node_hostname: Optional[str] = None,
+        poll_interval_s: float = 0.5,
+        timeout_s: int = 30,
+    ) -> dict[str, Any]:
+        node = self._node(node_hostname)
+        deadline = time.monotonic() + timeout_s
+
+        while time.monotonic() < deadline:
+            status = self.guest_exec_status(vmid, pid, node_hostname=node)
+            if status.get("exited"):
+                exitcode = status.get("exitcode")
+                if exitcode not in (0, None):
+                    raise ProxmoxAPIError(
+                        f"Guest exec pid={pid} on VM {vmid} exited with "
+                        f"exitcode={exitcode}: {status}"
+                    )
+                return status
+
+            time.sleep(poll_interval_s)
+
+        raise ProxmoxAPIError(
+            f"Timed out waiting for guest exec pid={pid} on VM {vmid}"
+        )
+
+    def guest_file_read(
+        self,
+        vmid: int,
+        path: str,
+        *,
+        node_hostname: Optional[str] = None,
+    ) -> str:
+        """
+        GET /nodes/{node}/qemu/{vmid}/agent/file-read
+
+        The agent caps file-read at 16 MiB and truncates past that. Raise
+        rather than silently return a partial file — a truncated conn.log is
+        worse than no conn.log, since a translator would parse it as
+        complete.
+        """
+        node = self._node(node_hostname)
+        data = self._get(
+            f"nodes/{node}/qemu/{vmid}/agent/file-read?file={quote(path, safe='')}"
+        )
+
+        if not isinstance(data, dict):
+            raise ProxmoxAPIError(
+                f"Unexpected agent file-read response for {path} on VM {vmid}: {data}"
+            )
+
+        if data.get("truncated"):
+            raise ProxmoxAPIError(
+                f"Guest file {path} on VM {vmid} exceeds the agent's 16 MiB "
+                "file-read cap and was truncated"
+            )
+
+        return str(data.get("content", ""))
+
+    def get_console_ticket(
+        self,
+        vmid: int,
+        *,
+        node_hostname: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """
+        POST /nodes/{node}/qemu/{vmid}/vncproxy (websocket=1)
+
+        Mints a short-lived, single-use ticket for the noVNC websocket
+        console. Returns {"ticket", "port", "upid", "user", ...}. Callers
+        should mint a fresh ticket per connection rather than caching one —
+        PVE vnc tickets are meant for one websocket handshake, not reuse.
+        """
+        node = self._node(node_hostname)
+        data = self._post(
+            f"nodes/{node}/qemu/{vmid}/vncproxy",
+            data={"websocket": 1},
+        )
+
+        if not isinstance(data, dict) or not data.get("ticket"):
+            raise ProxmoxAPIError(
+                f"Unexpected vncproxy response for VM {vmid}: {data}"
+            )
+
+        return data
 
     # ------------------------------------------------------------------
     # Task handling
@@ -632,4 +806,24 @@ class ProxmoxClient:
             node_hostname=node_hostname,
             wait_after_s=wait_after_s,
             name=name,
+        )
+
+    def set_vm_protection(
+        self,
+        vmid: int,
+        *,
+        protected: bool,
+        node_hostname: Optional[str] = None,
+        wait_after_s: float = 0.0,
+    ) -> None:
+        """
+        Clones inherit the `protection` flag from their template. Templates
+        are deliberately protected; ephemeral session clones must not be, or
+        destroy_vm can never remove them.
+        """
+        self.update_vm_config(
+            vmid,
+            node_hostname=node_hostname,
+            wait_after_s=wait_after_s,
+            protection=1 if protected else 0,
         )

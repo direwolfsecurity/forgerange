@@ -173,6 +173,40 @@ class SessionVMAllocationRepository:
 
         return [self._row_to_record(row) for row in rows]
 
+    def get_by_proxmox_vm_id(
+        self,
+        proxmox_vm_id: UUID,
+    ) -> SessionVMAllocationRecord | None:
+        sql = text(
+            """
+            SELECT
+                id,
+                session_id,
+                proxmox_vm_id,
+                role,
+                template_name,
+                bridge_name,
+                assigned_ip,
+                hostname,
+                provision_state,
+                created_at,
+                updated_at
+            FROM forgerange.session_vm_allocations
+            WHERE proxmox_vm_id = :proxmox_vm_id
+            LIMIT 1
+            """
+        )
+
+        row = self.db.execute(
+            sql,
+            {"proxmox_vm_id": proxmox_vm_id},
+        ).mappings().first()
+
+        if row is None:
+            return None
+
+        return self._row_to_record(row)
+
     def get_by_session_and_role(
         self,
         session_id: UUID,
