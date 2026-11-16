@@ -7,7 +7,8 @@
       "Bash(grep -E \"forgerange.py|experience_lifecycle|session_vm|session_provisioner|^frontend/|StatusBadge|ValidationSummary|^.gitignore$|experiences_admin\")",
       "Bash(git commit -q -m ' *)",
       "Bash(grep -rinE \"^#{1,4}.*module|modules?:\" docs/)",
-      "Bash(timeout 90 bash scripts/check_all.sh)"
+      "Bash(timeout 90 bash scripts/check_all.sh)",
+      "Bash(python3 -c ' *)"
     ]
   }
 }
