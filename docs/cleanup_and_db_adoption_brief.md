@@ -700,12 +700,10 @@ Everything is committed and pushed; the working tree is clean.
 
 Waiting on the user:
 
-1. **Restart `forgerange.service`** to put the session-view fix (3cf0a47)
-   live. The backend was last restarted before that commit.
-2. **Delete the 11 NULL-org drafts** (SQL was given in the session:
-   `DELETE … WHERE org_id IS NULL AND name = 'Framework Test Experience'
-   AND lifecycle_state = 'draft' AND created_at::date = '2026-01-31'`,
-   expect 11).
+1. ~~Restart `forgerange.service`~~ — done 2026-11-16; the session-view
+   fix (3cf0a47) is live.
+2. ~~Delete the 11 NULL-org drafts~~ — done 2026-11-16; no experience has
+   a NULL `org_id` now (72 remain).
 3. **Review migration 007** on branch `global-exp/007-schema`, including
    whether events and participants stay in it. Then: apply, re-dump
    `schema.sql`, merge, restart (code and migration together).
