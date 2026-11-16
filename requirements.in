@@ -1,0 +1,25 @@
+# Direct runtime dependencies. Edit this file, then regenerate the pinned
+# requirements.txt:
+#
+#   pip install pip-tools
+#   pip-compile --strip-extras --output-file=requirements.txt requirements.in
+#   pip-compile --strip-extras --output-file=requirements-dev.txt requirements-dev.in
+#
+# Install with: pip install -r requirements.txt   (never from this file)
+
+fastapi
+uvicorn[standard]
+websockets
+sqlalchemy
+psycopg2-binary
+pydantic[email]
+# Needed by FastAPI for UploadFile (team image upload); not imported directly.
+python-multipart
+python-dotenv
+python-jose[cryptography]
+passlib[bcrypt]
+cryptography
+requests
+urllib3
+httpx
+pillow
