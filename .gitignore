@@ -100,3 +100,7 @@ backend/__pycache__/
 backend/.mypy_cache/
 backend/.pytest_cache/
 
+
+# --- Stray ssh keypair (ssh-keygen prompt answered "yes"); never commit ---
+/yes
+/yes.pub
