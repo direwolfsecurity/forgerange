@@ -26,7 +26,7 @@ from app.core.security import get_current_user, require_same_org
 from app.core.policies import (
     assert_can_read_content,
     assert_can_write_content,
-    assert_experience_not_operational,
+    assert_experience_not_locked,
     assert_anchor_not_awarded,
 )
 from app.models.anchor import Anchor
@@ -102,7 +102,7 @@ def create_anchor_context_requirement(
 
     anchor, exp = _load_anchor_and_experience(db, anchor_id)
     require_same_org(exp.org_id, current_user)
-    assert_experience_not_operational(exp)
+    assert_experience_not_locked(exp)
     assert_anchor_not_awarded(db, anchor.id)
 
     requirement = AnchorContextRequirement(
@@ -144,7 +144,7 @@ def delete_anchor_context_requirement(
 
     anchor, exp = _load_anchor_and_experience(db, requirement.anchor_id)
     require_same_org(exp.org_id, current_user)
-    assert_experience_not_operational(exp)
+    assert_experience_not_locked(exp)
     assert_anchor_not_awarded(db, anchor.id)
 
     db.delete(requirement)

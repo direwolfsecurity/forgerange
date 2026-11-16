@@ -104,9 +104,11 @@ def get_anchor_progress_summary(
 
     require_same_org(exp.org_id, current_user)
 
+    # Anchors are counted per lineage (root_anchor_id), not per version: a
+    # retired v1 and the v2 that replaced it are one anchor, and awards on
+    # both are one award.
     total_anchors = db.execute(
-        select(func.count())
-        .select_from(Anchor)
+        select(func.count(func.distinct(Anchor.root_anchor_id)))
         .where(Anchor.experience_id == experience_id)
     ).scalar_one()
 
@@ -121,7 +123,7 @@ def get_anchor_progress_summary(
 
     awarded_q = (
         select(
-            func.count(AnchorAward.id),
+            func.count(func.distinct(Anchor.root_anchor_id)),
             func.min(AnchorAward.awarded_at),
             func.max(AnchorAward.awarded_at),
         )

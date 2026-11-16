@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Text, Boolean, DateTime, ForeignKey, Integer
+from sqlalchemy import Text, Boolean, DateTime, FetchedValue, ForeignKey, Integer
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -50,6 +50,17 @@ class Anchor(Base):
         Integer,
         nullable=False,
         default=1,
+    )
+
+    # The original at the start of the copy chain; an original is its own
+    # root. Set by a database trigger on insert (never by the app) and fixed
+    # afterwards. Skill credit is counted per root, so awards on several
+    # versions of one anchor are one credit.
+    root_anchor_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("forgerange.anchors.id"),
+        nullable=False,
+        server_default=FetchedValue(),
     )
 
     # --- Truth-layer bindings (ALREADY IN DB) ---

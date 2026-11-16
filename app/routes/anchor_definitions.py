@@ -17,7 +17,7 @@ from app.core.security import (
 from app.core.policies import (
     assert_can_read_content,
     assert_can_write_content,
-    assert_experience_not_operational,
+    assert_experience_not_locked,
     assert_anchor_not_awarded,
     anchor_has_awards,
 )
@@ -96,7 +96,7 @@ def create_anchor_definition(
         raise HTTPException(status_code=400, detail="Unknown experience_id")
 
     require_same_org(exp.org_id, current_user)
-    assert_experience_not_operational(exp)
+    assert_experience_not_locked(exp)
 
     exists = db.execute(
         select(Anchor.id).where(
@@ -139,7 +139,7 @@ def update_anchor_definition(
         raise HTTPException(status_code=404, detail="Experience not found")
 
     require_same_org(exp.org_id, current_user)
-    assert_experience_not_operational(exp)
+    assert_experience_not_locked(exp)
 
     changes = data.model_dump(exclude_unset=True)
 
@@ -192,7 +192,7 @@ def copy_anchor_definition(
         raise HTTPException(status_code=404, detail="Experience not found")
 
     require_same_org(exp.org_id, current_user)
-    assert_experience_not_operational(exp)
+    assert_experience_not_locked(exp)
 
     if not original.enabled:
         raise HTTPException(
@@ -274,7 +274,7 @@ def delete_anchor_definition(
         raise HTTPException(status_code=404, detail="Experience not found")
 
     require_same_org(exp.org_id, current_user)
-    assert_experience_not_operational(exp)
+    assert_experience_not_locked(exp)
     assert_anchor_not_awarded(db, anchor.id)
 
     # A later version points back at this one; lineage must not be broken.

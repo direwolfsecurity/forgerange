@@ -20,6 +20,32 @@ DREYFUS_ORDER: List[str] = [
 ]
 
 
+# One credit per anchor lineage.
+#
+# An anchor with awards is immutable; editing it makes a copy (v2) that
+# shares the original's root_anchor_id. A participant can therefore hold an
+# award on v1 and another on v2 of what is, for skill purposes, the same
+# anchor. Both rows stay in anchor_awards as evidence. For counting, only the
+# earliest award per (participant, root) is credited: the v1 award stands and
+# the same anchor cannot be re-earned on a later version.
+#
+# Every query in this module that counts awards reads them through this.
+# Requires :pid.
+CREDITED_AWARDS_SQL = """
+    SELECT DISTINCT ON (a.root_anchor_id)
+           aa.id,
+           aa.anchor_id,
+           aa.evidence_record_id,
+           aa.awarded_at,
+           a.root_anchor_id,
+           a.key AS anchor_key
+    FROM anchor_awards aa
+    JOIN anchors a ON a.id = aa.anchor_id
+    WHERE aa.participant_id = :pid
+    ORDER BY a.root_anchor_id, aa.awarded_at ASC, aa.id ASC
+"""
+
+
 # =========================================================
 # Public API
 # =========================================================
@@ -31,16 +57,7 @@ def evaluate_anchor_award(anchor_award_id: UUID) -> None:
     """
     db = SessionLocal()
     try:
-        award = _load_anchor_award(db, anchor_award_id)
-        if not award:
-            return
-
-        _evaluate_for_participant(
-            db,
-            participant_id=award["participant_id"],
-            anchor_id=award["anchor_id"],
-            context={},  # context added in later steps
-        )
+        evaluate_anchor_award_in(db, anchor_award_id)
     finally:
         db.close()
 
@@ -52,25 +69,58 @@ def rebuild_participant_skills(participant_id: UUID) -> None:
     """
     db = SessionLocal()
     try:
-        awards = db.execute(
-            text("""
-                SELECT id, anchor_id
-                FROM anchor_awards
-                WHERE participant_id = :pid
-                ORDER BY awarded_at ASC
-            """),
-            {"pid": participant_id},
-        ).mappings().all()
-
-        for award in awards:
-            _evaluate_for_participant(
-                db,
-                participant_id=participant_id,
-                anchor_id=award["anchor_id"],
-                context={},  # context added in later steps
-            )
+        rebuild_participant_skills_in(db, participant_id)
     finally:
         db.close()
+
+
+def evaluate_anchor_award_in(db: Session, anchor_award_id: UUID) -> None:
+    """evaluate_anchor_award on a caller-supplied session."""
+    award = _load_anchor_award(db, anchor_award_id)
+    if not award:
+        return
+
+    # Evaluate against the credited award of this award's lineage, which may
+    # be an earlier one on a previous version. A later-version award thus
+    # grants nothing its lineage had not already earned.
+    credited = db.execute(
+        text(f"""
+            WITH credited AS ({CREDITED_AWARDS_SQL})
+            SELECT c.anchor_id
+            FROM credited c
+            JOIN anchors this ON this.root_anchor_id = c.root_anchor_id
+            WHERE this.id = :anchor_id
+        """),
+        {"pid": award["participant_id"], "anchor_id": award["anchor_id"]},
+    ).mappings().one()
+
+    _evaluate_for_participant(
+        db,
+        participant_id=award["participant_id"],
+        anchor_id=credited["anchor_id"],
+        context={},  # context added in later steps
+    )
+
+
+def rebuild_participant_skills_in(db: Session, participant_id: UUID) -> None:
+    """rebuild_participant_skills on a caller-supplied session."""
+    awards = db.execute(
+        text(f"""
+            WITH credited AS ({CREDITED_AWARDS_SQL})
+            SELECT id, anchor_id
+            FROM credited
+            ORDER BY awarded_at ASC, id ASC
+        """),
+        {"pid": participant_id},
+    ).mappings().all()
+
+    for award in awards:
+        _evaluate_for_participant(
+            db,
+            participant_id=participant_id,
+            anchor_id=award["anchor_id"],
+            context={},  # context added in later steps
+        )
 
 
 # =========================================================
@@ -201,16 +251,22 @@ def _rules_satisfied(
 
     rd = rule["rule_definition"] or {}
 
-    # Threshold: distinct targets
+    # Threshold: distinct targets. The target instance comes from the
+    # evidence record behind the award (anchor_awards has no such column).
     if "min_distinct_target_instances" in rd:
         count = db.execute(
-            text("""
-                SELECT COUNT(DISTINCT aa.target_instance_id)
-                FROM anchor_awards aa
-                JOIN anchor_context_requirements acr
-                  ON acr.anchor_id = aa.anchor_id
-                WHERE aa.participant_id = :pid
-                  AND acr.skill_id = :skill_id
+            text(f"""
+                WITH credited AS ({CREDITED_AWARDS_SQL})
+                SELECT COUNT(DISTINCT er.target_instance_id)
+                FROM credited c
+                JOIN evidence_records er
+                  ON er.id = c.evidence_record_id
+                WHERE EXISTS (
+                    SELECT 1
+                    FROM anchor_context_requirements acr
+                    WHERE acr.anchor_id = c.anchor_id
+                      AND acr.skill_id = :skill_id
+                )
             """),
             {"pid": participant_id, "skill_id": skill_id},
         ).scalar()
@@ -223,11 +279,9 @@ def _rules_satisfied(
         required = set(rd["required_anchors"])
 
         rows = db.execute(
-            text("""
-                SELECT a.key
-                FROM anchor_awards aa
-                JOIN anchors a ON a.id = aa.anchor_id
-                WHERE aa.participant_id = :pid
+            text(f"""
+                WITH credited AS ({CREDITED_AWARDS_SQL})
+                SELECT anchor_key FROM credited
             """),
             {"pid": participant_id},
         ).all()
@@ -289,16 +343,21 @@ def _update_progress_state(
             SELECT
                 :pid,
                 :sid,
-                MAX(dreyfus_level)
+                -- Highest by Dreyfus order, not alphabetically.
+                (CAST(:levels AS text[]))[
+                    MAX(array_position(CAST(:levels AS text[]), dreyfus_level))
+                ]
             FROM skill_assertions
             WHERE participant_id = :pid
               AND skill_id = :sid
+            -- No assertion yet (rules not met): record nothing.
+            HAVING COUNT(*) > 0
             ON CONFLICT (participant_id, skill_id)
             DO UPDATE SET
                 highest_eligible_level = EXCLUDED.highest_eligible_level,
                 last_evaluated_at = now()
         """),
-        {"pid": participant_id, "sid": skill_id},
+        {"pid": participant_id, "sid": skill_id, "levels": DREYFUS_ORDER},
     )
 
     db.commit()

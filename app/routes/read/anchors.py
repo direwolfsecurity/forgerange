@@ -65,9 +65,19 @@ def get_anchor_progress(
 
         FROM anchors a
 
-        LEFT JOIN anchor_awards aa
-            ON aa.anchor_id = a.id
-           AND aa.participant_id = :participant_id
+        -- The participant's award for this anchor's lineage: the earliest
+        -- one on any version. An award earned on a retired version stands
+        -- for the version that replaced it, and is never shown twice.
+        LEFT JOIN LATERAL (
+            SELECT x.id, x.awarded_at, x.evidence_record_id
+            FROM anchor_awards x
+            JOIN anchors v
+              ON v.id = x.anchor_id
+            WHERE v.root_anchor_id = a.root_anchor_id
+              AND x.participant_id = :participant_id
+            ORDER BY x.awarded_at ASC, x.id ASC
+            LIMIT 1
+        ) aa ON TRUE
 
         LEFT JOIN evidence_records er
             ON er.id = aa.evidence_record_id

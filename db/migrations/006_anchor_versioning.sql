@@ -11,8 +11,13 @@
 -- Four changes:
 --
 -- 1. Lineage on anchors: source_anchor_id (the anchor this one was copied
---    from) and version (1 for an original; source.version + 1 for a copy
---    that replaces it in the same experience).
+--    from), version (1 for an original; source.version + 1 for a copy
+--    that replaces it in the same experience) and root_anchor_id (the
+--    original at the start of the chain; an original is its own root).
+--    root_anchor_id is what skill credit is counted by: every version of an
+--    anchor shares one root, so an award on v1 and another on v2 are one
+--    credit, not two. The database sets it on insert and refuses to let it
+--    or source_anchor_id change afterwards.
 --
 -- 2. Key uniqueness moves from every anchor to ENABLED anchors only. A copy
 --    takes over the original's key and the original is retired
@@ -39,13 +44,15 @@
 --
 -- Existing data (checked 2026-11-16): 5 anchors, none disabled, no duplicate
 -- (experience_id, key); 2 awards on 2 anchors. Every existing anchor becomes
--- version 1 with no source. Nothing is rewritten.
+-- version 1 with no source and itself as root. No existing column is
+-- rewritten.
 
 -- ---------------------------------------------------------------------------
 -- 1. Lineage
 -- ---------------------------------------------------------------------------
 ALTER TABLE forgerange.anchors
   ADD COLUMN source_anchor_id uuid,
+  ADD COLUMN root_anchor_id uuid,
   ADD COLUMN version integer NOT NULL DEFAULT 1,
   ADD CONSTRAINT anchors_source_anchor_id_fkey
     FOREIGN KEY (source_anchor_id) REFERENCES forgerange.anchors(id)
@@ -53,8 +60,66 @@ ALTER TABLE forgerange.anchors
   ADD CONSTRAINT anchors_version_check CHECK (version >= 1),
   ADD CONSTRAINT anchors_source_not_self_check CHECK (source_anchor_id <> id);
 
+-- Every existing anchor is an original, so it is its own root.
+UPDATE forgerange.anchors SET root_anchor_id = id;
+
+-- NO ACTION, not RESTRICT: an original references itself here, and RESTRICT
+-- would stop it ever being deleted. Deleting an original that still has
+-- copies is already blocked by anchors_source_anchor_id_fkey.
+ALTER TABLE forgerange.anchors
+  ALTER COLUMN root_anchor_id SET NOT NULL,
+  ADD CONSTRAINT anchors_root_anchor_id_fkey
+    FOREIGN KEY (root_anchor_id) REFERENCES forgerange.anchors(id)
+    ON DELETE NO ACTION,
+  ADD CONSTRAINT anchors_root_matches_source_check
+    CHECK ((source_anchor_id IS NULL) = (root_anchor_id = id));
+
 CREATE INDEX ix_anchors_source_anchor
   ON forgerange.anchors (source_anchor_id);
+
+CREATE INDEX ix_anchors_root_anchor
+  ON forgerange.anchors (root_anchor_id);
+
+-- The root is derived, never supplied: an original is its own root, a copy
+-- inherits its source's. Whatever the INSERT passes is overwritten. After
+-- that, lineage is fixed for the life of the row.
+CREATE FUNCTION forgerange.anchors_set_lineage() RETURNS trigger
+  LANGUAGE plpgsql
+AS $$
+DECLARE
+  source_root uuid;
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.source_anchor_id IS NULL THEN
+      NEW.root_anchor_id := NEW.id;
+    ELSE
+      SELECT root_anchor_id INTO source_root
+        FROM forgerange.anchors
+       WHERE id = NEW.source_anchor_id;
+      IF source_root IS NULL THEN
+        RAISE EXCEPTION 'source anchor % does not exist', NEW.source_anchor_id
+          USING ERRCODE = 'foreign_key_violation';
+      END IF;
+      NEW.root_anchor_id := source_root;
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF NEW.id <> OLD.id
+     OR NEW.source_anchor_id IS DISTINCT FROM OLD.source_anchor_id
+     OR NEW.root_anchor_id IS DISTINCT FROM OLD.root_anchor_id THEN
+    RAISE EXCEPTION
+      'anchor % lineage (id, source_anchor_id, root_anchor_id) cannot change',
+      OLD.id
+      USING ERRCODE = 'restrict_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER anchors_set_lineage
+  BEFORE INSERT OR UPDATE ON forgerange.anchors
+  FOR EACH ROW EXECUTE FUNCTION forgerange.anchors_set_lineage();
 
 -- ---------------------------------------------------------------------------
 -- 2. One ENABLED anchor per (experience, key)
