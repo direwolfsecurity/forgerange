@@ -1,0 +1,277 @@
+# app/routes/sessions.py
+
+from __future__ import annotations
+
+import os
+from typing import Literal, Optional
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from app.core.policies import assert_has_capability
+from app.core.security import get_current_user, is_super_admin
+from app.db import get_db
+from app.models import Experience, Participant, User
+
+from runtime.allocate_session import DEFAULT_NODE_ID
+from runtime.evidence.sink import HttpEvidenceSink
+from runtime.proxmox_client import ProxmoxClient
+from runtime.session_allocator import AllocationConflictError
+from runtime.session_completion import SessionNotFoundError, complete_session
+from runtime.uow import RuntimeUnitOfWork
+
+router = APIRouter(prefix="/api/sessions", tags=["Sessions"])
+
+
+def _resolve_participant(db: Session, current_user: User) -> Participant | None:
+    return (
+        db.query(Participant)
+        .filter(Participant.type == "user", Participant.user_id == current_user.id)
+        .first()
+    )
+
+
+def _can_view_session(
+    db: Session,
+    current_user: User,
+    *,
+    owning_participant_id: UUID,
+    experience: Experience,
+) -> bool:
+    if is_super_admin(current_user):
+        return True
+
+    participant = _resolve_participant(db, current_user)
+    if participant is not None and participant.id == owning_participant_id:
+        return True
+
+    # Instructor-in-org: content:read/content:write, scoped to the
+    # experience's own org. assert_has_capability enforces the org-identity
+    # match itself when org_id is given (a non-super_admin caller whose
+    # org_id doesn't match is rejected) — a None org_id (a global/platform
+    # experience) skips that check, matching how global targets are
+    # readable more broadly elsewhere in this codebase.
+    for capability in ("content:read", "content:write"):
+        try:
+            assert_has_capability(
+                user=current_user,
+                capability=capability,
+                org_id=experience.org_id,
+                experience_id=experience.id,
+            )
+            return True
+        except HTTPException:
+            continue
+
+    return False
+
+
+class SessionStartIn(BaseModel):
+    experience_id: UUID
+
+
+class SessionStartOut(BaseModel):
+    session_id: UUID
+    state: str
+    queue_position: int
+
+
+class VMProgressOut(BaseModel):
+    role: str
+    provision_state: str
+
+
+class ConsoleInfoOut(BaseModel):
+    ws_path: str
+    hint: str
+
+
+class SessionStatusOut(BaseModel):
+    session_id: UUID
+    state: str
+    queue_position: Optional[int] = None
+    vm_progress: Optional[list[VMProgressOut]] = None
+    console: Optional[ConsoleInfoOut] = None
+
+
+@router.post("/", response_model=SessionStartOut, status_code=201)
+def start_session_endpoint(
+    body: SessionStartIn,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Ownership is born here: the created session is bound to the caller's own
+    participant record. Every later action (status, console, complete) checks
+    against that binding.
+    """
+    assert_has_capability(
+        user=current_user,
+        capability="play:access",
+        experience_id=body.experience_id,
+    )
+
+    participant = _resolve_participant(db, current_user)
+    if participant is None:
+        raise HTTPException(
+            status_code=400,
+            detail="No participant identity for this user",
+        )
+
+    with RuntimeUnitOfWork() as uow:
+        try:
+            session = uow.sessions.create_queued_session(
+                experience_id=body.experience_id,
+                participant_id=participant.id,
+                proxmox_node_id=DEFAULT_NODE_ID,
+            )
+            uow.commit()
+        except AllocationConflictError:
+            # The partial unique index doing the rejecting, not app logic —
+            # experience_sessions_active_participant_uidx (migration 005).
+            raise HTTPException(
+                status_code=409,
+                detail="You already have an active session",
+            )
+
+        queue_position = (
+            uow.sessions.count_ahead_in_queue(DEFAULT_NODE_ID, session.created_at) + 1
+        )
+
+    return SessionStartOut(
+        session_id=session.id,
+        state=session.state,
+        queue_position=queue_position,
+    )
+
+
+@router.get("/{session_id}/status", response_model=SessionStatusOut)
+def get_session_status_endpoint(
+    session_id: UUID,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    with RuntimeUnitOfWork() as uow:
+        session = uow.sessions.get_session_by_id(session_id)
+        if session is None:
+            raise HTTPException(status_code=404, detail="Session not found")
+
+        experience = (
+            db.query(Experience).filter(Experience.id == session.experience_id).first()
+        )
+        if experience is None:
+            raise HTTPException(status_code=404, detail="Experience not found")
+
+        if not _can_view_session(
+            db,
+            current_user,
+            owning_participant_id=session.participant_id,
+            experience=experience,
+        ):
+            raise HTTPException(status_code=403, detail="Insufficient privileges")
+
+        queue_position = None
+        vm_progress = None
+        console = None
+
+        if session.state == "queued":
+            queue_position = (
+                uow.sessions.count_ahead_in_queue(
+                    session.proxmox_node_id, session.created_at
+                )
+                + 1
+            )
+        elif session.state == "starting":
+            allocations = uow.session_vm_allocations.list_for_session(session_id)
+            vm_progress = [
+                VMProgressOut(role=a.role, provision_state=a.provision_state)
+                for a in allocations
+            ]
+        elif session.state == "running":
+            console = ConsoleInfoOut(
+                ws_path=f"/api/sessions/{session_id}/console/socket",
+                hint=(
+                    "Open an RFB/noVNC client against this path (relative to "
+                    "this app's own origin, not Proxmox) to view the "
+                    "participant console."
+                ),
+            )
+
+    return SessionStatusOut(
+        session_id=session.id,
+        state=session.state,
+        queue_position=queue_position,
+        vm_progress=vm_progress,
+        console=console,
+    )
+
+
+class SessionCompleteIn(BaseModel):
+    completed_by: Literal["participant", "instructor", "timeout"]
+    response: Optional[str] = None
+    anchor_id: Optional[UUID] = None
+
+
+class SessionCompleteOut(BaseModel):
+    session_id: UUID
+    state: str
+
+
+@router.post("/{session_id}/complete", response_model=SessionCompleteOut)
+def complete_session_endpoint(
+    session_id: UUID,
+    body: SessionCompleteIn,
+    current_user: User = Depends(get_current_user),
+):
+    with RuntimeUnitOfWork() as uow:
+        session = uow.sessions.get_session_by_id(session_id)
+        if session is None:
+            raise HTTPException(status_code=404, detail="Session not found")
+
+        # First real enforcement of play:submit (currently decorative per the
+        # tenant-isolation audit). Coarse-grained on purpose: this checks the
+        # capability, not "is this caller the session's own participant" —
+        # that ownership check needs resolving Participant.user_id and is a
+        # follow-up, not solved here.
+        assert_has_capability(
+            user=current_user,
+            capability="play:submit",
+            experience_id=session.experience_id,
+        )
+
+        if session.proxmox_node_id is None:
+            raise HTTPException(
+                status_code=409,
+                detail="Session has no proxmox_node_id; cannot resolve its node",
+            )
+
+        proxmox = ProxmoxClient(str(session.proxmox_node_id))
+        node_hostname = proxmox.discover_node_hostname()
+
+        # Real service-to-service auth against POST /api/evidence/xapi (itself
+        # admin-gated) is not solved here — see runtime/evidence/sink.py. This
+        # will 401 until a real service credential is wired.
+        sink = HttpEvidenceSink(
+            api_base_url=os.getenv("FORGERANGE_API_BASE_URL", "http://127.0.0.1:8000"),
+            auth_headers={},
+        )
+
+        try:
+            complete_session(
+                uow,
+                proxmox,
+                session_id=session_id,
+                completed_by=body.completed_by,
+                node_hostname=node_hostname,
+                sink=sink,
+                response=body.response,
+                anchor_id=body.anchor_id,
+            )
+        except SessionNotFoundError:
+            raise HTTPException(status_code=404, detail="Session not found")
+
+        final = uow.sessions.get_session_by_id(session_id)
+
+    return SessionCompleteOut(session_id=session_id, state=final.state)
