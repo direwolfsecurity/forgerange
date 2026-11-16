@@ -554,11 +554,31 @@ rejects those writes is Phase 0e.
 - **Phase 0 pre-work**, each step gated on approval:
   - 0a — commit the sessions slice. **Done** (commits above).
   - 0b — this record and `CLAUDE.md` brought up to date. **Done.**
-  - 0c — bump `next`/`eslint-config-next` to 16.4.6 and `zod` to latest;
-    build in an isolated copy; production restart on approval.
+  - 0c — bump `next`/`eslint-config-next` to 16.4.6 and `zod` to 4.6.7.
+    Built and smoke-tested in an isolated copy (build + type-check clean).
+    **Production deploy pending approval.** Side effect: the newer
+    `eslint-plugin-react-hooks` (7.1.1) reports 18 `set-state-in-effect`
+    errors that the old version did not, so `check:frontend` fails after the
+    bump until that rule is set to `warn` or the pages are fixed.
   - 0d — release layout separating the dev checkout from what systemd
-    serves. Plan only.
+    serves, plus systemd units for the session worker and reconciler.
+    Plan only.
   - 0e — backend test: anchor writes against an operational experience must
-    be rejected. Report result; do not fix.
-- Zeek sensor SSH-key check; 925 tracked `__pycache__` files to untrack;
-  dev-host hardening script for production lockdown.
+    be rejected. **Done, passes.** All seven anchor/rule/context-requirement
+    write routes return 403 (`app/tests/anchors/test_anchors_operational_lock.py`).
+  - 0f — `ExperienceOut` gains `lifecycle_state`, `org_id`, `updated_at`
+    (backend is the authority; the restart generates types from
+    `/openapi.json`). Diff awaiting review.
+- **Before any public push: `git filter-repo` pass.** History contains
+  internal IPs and the dead `yes` keypair (commit 5fda976). The repo is
+  private today; do not make it public or mirror it without this.
+- **Zeek sensor VMs and their template: check for the `yes` public key** in
+  `authorized_keys`. Not yet checked; every other host was clear.
+- `venv/` is tracked in git (2,206 files) despite being a build artifact;
+  untrack it. (`__pycache__` was untracked 2026-11-16.)
+- `PUT /api/experiences/{id}` reads `payload.org_id`, which
+  `ExperienceUpdate` does not define — it raises `AttributeError` (500) on
+  every call. Found during 0f, not fixed.
+- The operational lock covers `operational` only; anchor writes against an
+  `archived` experience are still accepted. Decide whether that is intended.
+- Dev-host hardening script for production lockdown.
