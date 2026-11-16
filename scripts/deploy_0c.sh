@@ -24,8 +24,10 @@
 #        scripts/deploy_0c.sh --check     steps 1-2 only; no sudo needed
 #   sudo scripts/deploy_0c.sh --rollback  put the previous build back
 #
-# After a good deploy the previous build stays in frontend/.next.pre0c and
-# frontend/node_modules.pre0c (both git-ignored) until you delete them.
+# After a good deploy the previous build stays in .frontend-pre0c/ at the repo
+# root (git-ignored) until you delete it. It is kept OUTSIDE frontend/ on
+# purpose: tsconfig includes every .ts file under frontend/ except
+# node_modules, so a backup left inside it gets type-checked by the build.
 
 set -euo pipefail
 umask 002
@@ -39,7 +41,7 @@ VAR="NEXT_PUBLIC_API_BASE_URL"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 FE="$REPO/frontend"
 OWNER="$(stat -c %U "$FE")"
-BACKUP_SUFFIX="pre0c"
+BACKUP="$REPO/.frontend-pre0c"
 STAGE=""
 STOPPED=0
 
@@ -131,13 +133,14 @@ wait_for_port() {
 restore_previous() {
   local d
   for d in .next node_modules; do
-    [ -e "$FE/$d.$BACKUP_SUFFIX" ] || die "no frontend/$d.$BACKUP_SUFFIX to restore. Nothing was changed by this step."
+    [ -e "$BACKUP/$d" ] || die "no $BACKUP/$d to restore. Nothing was changed by this step."
   done
   systemctl stop "$SERVICE" || true
+  rm -rf "$BACKUP/failed"
+  mkdir "$BACKUP/failed"
   for d in .next node_modules; do
-    rm -rf "$FE/$d.failed"
-    [ -e "$FE/$d" ] && mv "$FE/$d" "$FE/$d.failed"
-    mv "$FE/$d.$BACKUP_SUFFIX" "$FE/$d"
+    [ -e "$FE/$d" ] && mv "$FE/$d" "$BACKUP/failed/$d"
+    mv "$BACKUP/$d" "$FE/$d"
   done
   systemctl start "$SERVICE"
   if wait_for_port && [ "$(http_code "http://127.0.0.1:$PORT/login")" = "200" ]; then
@@ -145,7 +148,7 @@ restore_previous() {
   else
     die "previous build restored but /login is not answering. Check: journalctl -u $SERVICE -n 50"
   fi
-  rm -rf "$FE/.next.failed" "$FE/node_modules.failed"
+  rm -rf "$BACKUP"
 }
 
 on_exit() {
@@ -192,11 +195,10 @@ $(as_owner git -C "$REPO" status --short -- frontend)"
 
   if [ "$MODE" = "deploy" ]; then
     systemctl cat "$SERVICE" >/dev/null 2>&1 || die "$SERVICE not found."
-    for d in .next node_modules; do
-      [ ! -e "$FE/$d.$BACKUP_SUFFIX" ] \
-        || die "frontend/$d.$BACKUP_SUFFIX already exists from an earlier run. Delete it (if the current site is good) or run --rollback."
-    done
-    ok "$SERVICE exists; no leftover backups"
+    [ ! -e "$BACKUP" ] \
+      || die "$BACKUP already exists from an earlier run. Delete it (if the current site is good) or run --rollback."
+    [ "$(stat -c %d "$REPO")" = "$(stat -c %d "$FE")" ] || die "repo root and frontend/ are on different filesystems."
+    ok "$SERVICE exists; no leftover backup"
   fi
 }
 
@@ -219,9 +221,10 @@ deploy() {
   say "3. Stop $SERVICE and set the current build aside"
   systemctl stop "$SERVICE"
   STOPPED=1
-  mv "$FE/.next" "$FE/.next.$BACKUP_SUFFIX"
-  mv "$FE/node_modules" "$FE/node_modules.$BACKUP_SUFFIX"
-  ok "previous build kept in frontend/.next.$BACKUP_SUFFIX and frontend/node_modules.$BACKUP_SUFFIX"
+  as_owner mkdir "$BACKUP"
+  mv "$FE/.next" "$BACKUP/.next"
+  mv "$FE/node_modules" "$BACKUP/node_modules"
+  ok "previous build kept in $BACKUP"
 
   say "4. npm ci and build in place"
   ( cd "$FE" && as_owner npm ci --no-audit --no-fund )
@@ -246,7 +249,7 @@ deploy() {
   cat <<EOF
     Check in a browser: log in, open an event, open /sessions/play.
     If something is wrong:   sudo $0 --rollback
-    Once you are satisfied:  rm -rf "$FE/.next.$BACKUP_SUFFIX" "$FE/node_modules.$BACKUP_SUFFIX"
+    Once you are satisfied:  rm -rf "$BACKUP"
 EOF
 }
 
@@ -258,7 +261,7 @@ case "$MODE" in
     ;;
   --rollback)
     [ "$(id -u)" -eq 0 ] || die "run with sudo."
-    say "Rollback: restoring frontend/.next.$BACKUP_SUFFIX and frontend/node_modules.$BACKUP_SUFFIX"
+    say "Rollback: restoring the build kept in $BACKUP"
     restore_previous
     echo "    package.json on disk still says $WANT_NEXT; the running site is the previous build."
     ;;

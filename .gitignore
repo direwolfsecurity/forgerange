@@ -106,3 +106,6 @@ backend/.pytest_cache/
 # --- Stray ssh keypair (ssh-keygen prompt answered "yes"); never commit ---
 /yes
 /yes.pub
+
+# previous frontend build kept by scripts/deploy_0c.sh
+/.frontend-pre0c/

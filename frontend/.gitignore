@@ -40,9 +40,3 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
-
-# previous build kept by scripts/deploy_0c.sh
-/.next.pre0c/
-/node_modules.pre0c/
-/.next.failed/
-/node_modules.failed/
