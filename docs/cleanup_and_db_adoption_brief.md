@@ -563,16 +563,25 @@ rejects those writes is Phase 0e.
   - 0d — release layout: a fresh clone from origin per release (no
     dependency on a dev checkout; other sites deploy from GitHub), plus
     systemd units for the session worker and reconciler. Plan only.
-    Prerequisite found: `requirements.txt` is 10 unpinned names and omits
-    direct dependencies (`httpx`, `Pillow`, `pytest`); a
-    fresh clone cannot reproduce the venv until it is pinned.
-  - 0e — operational lock test: **Done, passes** (all seven anchor write
-    routes return 403). Decision 2026-11-16: the real rule is
-    **evidence-based** — once any award exists against an anchor it is
-    immutable and edits go to a copy with lineage; the operational lock
-    stays as well. Design proposed, not built. Note for that work:
-    `anchor_awards.anchor_id` is `ON DELETE CASCADE`, so deleting an anchor
-    today silently deletes its awards.
+    Prerequisite **done** (65f7e1b): `requirements.in` (direct imports) and
+    `requirements-dev.in` compiled with pip-tools into pinned
+    `requirements.txt` / `requirements-dev.txt`, pinned to the versions the
+    working venv ran. A fresh venv from them passes app (132) and runtime
+    (53) tests.
+  - 0e — operational lock test: **Done, passes.** Evidence-based lock
+    (decision 2026-11-16): once any award exists against an anchor it is
+    immutable; edits go to a copy with lineage (`source_anchor_id`,
+    `version`), the copy takes the key and the original is retired; the
+    operational lock stays. **Built on branch `phase0/anchor-versioning`**
+    (migration 006 with DB triggers, 409 guard on all write routes,
+    `POST /api/anchors/{id}/copy`, version shown in the completion view,
+    17 new tests). Verified against a scratch PostgreSQL 16 built from
+    `db/schema.sql` + 006. **Not merged; migration 006 not applied.**
+    Order: apply 006 (old code is compatible with the migrated DB) →
+    re-dump `schema.sql` → merge code → restart backend.
+    Open question: `skill_evaluator` reads `anchor_awards` per anchor id, so
+    a participant awarded on v1 and again on v2 of the same key may count
+    twice. Not examined.
   - 0f — `ExperienceOut` returns `lifecycle_state` (enum), `org_id`,
     `updated_at`. **Done** (113b44e). `updated_at` is row last-modified time:
     the model attribute is misnamed `lifecycle_updated_at` but carries
@@ -580,19 +589,43 @@ rejects those writes is Phase 0e.
     `experience_lifecycle_transitions.occurred_at`.
   - 0g — `PUT /api/experiences/{id}` AttributeError fixed with endpoint
     tests. **Done** (82310e4).
-- **Before any public push: `git filter-repo` pass.** History contains
-  internal IPs and the dead `yes` keypair (commit 5fda976). The repo is
-  private today; do not make it public or mirror it without this.
-  `.env` (database password, JWT secret, Fernet key, LRS credentials) was
-  tracked until 2026-11-16 (e372557) and is in history, as is
-  `runtime/test.py`, a tracked scratch script that prints the Fernet key.
-  Include `.env` in the filter-repo pass and rotate all of those secrets
-  for production.
+- **0h — history scrub with `git filter-repo`, last step of Phase 0**
+  (decision 2026-11-16: now, not at publication; force push approved).
+  Removes `.env`, `yes`/`yes.pub`, `venv/`, `__pycache__`, `runtime/test.py`
+  from all history and replaces internal IPs/hostnames. Prerequisite: the
+  IP replacement also rewrites current files, and five functional files
+  hardcode dev addresses (`app/main.py` CORS origin, `app/routes/evidence.py`
+  LRS URL, `frontend/next.config.ts` rewrite, `frontend/lib/api/client.ts`
+  fallback, `runtime/reset_experience_lab.py`, `reset_forgerange_frontend.sh`)
+  — these must read from env/config first or the scrub breaks the running
+  system. All secrets in history stay compromised regardless: rotate.
 - **Zeek sensor VMs and their template: check for the `yes` public key** in
   `authorized_keys`. Not yet checked; every other host was clear.
 - The operational lock covers `operational` only; anchor writes against an
   `archived` experience are still accepted. Decide whether that is intended.
 - Dev-host hardening script for production lockdown.
+- **Classroom / production deployment generates every secret fresh**: DB
+  password, `JWT_SECRET`, Fernet key, LRS credentials, Proxmox credential.
+  Nothing is carried over from this dev host. The Proxmox password is
+  replaced by an **API token** per the provisioning design, which also
+  removes the root password from `proxmox_nodes`.
+- Backlog: encrypt `public.lrs_connections.client_secret` with Fernet (it is
+  plaintext today); fold into the MultiFernet work below.
+- `db/schema.sql` does not build a database from scratch: it references a
+  `mitre` schema that is not in the dump (9 view errors), and it contains
+  `\restrict` meta-commands that older `psql` 16.x rejects. Fine as a drift
+  reference; a fresh-site install needs a bootstrap path (0d).
+- **Phase 1, static-export evaluation:** `NEXT_PUBLIC_*` values are baked in
+  at build time, so every site must build its own frontend. That is an
+  argument for `output: 'export'` plus a runtime `config.json` (one build,
+  many sites). Include in the evaluation.
+- **Global experiences** (requirement 2026-11-16, plan awaiting approval):
+  one experience serves every org, following the global-targets pattern
+  (`org_id IS NULL`); super_admin-only writes; org copies with lineage;
+  evidence stays org-scoped. Facts that shape it: 11 of 80 experiences
+  already have `org_id NULL` and would become global the moment the rule
+  ships; `fk_experiences_org` is `ON DELETE SET NULL`, so deleting an org
+  would turn its experiences global. Schema goes in migration 007.
 
 ## Fernet key rotation plan (report only, 2026-11-16)
 
