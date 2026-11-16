@@ -119,3 +119,109 @@ def test_player_with_no_participant_and_no_capability_cannot_view(db: Session):
         )
         is False
     )
+
+
+# ---------------------------------------------------------------------------
+# Global experiences (org_id is None): scoped by the session participant's
+# org. A None org_id used to skip the org check, so any instructor anywhere
+# could open any session on a global experience.
+# ---------------------------------------------------------------------------
+
+def _org(db: Session) -> Organization:
+    org = Organization(name=f"org-{uuid4()}")
+    db.add(org)
+    db.flush()
+    return org
+
+
+def _player_session_owner(db: Session, org_id) -> Participant:
+    """A user participant as the app creates them: org on the user only."""
+    player = _real_user(db, role=RoleType.player, org_id=org_id)
+    return _real_participant(db, user_id=player.id)
+
+
+def test_global_experience_other_org_instructor_cannot_view(db: Session):
+    org_a, org_b = _org(db), _org(db)
+    owner = _player_session_owner(db, org_b.id)
+    instructor = _real_user(db, role=RoleType.instructor, org_id=org_a.id)
+
+    assert (
+        _can_view_session(
+            db,
+            instructor,
+            owning_participant_id=owner.id,
+            experience=FakeExperience(org_id=None),
+        )
+        is False
+    )
+
+
+def test_global_experience_same_org_instructor_can_view(db: Session):
+    org = _org(db)
+    owner = _player_session_owner(db, org.id)
+    instructor = _real_user(db, role=RoleType.instructor, org_id=org.id)
+
+    assert (
+        _can_view_session(
+            db,
+            instructor,
+            owning_participant_id=owner.id,
+            experience=FakeExperience(org_id=None),
+        )
+        is True
+    )
+
+
+def test_global_experience_uses_participant_org_when_it_is_set(db: Session):
+    org_a, org_b = _org(db), _org(db)
+    npc = Participant(type="org-npc", org_id=org_b.id)
+    db.add(npc)
+    db.flush()
+
+    for org, expected in ((org_a, False), (org_b, True)):
+        instructor = _real_user(db, role=RoleType.instructor, org_id=org.id)
+        assert (
+            _can_view_session(
+                db,
+                instructor,
+                owning_participant_id=npc.id,
+                experience=FakeExperience(org_id=None),
+            )
+            is expected
+        )
+
+
+def test_global_experience_unknown_or_orgless_participant_is_not_viewable(
+    db: Session,
+):
+    org = _org(db)
+    instructor = _real_user(db, role=RoleType.instructor, org_id=org.id)
+    orgless_owner = _player_session_owner(db, None)
+
+    for participant_id in (uuid4(), orgless_owner.id):
+        assert (
+            _can_view_session(
+                db,
+                instructor,
+                owning_participant_id=participant_id,
+                experience=FakeExperience(org_id=None),
+            )
+            is False
+        )
+
+
+def test_global_experience_owner_and_super_admin_still_can_view(db: Session):
+    org = _org(db)
+    player = _real_user(db, role=RoleType.player, org_id=org.id)
+    owner = _real_participant(db, user_id=player.id)
+    experience = FakeExperience(org_id=None)
+
+    assert _can_view_session(
+        db, player, owning_participant_id=owner.id, experience=experience
+    )
+    assert _can_view_session(
+        db,
+        make_user(RoleType.super_admin),
+        owning_participant_id=owner.id,
+        experience=experience,
+    )

@@ -47,18 +47,29 @@ def _can_view_session(
     if participant is not None and participant.id == owning_participant_id:
         return True
 
-    # Instructor-in-org: content:read/content:write, scoped to the
-    # experience's own org. assert_has_capability enforces the org-identity
-    # match itself when org_id is given (a non-super_admin caller whose
-    # org_id doesn't match is rejected) — a None org_id (a global/platform
-    # experience) skips that check, matching how global targets are
-    # readable more broadly elsewhere in this codebase.
+    # Instructor-in-org: content:read/content:write.
+    #
+    # Org-owned experience: scoped to the experience's org
+    # (assert_has_capability rejects a caller from another org).
+    #
+    # Global experience (org_id is None): there is no experience org to
+    # check, so the session is scoped by whose it is. The caller must be in
+    # the same org as the session's participant. Without this, a None org_id
+    # skipped the org check altogether and an instructor in any org could
+    # open any session on a global experience.
+    scope_org_id = experience.org_id
+    if scope_org_id is None:
+        owner_org_id = _participant_org_id(db, owning_participant_id)
+        if owner_org_id is None or owner_org_id != current_user.org_id:
+            return False
+        scope_org_id = owner_org_id
+
     for capability in ("content:read", "content:write"):
         try:
             assert_has_capability(
                 user=current_user,
                 capability=capability,
-                org_id=experience.org_id,
+                org_id=scope_org_id,
                 experience_id=experience.id,
             )
             return True
@@ -66,6 +77,23 @@ def _can_view_session(
             continue
 
     return False
+
+
+def _participant_org_id(db: Session, participant_id: UUID) -> UUID | None:
+    """
+    The org a participant belongs to. participants.org_id is not filled in
+    for user participants today, so fall back to the linked user's org.
+    """
+    participant = db.get(Participant, participant_id)
+    if participant is None:
+        return None
+    if participant.org_id is not None:
+        return participant.org_id
+    if participant.user_id is not None:
+        user = db.get(User, participant.user_id)
+        if user is not None:
+            return user.org_id
+    return None
 
 
 class SessionStartIn(BaseModel):
