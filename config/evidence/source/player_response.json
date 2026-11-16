@@ -1,0 +1,17 @@
+{
+  "schema_version": "1.0",
+  "object_type": "evidence_source",
+  "source_id": "player_response",
+  "emits": "player_response",
+  "access": {
+    "method": "direct_value",
+    "format": "single_value"
+  },
+  "field_map": {
+    "response_text": "value"
+  },
+  "descriptor_map": {},
+  "verb_iri": "https://w3id.org/xapi/forgerange/verbs/responded",
+  "object_iri_template": "forgerange://session/{session_id}/response",
+  "description": "The participant's completion response, captured verbatim and provided directly (not pulled from a guest artifact)"
+}

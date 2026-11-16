@@ -1,0 +1,26 @@
+{
+  "schema_version": "1.0",
+  "object_type": "evidence_source",
+  "source_id": "zeek_conn",
+  "emits": "network_connection",
+  "access": {
+    "method": "guest_agent_file_read",
+    "path": "/opt/zeek/logs/current/conn.log",
+    "format": "zeek_tsv"
+  },
+  "field_map": {
+    "timestamp": "ts",
+    "source_ip": "id.orig_h",
+    "destination_ip": "id.resp_h",
+    "destination_port": "id.resp_p",
+    "protocol": "proto"
+  },
+  "descriptor_map": {
+    "duration_s": "duration",
+    "bytes_orig": "orig_bytes",
+    "bytes_resp": "resp_bytes"
+  },
+  "verb_iri": "https://w3id.org/xapi/forgerange/verbs/connected",
+  "object_iri_template": "forgerange://network/{destination_ip}:{destination_port}",
+  "description": "Zeek conn.log observations, pulled via qemu guest agent file-read from the sensor VM"
+}

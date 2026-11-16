@@ -1,0 +1,11 @@
+{
+  "schema_version": "1.0",
+  "object_type": "evidence_schema",
+  "evidence_type": "player_response",
+  "fields": {
+    "timestamp": "datetime",
+    "response_text": "string"
+  },
+  "immutable": true,
+  "description": "Verbatim participant completion response, captured as evidence and never string-compared against a reference answer"
+}
