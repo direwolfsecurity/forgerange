@@ -130,11 +130,8 @@ def update_experience(
     for field, value in data.items():
         setattr(exp, field, value)
 
-    if payload.org_id is not None and not is_super_admin(current_user):
-        raise HTTPException(
-            status_code=403,
-            detail="Only platform admins may reassign experience organization",
-        )
+    # ExperienceUpdate carries no org_id, so this endpoint cannot reassign an
+    # experience to another organization (an `org_id` in the body is ignored).
 
     db.commit()
     db.refresh(exp)
