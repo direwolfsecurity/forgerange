@@ -427,3 +427,138 @@ nav/affordance gating, avoiding the trap where an absent event/experience
 context would hide capabilities like `event:manage` from an instructor with no
 event selected. Fine-grained per-resource gating stays in per-resource policy
 responses (compute_authoring_policy).
+
+---
+
+# STATUS — updated 2026-11-16
+
+Catch-up entry. The record above stops at Frontend Tier A (2026-07-04); the
+work below landed after it and was previously recorded only in commit messages.
+
+## Completed since Tier A (2026-07-03 → 07-04)
+
+| Commit(s) | Landed |
+|-----------|--------|
+| `c93ada2` | **Frontend Tier B, B.0** — competition-surface design foundation: `comp-*` tokens in `globals.css`, primitives in `frontend/components/competition/` (`Panel`, `HexBadge`, `ActRail`, `StatusPill`, `SectionHead`, `DimensionStrip`). Built from a prose spec; the mockup file did not exist yet. |
+| `0c2b2c7`, `3c9d064` | **Tier B, B.1** — `/events` list + detail, enroll-team dialog. |
+| `152ac82` | **Pillar 1, targets** — capability-gated target authoring UI; `content:read`/`content:write` enforced on `/api/targets`. |
+| `323025e` | Instructors granted `content:write`. |
+| `1bd4e4b`, `0d5748f` | **Pillar 1, anchors** — anchor / rule / context-requirement authoring, backend + UI. |
+| `0daa166` | **Pillar 1, sensors** — sensor + dimension-support authoring. Pillar 1 content surfaces complete. |
+| `459a06c` | Design docs: `docs/design/play_and_evidence.md`, `evidence_model.md`, and the `event_surface.html` mockup. |
+
+## Sessions slice (written 2026-07-08/09, committed 2026-11-16)
+
+Sat uncommitted in the working tree for four months while the live backend
+served it. Committed as-is on 2026-11-16:
+
+| Commit | Landed |
+|--------|--------|
+| `292d0f7` | Migrations `004_add_session_events.sql`, `005_session_queue.sql`; `schema.sql` re-dumped. |
+| `397c67c` | Runtime: session queue, worker, reconciler, teardown, completion, tests. |
+| `a3d858d` | Evidence engine (`runtime/evidence/`) + `config/evidence` descriptors. |
+| `1b083b1` | `/api/sessions` API, console WebSocket proxy, completion read route. |
+| `bc3f525` | Frontend: session play, noVNC console, completion views. |
+
+**Migration 005 was not applied until 2026-11-16.** 004 was applied
+2026-07-09; 005 was written the same day but never run, so between July and
+November the live backend served session routes whose `queued` state the DB
+would have rejected. Applied via `db/apply.sh` on 2026-11-16 14:41 UTC;
+`schema.sql` re-dumped and verified identical to the live schema. No pre-005
+backup exists (`~/forgerange_pre005_2026-11-16.dump` was taken after it).
+
+Open gaps in this slice: no systemd unit runs the session worker or
+reconciler; session ownership ("is this caller the session's participant") is
+only partly enforced, per the routes' own comments; nothing in the nav links to
+`/sessions/*`.
+
+## Corrections to statements above
+
+- "Frontend is known-not-ready and out of scope" (opening context) — superseded
+  by Tier A, Tier B, Pillar 1 and the 2026-11 audit.
+- "58 tables … currently empty" — no longer true and not re-counted; the
+  schema has grown (`event_teams`, `session_events`, `schema_migrations`) and
+  holds data.
+- "`db/migrations/` stays empty" — five migrations, all applied.
+- "Still-decorative capabilities (`content:*`, `play:*`, `event:read`/
+  `event:manage`)" (2026-07-02) — `content:read`/`content:write`,
+  `event:read`/`event:manage`, and `play:access`/`play:submit` are now
+  enforced. `content:assign`, `infra:*`, `analytics:*` remain decorative.
+- "Analytics is delegated to Grafana/LRS" (Tier A decision 2) still stands, but
+  `frontend/lib/nav/navRegistry.ts` still carries three analytics entries.
+- The backend is FastAPI. (A request during the audit called it Flask.)
+
+## Operational facts not previously recorded
+
+- Production runs from this checkout under two systemd units:
+  `forgerange.service` (uvicorn, 0.0.0.0:8000, user `forgerange`) and
+  `forgerange-frontend.service` (`next start`, :3000, user `www-data`, serving
+  `frontend/.next`). A build in `frontend/` is therefore a deploy.
+- The live frontend build dates from 2026-07-04 and predates the sessions
+  pages: `/sessions/*` is a 404 in production until the next deploy.
+- The live frontend runs Next 16.0.3, which has a critical RCE advisory
+  (GHSA-9qr9-h5gf-34mp). Fix is 16.4.6 (Phase 0c).
+- An SSH keypair (`yes`, `yes.pub`) was committed by accident in `5fda976`
+  (2026-03-15) and pushed. Untracked and ignored in `7dfe67b`. Verified
+  2026-11-16 that the key is not authorized on Proxmox (root), the DB host,
+  the analytics host, or this VM, so no rotation or history rewrite was done.
+  Zeek sensor VMs not checked.
+
+---
+
+# AUDIT + DECISIONS — Frontend restart (2026-11-16)
+
+Full findings: `docs/frontend_audit_2026-11.md`. Summary: the frontend builds,
+lints and type-checks clean; all 114 API wrapper calls match a live route by
+method and path; the problems are structural (two design systems, hand-rolled
+fetch state on every page, hand-written types that have drifted, a flat route
+tree, a nav registry where three in four entries lead nowhere, about 2,300
+lines of dead code).
+
+Known bug from the audit, not yet fixed: the frontend `ExperienceOut` type
+expects `lifecycle_state`, `org_id` and `updated_at`, which the backend schema
+does not return. Every experience displays as "draft" and the anchor-page lock
+for operational experiences never engages in the UI. Whether the backend
+rejects those writes is Phase 0e.
+
+## Locked
+
+1. **Direction: restart the structure, port the working parts** — a new shell
+   and feature-folder layout inside `frontend/`, carrying over the API client
+   and wrappers, authoring adapters, sessions pages and the sound primitives.
+   Not a blank rewrite, not a repair of the current layout. (Detailed plan
+   still to be approved.)
+2. **Green means territory held, nothing else.** The hex shape is for teams
+   and territory only. Where `docs/design/event_surface.html` disagrees, the
+   mockup is wrong.
+3. **No green or chartreuse team colours; amber is not a team colour either.**
+4. **Two components, not one.** `ActRail` is the five narrative acts of an
+   incident; event lifecycle phases get a plain stepper.
+5. Unchanged and not revisited: DB-first, plain SQL migrations via
+   `db/apply.sh`, Event vs. Experience split, backend-authoritative
+   capabilities, `require_same_org()` tenant isolation.
+
+## Gaps recorded, not to be built yet
+
+- **Narrative acts have no backend model.** `ActRail` as decided cannot be
+  wired to real data until one exists. The current `ActRail` renders event
+  phases and is, in effect, the stepper.
+- Per-event policy in the events responses, to replace the client-side
+  `canManageEvent`.
+
+## Deferred / open
+
+- **Framework: Next.js not yet locked.** Evaluate `output: 'export'` (static
+  SPA, no Node server in production) as part of the restart — what breaks
+  (middleware, rewrites, dynamic routes), workarounds, cost. Report only.
+- **Phase 0 pre-work**, each step gated on approval:
+  - 0a — commit the sessions slice. **Done** (commits above).
+  - 0b — this record and `CLAUDE.md` brought up to date. **Done.**
+  - 0c — bump `next`/`eslint-config-next` to 16.4.6 and `zod` to latest;
+    build in an isolated copy; production restart on approval.
+  - 0d — release layout separating the dev checkout from what systemd
+    serves. Plan only.
+  - 0e — backend test: anchor writes against an operational experience must
+    be rejected. Report result; do not fix.
+- Zeek sensor SSH-key check; 925 tracked `__pycache__` files to untrack;
+  dev-host hardening script for production lockdown.
