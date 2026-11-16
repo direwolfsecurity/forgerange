@@ -694,6 +694,40 @@ rejects those writes is Phase 0e.
      is kept for R1.
   Starts after 0i.
 
+## Where the session of 2026-11-16 stopped
+
+Everything is committed and pushed; the working tree is clean.
+
+Waiting on the user:
+
+1. **Restart `forgerange.service`** to put the session-view fix (3cf0a47)
+   live. The backend was last restarted before that commit.
+2. **Delete the 11 NULL-org drafts** (SQL was given in the session:
+   `DELETE … WHERE org_id IS NULL AND name = 'Framework Test Experience'
+   AND lifecycle_state = 'draft' AND created_at::date = '2026-01-31'`,
+   expect 11).
+3. **Review migration 007** on branch `global-exp/007-schema`, including
+   whether events and participants stay in it. Then: apply, re-dump
+   `schema.sql`, merge, restart (code and migration together).
+4. Go-ahead for the 0h history scrub; secret rotation.
+
+Next piece of work: **0i** (evaluator wired into the automatic awarder;
+explicit handling of a skill level with both rule types or neither,
+validated at authoring time). Not started. Starting points:
+`app/services/anchor_awarder.py` (`award_anchors_for_evidence` creates
+awards and never calls the evaluator), `app/services/skill_evaluator.py`
+(`_rules_satisfied` uses `.one()` on `skill_rules`, which is unique on
+`(skill_id, dreyfus_level, rule_type)`, so two rows or none both raise),
+and the 10 live `skill_rules` rows.
+
+Testing without touching the live DB: a scratch PostgreSQL 16 with
+`schema.sql` + 006 + 007 runs on 127.0.0.1:55432 (user and database
+`forgerange`, no password) from a scratch directory under `/tmp`. It does
+not survive a reboot; rebuild it from `db/schema.sql` if it is gone. Run
+suites against it with `POSTGRES_URL=postgresql://forgerange@127.0.0.1:55432/forgerange`.
+Plain `cd app && python -m pytest` runs against the live DB inside
+rolled-back transactions.
+
 ## Fernet key rotation plan (report only, 2026-11-16)
 
 **What the key protects.** Exactly one column:
