@@ -20,6 +20,8 @@ __pycache__/
 # Virtual environments
 venv/
 .env/
+.env
+!.env.example
 env/
 .venv/
 .pgpass
