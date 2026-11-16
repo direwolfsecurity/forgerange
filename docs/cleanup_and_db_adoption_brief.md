@@ -554,34 +554,87 @@ rejects those writes is Phase 0e.
 - **Phase 0 pre-work**, each step gated on approval:
   - 0a — commit the sessions slice. **Done** (commits above).
   - 0b — this record and `CLAUDE.md` brought up to date. **Done.**
-  - 0c — bump `next`/`eslint-config-next` to 16.4.6 and `zod` to 4.6.7.
-    Built and smoke-tested in an isolated copy (build + type-check clean).
-    **Production deploy pending approval.** Side effect: the newer
-    `eslint-plugin-react-hooks` (7.1.1) reports 18 `set-state-in-effect`
-    errors that the old version did not, so `check:frontend` fails after the
-    bump until that rule is set to `warn` or the pages are fixed.
-  - 0d — release layout separating the dev checkout from what systemd
-    serves, plus systemd units for the session worker and reconciler.
-    Plan only.
-  - 0e — backend test: anchor writes against an operational experience must
-    be rejected. **Done, passes.** All seven anchor/rule/context-requirement
-    write routes return 403 (`app/tests/anchors/test_anchors_operational_lock.py`).
-  - 0f — `ExperienceOut` gains `lifecycle_state`, `org_id`, `updated_at`
-    (backend is the authority; the restart generates types from
-    `/openapi.json`). Diff awaiting review.
+  - 0c — bump `next`/`eslint-config-next` to 16.4.6 and `zod` to 4.6.7,
+    `npm audit fix` (clears `source-map-js`), and
+    `react-hooks/set-state-in-effect` set to `warn` (the newer plugin flags
+    the load-on-mount fetch pattern on 18 pages that the restart replaces).
+    Built and smoke-tested in an isolated copy. **Production deploy approved,
+    run by the user.**
+  - 0d — release layout: a fresh clone from origin per release (no
+    dependency on a dev checkout; other sites deploy from GitHub), plus
+    systemd units for the session worker and reconciler. Plan only.
+    Prerequisite found: `requirements.txt` is 10 unpinned names and omits
+    direct dependencies (`proxmoxer`, `paramiko`, `httpx`, `pytest`, …); a
+    fresh clone cannot reproduce the venv until it is pinned.
+  - 0e — operational lock test: **Done, passes** (all seven anchor write
+    routes return 403). Decision 2026-11-16: the real rule is
+    **evidence-based** — once any award exists against an anchor it is
+    immutable and edits go to a copy with lineage; the operational lock
+    stays as well. Design proposed, not built. Note for that work:
+    `anchor_awards.anchor_id` is `ON DELETE CASCADE`, so deleting an anchor
+    today silently deletes its awards.
+  - 0f — `ExperienceOut` returns `lifecycle_state` (enum), `org_id`,
+    `updated_at`. **Done** (113b44e). `updated_at` is row last-modified time:
+    the model attribute is misnamed `lifecycle_updated_at` but carries
+    `onupdate=now()`, so any ORM update bumps it. Lifecycle-change time is
+    `experience_lifecycle_transitions.occurred_at`.
+  - 0g — `PUT /api/experiences/{id}` AttributeError fixed with endpoint
+    tests. **Done** (82310e4).
 - **Before any public push: `git filter-repo` pass.** History contains
   internal IPs and the dead `yes` keypair (commit 5fda976). The repo is
   private today; do not make it public or mirror it without this.
-  `.env` (database URL, Fernet key) is also tracked and in history: untrack
-  it, include it in the filter-repo pass, and rotate those secrets for
-  production.
+  `.env` (database password, JWT secret, Fernet key, LRS credentials) was
+  tracked until 2026-11-16 (e372557) and is in history, as is
+  `runtime/test.py`, a tracked scratch script that prints the Fernet key.
+  Include `.env` in the filter-repo pass and rotate all of those secrets
+  for production.
 - **Zeek sensor VMs and their template: check for the `yes` public key** in
   `authorized_keys`. Not yet checked; every other host was clear.
-- `venv/` is tracked in git (2,206 files) despite being a build artifact;
-  untrack it. (`__pycache__` was untracked 2026-11-16.)
-- `PUT /api/experiences/{id}` reads `payload.org_id`, which
-  `ExperienceUpdate` does not define — it raises `AttributeError` (500) on
-  every call. Found during 0f, not fixed.
 - The operational lock covers `operational` only; anchor writes against an
   `archived` experience are still accepted. Decide whether that is intended.
 - Dev-host hardening script for production lockdown.
+
+## Fernet key rotation plan (report only, 2026-11-16)
+
+**What the key protects.** Exactly one column:
+`forgerange.proxmox_nodes.password_encrypted` (one Fernet token per Proxmox
+node). Nothing else is encrypted with it — user passwords are bcrypt hashes,
+JWTs are signed with `JWT_SECRET`, and `public.lrs_connections.client_secret`
+is stored in plaintext (a separate problem). All use goes through
+`fernet_encrypt` / `fernet_decrypt` in `app/core/security.py`; callers are
+`app/routes/proxmox.py` (encrypt on create/update, decrypt for connection
+test), `runtime/proxmox_client.py` and `app/orchestrator/proxmox_provider.py`
+(decrypt). The key is loaded once at import, so a key change needs a restart
+of the backend and the session worker.
+
+**Why rotate.** The current key is in git history (`.env`). Anyone with the
+repo and a database dump can recover the Proxmox root password. The Proxmox
+password itself should also be changed for production; rotating the Fernet
+key alone does not un-leak a password already decryptable from an old dump.
+
+**Plan (MultiFernet, no downtime, no schema change).**
+
+1. Code: `FORGERANGE_FERNET_KEY` becomes a comma-separated list, newest
+   first. `security.py` builds `MultiFernet([Fernet(k) for k in keys])`.
+   `encrypt` uses the first key; `decrypt` tries each. A single key keeps
+   working unchanged, so this ships ahead of any rotation.
+2. Add `scripts/rotate_fernet.py`: for each `proxmox_nodes` row,
+   `MultiFernet.rotate(token)` and write it back in one transaction;
+   `--dry-run` reports how many rows decrypt and with which key position.
+   It writes through the owner connection, as a deliberate operator step
+   (this is data, not DDL, but still not something the app does on boot).
+3. Rotate: generate a new key; set `FORGERANGE_FERNET_KEY=new,old`; restart
+   backend + worker; run the script; verify with the Proxmox "test
+   connection" endpoint; set `FORGERANGE_FERNET_KEY=new`; restart again.
+   From then on the old key decrypts nothing live.
+4. Rollback before step 3's final edit is just restoring the env value;
+   old tokens remain readable while `old` is in the list. Take a `pg_dump`
+   of `proxmox_nodes` first.
+5. Tests: round-trip with one key; token written under `old` decrypts under
+   `new,old`; after `rotate`, decrypts under `new` alone and fails under
+   `old` alone; garbage key in the list fails at boot with a clear error.
+
+For a fresh production install none of this is needed: generate a new key
+and enter the Proxmox credentials through the UI. Rotation matters for this
+dev host and any database copied from it.
+
