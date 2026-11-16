@@ -564,7 +564,7 @@ rejects those writes is Phase 0e.
     dependency on a dev checkout; other sites deploy from GitHub), plus
     systemd units for the session worker and reconciler. Plan only.
     Prerequisite found: `requirements.txt` is 10 unpinned names and omits
-    direct dependencies (`proxmoxer`, `paramiko`, `httpx`, `pytest`, …); a
+    direct dependencies (`httpx`, `Pillow`, `pytest`); a
     fresh clone cannot reproduce the venv until it is pinned.
   - 0e — operational lock test: **Done, passes** (all seven anchor write
     routes return 403). Decision 2026-11-16: the real rule is
