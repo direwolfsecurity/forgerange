@@ -497,7 +497,9 @@ only partly enforced, per the routes' own comments; nothing in the nav links to
 - The live frontend build dates from 2026-07-04 and predates the sessions
   pages: `/sessions/*` is a 404 in production until the next deploy.
 - The live frontend runs Next 16.0.3, which has a critical RCE advisory
-  (GHSA-9qr9-h5gf-34mp). Fix is 16.4.6 (Phase 0c).
+  (GHSA-9qr9-h5gf-34mp). Fix is 16.4.6 (Phase 0c). **Still true as of
+  2026-11-16 evening**: 0c is committed, not deployed
+  (`sudo scripts/deploy_0c.sh`).
 - An SSH keypair (`yes`, `yes.pub`) was committed by accident in `5fda976`
   (2026-03-15) and pushed. Untracked and ignored in `7dfe67b`. Verified
   2026-11-16 that the key is not authorized on Proxmox (root), the DB host,
@@ -558,8 +560,12 @@ rejects those writes is Phase 0e.
     `npm audit fix` (clears `source-map-js`), and
     `react-hooks/set-state-in-effect` set to `warn` (the newer plugin flags
     the load-on-mount fetch pattern on 18 pages that the restart replaces).
-    Built and smoke-tested in an isolated copy. **Production deploy approved,
-    run by the user.**
+    **Committed (bef7b5f) but NOT deployed.** An earlier version of this
+    entry said the deploy had been run; it had not. Until
+    `sudo scripts/deploy_0c.sh` is run, the live frontend is still the
+    2026-07-04 build on Next 16.0.3 (GHSA-9qr9-h5gf-34mp open, `/sessions/*`
+    a 404). The script's preflight and trial build (`--check`) pass; its
+    stop/build/start and rollback paths have not been exercised.
   - 0d — release layout: a fresh clone from origin per release (no
     dependency on a dev checkout; other sites deploy from GitHub), plus
     systemd units for the session worker and reconciler. Plan only.
@@ -571,17 +577,25 @@ rejects those writes is Phase 0e.
   - 0e — operational lock test: **Done, passes.** Evidence-based lock
     (decision 2026-11-16): once any award exists against an anchor it is
     immutable; edits go to a copy with lineage (`source_anchor_id`,
-    `version`), the copy takes the key and the original is retired; the
-    operational lock stays. **Built on branch `phase0/anchor-versioning`**
-    (migration 006 with DB triggers, 409 guard on all write routes,
-    `POST /api/anchors/{id}/copy`, version shown in the completion view,
-    17 new tests). Verified against a scratch PostgreSQL 16 built from
-    `db/schema.sql` + 006. **Not merged; migration 006 not applied.**
-    Order: apply 006 (old code is compatible with the migrated DB) →
-    re-dump `schema.sql` → merge code → restart backend.
-    Open question: `skill_evaluator` reads `anchor_awards` per anchor id, so
-    a participant awarded on v1 and again on v2 of the same key may count
-    twice. Not examined.
+    `root_anchor_id`, `version`), the copy takes the key and the original is
+    retired; the operational lock stays. Migration 006 (DB triggers), 409
+    guard on all write routes, `POST /api/anchors/{id}/copy`, version shown
+    in the completion view. **Migration 006 applied to the live DB
+    2026-11-16 19:17 UTC** (backup `~/forgerange_pre006_2026-11-16.dump`),
+    `schema.sql` re-dumped and verified, branch merged to `main` (4cae620)
+    and pushed. Decisions folded in the same day:
+    - **Skill credit is per anchor lineage, not per version.** Everything
+      that counts awards (skill evaluator, progress summary, anchor
+      progress) credits the earliest award per (participant,
+      `root_anchor_id`). Later-version award rows are kept as evidence and
+      earn nothing. Grouping is by root, not key, because a retired key can
+      be reused by an unrelated anchor.
+    - **Archived experiences reject anchor writes**, the same as
+      operational (403). Reuse is by copy.
+    - Evaluator faults fixed on the way: the distinct-target threshold read
+      a column that does not exist (now the award's evidence record); the
+      progress-state insert failed when no rule was met; highest level was
+      chosen alphabetically.
   - 0f — `ExperienceOut` returns `lifecycle_state` (enum), `org_id`,
     `updated_at`. **Done** (113b44e). `updated_at` is row last-modified time:
     the model attribute is misnamed `lifecycle_updated_at` but carries
@@ -589,8 +603,17 @@ rejects those writes is Phase 0e.
     `experience_lifecycle_transitions.occurred_at`.
   - 0g — `PUT /api/experiences/{id}` AttributeError fixed with endpoint
     tests. **Done** (82310e4).
+- **0i — wire the skill evaluator into the automatic awarder.** It is only
+  called from the manual `POST /api/anchors/award`, so live
+  `skill_assertions` is empty. Also make it handle a skill level that has
+  both rule types or neither explicitly (today `.one()` raises), and
+  validate that at authoring time.
+- **Authoring policy map reports archived facets as editable** while the
+  API now refuses anchor writes on archived experiences. Fix
+  `compute_authoring_policy`, golden test first per the contract.
 - **0h — history scrub with `git filter-repo`, last step of Phase 0**
   (decision 2026-11-16: now, not at publication; force push approved).
+  **On hold until 0c and 0e are both live.**
   Removes `.env`, `yes`/`yes.pub`, `venv/`, `__pycache__`, `runtime/test.py`
   from all history and replaces internal IPs/hostnames. Prerequisite: the
   IP replacement also rewrites current files, and five functional files
@@ -598,11 +621,18 @@ rejects those writes is Phase 0e.
   LRS URL, `frontend/next.config.ts` rewrite, `frontend/lib/api/client.ts`
   fallback, `runtime/reset_experience_lab.py`, `reset_forgerange_frontend.sh`)
   — these must read from env/config first or the scrub breaks the running
-  system. All secrets in history stay compromised regardless: rotate.
+  system. **Prerequisite done (170742d):** all of them now read from the
+  environment (`FORGERANGE_CORS_ORIGINS`, `FORGERANGE_LRS_BASE_URL`,
+  `NEXT_PUBLIC_API_BASE_URL`, `POSTGRES_URL`); `.env.example` and
+  `frontend/.env.example` carry placeholders; the live `.env` gained
+  `FORGERANGE_CORS_ORIGINS`. All secrets in history stay compromised
+  regardless: rotate.
+- **Rotation list** (everything that has been in git history): the Fernet
+  key and the rest of `.env` (JWT secret, LRS credentials), and the **DB
+  password**, which was also written into `runtime/reset_experience_lab.py`
+  until 170742d.
 - **Zeek sensor VMs and their template: check for the `yes` public key** in
   `authorized_keys`. Not yet checked; every other host was clear.
-- The operational lock covers `operational` only; anchor writes against an
-  `archived` experience are still accepted. Decide whether that is intended.
 - Dev-host hardening script for production lockdown.
 - **Classroom / production deployment generates every secret fresh**: DB
   password, `JWT_SECRET`, Fernet key, LRS credentials, Proxmox credential.
@@ -619,10 +649,14 @@ rejects those writes is Phase 0e.
   at build time, so every site must build its own frontend. That is an
   argument for `output: 'export'` plus a runtime `config.json` (one build,
   many sites). Include in the evaluation.
+- **Plans written, awaiting review, not started:**
+  `docs/global_experiences_plan.md` and `docs/frontend_restart_plan.md`
+  (the latter includes the static-export evaluation and recommends leaving
+  Next for a static SPA as the first step of the restart).
 - **Global experiences** (requirement 2026-11-16, plan awaiting approval):
   one experience serves every org, following the global-targets pattern
   (`org_id IS NULL`); super_admin-only writes; org copies with lineage;
-  evidence stays org-scoped. Facts that shape it: 11 of 80 experiences
+  evidence stays org-scoped. Facts that shape it: 11 of 83 experiences
   already have `org_id NULL` and would become global the moment the rule
   ships; `fk_experiences_org` is `ON DELETE SET NULL`, so deleting an org
   would turn its experiences global. Schema goes in migration 007.
