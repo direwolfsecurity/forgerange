@@ -497,9 +497,8 @@ only partly enforced, per the routes' own comments; nothing in the nav links to
 - The live frontend build dates from 2026-07-04 and predates the sessions
   pages: `/sessions/*` is a 404 in production until the next deploy.
 - The live frontend runs Next 16.0.3, which has a critical RCE advisory
-  (GHSA-9qr9-h5gf-34mp). Fix is 16.4.6 (Phase 0c). **Still true as of
-  2026-11-16 evening**: 0c is committed, not deployed
-  (`sudo scripts/deploy_0c.sh`).
+  (GHSA-9qr9-h5gf-34mp). Fix is 16.4.6 (Phase 0c). **Closed 2026-11-16
+  19:30 UTC** by the 0c deploy; both statements above are history.
 - An SSH keypair (`yes`, `yes.pub`) was committed by accident in `5fda976`
   (2026-03-15) and pushed. Untracked and ignored in `7dfe67b`. Verified
   2026-11-16 that the key is not authorized on Proxmox (root), the DB host,
@@ -560,12 +559,12 @@ rejects those writes is Phase 0e.
     `npm audit fix` (clears `source-map-js`), and
     `react-hooks/set-state-in-effect` set to `warn` (the newer plugin flags
     the load-on-mount fetch pattern on 18 pages that the restart replaces).
-    **Committed (bef7b5f) but NOT deployed.** An earlier version of this
-    entry said the deploy had been run; it had not. Until
-    `sudo scripts/deploy_0c.sh` is run, the live frontend is still the
-    2026-07-04 build on Next 16.0.3 (GHSA-9qr9-h5gf-34mp open, `/sessions/*`
-    a 404). The script's preflight and trial build (`--check`) pass; its
-    stop/build/start and rollback paths have not been exercised.
+    **Done: committed (bef7b5f) and deployed 2026-11-16 19:30 UTC** with
+    `sudo scripts/deploy_0c.sh`. The live frontend is Next 16.4.6
+    (GHSA-9qr9-h5gf-34mp closed) and serves `/sessions/*`. The first run
+    failed and rolled itself back (the backup sat inside `frontend/` and was
+    type-checked by the build; fixed in 0380b78). An earlier version of this
+    entry claimed the deploy had been run before it had.
   - 0d — release layout: a fresh clone from origin per release (no
     dependency on a dev checkout; other sites deploy from GitHub), plus
     systemd units for the session worker and reconciler. Plan only.
@@ -613,7 +612,8 @@ rejects those writes is Phase 0e.
   `compute_authoring_policy`, golden test first per the contract.
 - **0h — history scrub with `git filter-repo`, last step of Phase 0**
   (decision 2026-11-16: now, not at publication; force push approved).
-  **On hold until 0c and 0e are both live.**
+  0c and 0e are both live as of 2026-11-16 19:30 UTC, so the hold is
+  lifted; it still needs an explicit go-ahead.
   Removes `.env`, `yes`/`yes.pub`, `venv/`, `__pycache__`, `runtime/test.py`
   from all history and replaces internal IPs/hostnames. Prerequisite: the
   IP replacement also rewrites current files, and five functional files
