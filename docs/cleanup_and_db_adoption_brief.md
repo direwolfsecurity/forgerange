@@ -770,3 +770,29 @@ For a fresh production install none of this is needed: generate a new key
 and enter the Proxmox credentials through the UI. Rotation matters for this
 dev host and any database copied from it.
 
+
+## Anchor player-facing design — PROVISIONAL (2026-11-19)
+
+Provisional: these decisions are to be revised after an end-to-end walkthrough
+of the slice. Full plan: `docs/anchor_play_slice_plan.md` (plan only, not
+approved, nothing built).
+
+- Shape: Prompt / Claim / Proof. A claim is an xAPI statement; the anchor-rule
+  matcher stays the single path to an award.
+- Visibility: `listed` (default), `hidden_until_earned`, `hidden_until_debrief`;
+  hidden anchors are always revealed eventually, with the reason.
+- Claim types v1: per-session token, observed-only, typed answer (normalized
+  string / regex). Instructor attestation later.
+- Proof annotates, does not gate. Exception: a token issued to another
+  participant's session never awards; recorded as a contradiction and shown to
+  the instructor.
+- No points on anchors, no points column. Model leaves room for later effects
+  (story beat, economy tokens, territory); none built.
+- Every attempt is recorded as evidence, not a penalty; rate-limited per
+  participant per anchor; students see their own history.
+- Events: the individual claims and is awarded; future effects apply to the team.
+
+State at this point: 0c live; 006 applied and anchor-versioning merged; 007
+unreviewed, unapplied, unmerged. 0i work is on branch
+`phase0/0i-evaluator-rules` (5a3bb71 passing; bf063c2 parks three red awarder
+tests); `main` clean.
