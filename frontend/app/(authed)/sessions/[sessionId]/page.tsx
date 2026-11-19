@@ -11,6 +11,7 @@ import { CompletionTimeline, Panel, PanelBody, SectionHead } from "@/components/
 import { IntentSection } from "./_components/IntentSection";
 import { ResponseSection } from "./_components/ResponseSection";
 import { NetworkSection } from "./_components/NetworkSection";
+import { ClaimsSection } from "./_components/ClaimsSection";
 import {
   ActualStatePlaceholder,
   DeepMetricsPlaceholder,
@@ -98,6 +99,11 @@ export default function SessionCompletionPage() {
               capturedAt={completion.response_captured_at}
             />
           </div>
+
+          <ClaimsSection
+            claims={completion.claims ?? []}
+            contradictions={completion.contradictions ?? []}
+          />
 
           <NetworkSection flows={completion.network} />
 

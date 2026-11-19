@@ -56,6 +56,18 @@ export type AnchorContextRequirementOut = AnchorContextRequirementCreate & {
  * Anchors (Authoring)
  * ---------------------------- */
 
+// Player-facing fields (PROVISIONAL; docs/anchor_play_slice_plan.md).
+export type AnchorVisibility =
+  | "listed"
+  | "hidden_until_earned"
+  | "hidden_until_debrief";
+export type AnchorClaimType = "observed" | "flag" | "answer";
+export type AnchorClaimSpec = {
+  mode?: "exact" | "regex";
+  accepted?: string[];
+  normalize?: string[];
+};
+
 export type AnchorAuthoringOut = {
   id: string;
   experience_id: string;
@@ -70,6 +82,13 @@ export type AnchorAuthoringOut = {
   dimension_key: string | null;
 
   assertion_semantics: Record<string, unknown>;
+
+  prompt?: string | null;
+  visibility?: AnchorVisibility;
+  reveal_reason?: string | null;
+  claim_type?: AnchorClaimType;
+  /** The answer key. Null for callers who cannot write content. */
+  claim_spec?: AnchorClaimSpec | null;
 
   created_at: string; // ISO timestamp
 
@@ -93,6 +112,12 @@ export type AnchorAuthoringCreate = {
   dimension_key?: string | null;
 
   assertion_semantics?: Record<string, unknown>;
+
+  prompt?: string | null;
+  visibility?: AnchorVisibility;
+  reveal_reason?: string | null;
+  claim_type?: AnchorClaimType;
+  claim_spec?: AnchorClaimSpec;
 };
 
 export type AnchorAuthoringUpdate = {
@@ -104,4 +129,10 @@ export type AnchorAuthoringUpdate = {
   dimension_key?: string | null;
 
   assertion_semantics?: Record<string, unknown>;
+
+  prompt?: string | null;
+  visibility?: AnchorVisibility;
+  reveal_reason?: string | null;
+  claim_type?: AnchorClaimType;
+  claim_spec?: AnchorClaimSpec;
 };

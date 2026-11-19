@@ -32,7 +32,7 @@ export function IntentSection({ intent }: IntentSectionProps) {
               <span
                 className={
                   "mt-0.5 h-2 w-2 shrink-0 rounded-full " +
-                  (anchor.awarded ? "bg-comp-hold" : "bg-comp-line-strong")
+                  (anchor.awarded ? "bg-comp-signal" : "bg-comp-line-strong")
                 }
                 aria-hidden="true"
                 title={anchor.awarded ? "Satisfied" : "Not satisfied"}
@@ -41,6 +41,11 @@ export function IntentSection({ intent }: IntentSectionProps) {
                 <div className="font-comp-display text-sm text-comp-text">
                   {anchor.anchor_name}
                 </div>
+                {anchor.reveal_reason && (
+                  <p className="mt-1 border-l-2 border-comp-line-strong pl-2 text-xs text-comp-text-dim">
+                    Hidden until now. {anchor.reveal_reason}
+                  </p>
+                )}
                 {anchor.anchor_description && (
                   <p className="mt-1 text-xs text-comp-text-dim">
                     {anchor.anchor_description}
@@ -48,6 +53,8 @@ export function IntentSection({ intent }: IntentSectionProps) {
                 )}
                 <div className="mt-1 font-comp-mono text-[10px] text-comp-text-faint">
                   {anchor.anchor_key}
+                  {anchor.anchor_version !== undefined && <> · v{anchor.anchor_version}</>}
+                  {anchor.retired && <> (since replaced)</>}
                   {anchor.awarded && anchor.awarded_at && (
                     <> · satisfied {new Date(anchor.awarded_at).toLocaleTimeString()}</>
                   )}

@@ -21,7 +21,12 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 
-import type { AnchorAuthoringOut } from "@/lib/api/types/anchorsAuthoring";
+import type {
+  AnchorAuthoringOut,
+  AnchorClaimSpec,
+  AnchorClaimType,
+  AnchorVisibility,
+} from "@/lib/api/types/anchorsAuthoring";
 import type { ExperienceOut } from "@/lib/api/experiences";
 import type { FrameworkOut } from "@/lib/api/frameworks";
 import type { DimensionForExperience } from "@/lib/api/dimensions";
@@ -58,6 +63,13 @@ export default function ExperienceAnchorsPage() {
   const [enabled, setEnabled] = useState(true);
   const [frameworkId, setFrameworkId] = useState("");
   const [dimensionKey, setDimensionKey] = useState("");
+  // Player-facing (PROVISIONAL; docs/anchor_play_slice_plan.md)
+  const [prompt, setPrompt] = useState("");
+  const [claimType, setClaimType] = useState<AnchorClaimType>("observed");
+  const [answerMode, setAnswerMode] = useState<"exact" | "regex">("exact");
+  const [answers, setAnswers] = useState("");
+  const [visibility, setVisibility] = useState<AnchorVisibility>("listed");
+  const [revealReason, setRevealReason] = useState("");
 
   const isLocked = experience?.lifecycle_state === "operational";
   const writable = canWrite && !isLocked;
@@ -110,6 +122,12 @@ export default function ExperienceAnchorsPage() {
     setEnabled(true);
     setFrameworkId("");
     setDimensionKey("");
+    setPrompt("");
+    setClaimType("observed");
+    setAnswerMode("exact");
+    setAnswers("");
+    setVisibility("listed");
+    setRevealReason("");
     setDialogOpen(true);
   }
 
@@ -121,12 +139,38 @@ export default function ExperienceAnchorsPage() {
     setEnabled(anchor.enabled);
     setFrameworkId(anchor.framework_id ?? "");
     setDimensionKey(anchor.dimension_key ?? "");
+    setPrompt(anchor.prompt ?? "");
+    setClaimType(anchor.claim_type ?? "observed");
+    setAnswerMode(anchor.claim_spec?.mode ?? "exact");
+    setAnswers((anchor.claim_spec?.accepted ?? []).join("\n"));
+    setVisibility(anchor.visibility ?? "listed");
+    setRevealReason(anchor.reveal_reason ?? "");
     setDialogOpen(true);
   }
 
   /* --------------------------------------------------
    * Save / Delete
    * -------------------------------------------------- */
+
+  function playFields() {
+    const claim_spec: AnchorClaimSpec =
+      claimType === "answer"
+        ? {
+            mode: answerMode,
+            accepted: answers
+              .split("\n")
+              .map((line) => line.trim())
+              .filter(Boolean),
+          }
+        : {};
+    return {
+      prompt: prompt.trim() || null,
+      claim_type: claimType,
+      claim_spec,
+      visibility,
+      reveal_reason: visibility === "listed" ? null : revealReason.trim() || null,
+    };
+  }
 
   async function handleSave() {
     if (!writable || !name.trim() || (!editing && !key.trim())) return;
@@ -144,6 +188,7 @@ export default function ExperienceAnchorsPage() {
           enabled,
           framework_id: frameworkId || null,
           dimension_key: dimensionKey || null,
+          ...playFields(),
         });
       } else {
         await api.updateAnchor(editing.id, {
@@ -152,6 +197,7 @@ export default function ExperienceAnchorsPage() {
           enabled,
           framework_id: frameworkId || null,
           dimension_key: dimensionKey || null,
+          ...playFields(),
         });
       }
 
@@ -364,6 +410,97 @@ export default function ExperienceAnchorsPage() {
                 onChange={(e) => setDescription(e.target.value)}
                 rows={3}
               />
+            </div>
+
+            <div className="space-y-3 rounded-md border p-3">
+              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                Player-facing (provisional)
+              </p>
+
+              <div className="space-y-1">
+                <Label>Prompt (what the player sees)</Label>
+                <Textarea
+                  value={prompt}
+                  onChange={(e) => setPrompt(e.target.value)}
+                  rows={2}
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label>Claim type</Label>
+                <select
+                  className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                  value={claimType}
+                  onChange={(e) => {
+                    const next = e.target.value as AnchorClaimType;
+                    setClaimType(next);
+                    // A hidden anchor cannot be typed into.
+                    if (next === "answer" && visibility !== "listed") {
+                      setVisibility("listed");
+                    }
+                  }}
+                >
+                  <option value="observed">Observed only (no input)</option>
+                  <option value="flag">Flag (found, then submitted)</option>
+                  <option value="answer">Typed answer</option>
+                </select>
+              </div>
+
+              {claimType === "answer" && (
+                <>
+                  <div className="space-y-1">
+                    <Label>Matching</Label>
+                    <select
+                      className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                      value={answerMode}
+                      onChange={(e) =>
+                        setAnswerMode(e.target.value as "exact" | "regex")
+                      }
+                    >
+                      <option value="exact">Exact (ignores case and spacing)</option>
+                      <option value="regex">Pattern (RE2; full match)</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <Label>Accepted answers (one per line)</Label>
+                    <Textarea
+                      value={answers}
+                      onChange={(e) => setAnswers(e.target.value)}
+                      rows={3}
+                    />
+                  </div>
+                </>
+              )}
+
+              <div className="space-y-1">
+                <Label>Visibility</Label>
+                <select
+                  className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                  value={visibility}
+                  onChange={(e) =>
+                    setVisibility(e.target.value as AnchorVisibility)
+                  }
+                >
+                  <option value="listed">Listed</option>
+                  <option value="hidden_until_earned" disabled={claimType === "answer"}>
+                    Hidden until earned
+                  </option>
+                  <option value="hidden_until_debrief" disabled={claimType === "answer"}>
+                    Hidden until debrief
+                  </option>
+                </select>
+              </div>
+
+              {visibility !== "listed" && (
+                <div className="space-y-1">
+                  <Label>Why it is hidden (shown when revealed)</Label>
+                  <Textarea
+                    value={revealReason}
+                    onChange={(e) => setRevealReason(e.target.value)}
+                    rows={2}
+                  />
+                </div>
+              )}
             </div>
 
             <div className="flex items-center justify-between">

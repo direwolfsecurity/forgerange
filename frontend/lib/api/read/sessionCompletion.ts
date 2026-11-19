@@ -27,8 +27,44 @@ export type IntentAnchor = {
   anchor_key: string;
   anchor_name: string;
   anchor_description?: string | null;
+  /** The exact version that produced the award, even if since retired. */
+  anchor_version?: number;
+  retired?: boolean;
   awarded: boolean;
   awarded_at?: string | null;
+  prompt?: string | null;
+  claim_type?: "observed" | "flag" | "answer";
+  visibility?: "listed" | "hidden_until_earned" | "hidden_until_debrief";
+  /** Set when a hidden anchor is shown: why it was hidden. */
+  reveal_reason?: string | null;
+};
+
+export type ClaimOutcome =
+  | "accepted"
+  | "rejected"
+  | "already_awarded"
+  | "contradiction"
+  | "rate_limited";
+
+export type ClaimAttempt = {
+  id: string;
+  created_at: string;
+  claim_type: "flag" | "answer";
+  value_text: string;
+  proof_text?: string | null;
+  outcome: ClaimOutcome;
+  reason?: string | null;
+  anchor_id?: string | null;
+  anchor_name?: string | null;
+};
+
+export type ContradictionNote = {
+  claim_id: string;
+  at: string;
+  message: string;
+  /** Staff only; null for the student. */
+  flag_owner_session_id?: string | null;
+  flag_owner_participant_id?: string | null;
 };
 
 export type NetworkFlow = {
@@ -59,6 +95,9 @@ export type SessionCompletion = {
   response_captured_at?: string | null;
 
   network: NetworkFlow[];
+
+  claims: ClaimAttempt[];
+  contradictions: ContradictionNote[];
 };
 
 export const readSessionCompletionApi = {

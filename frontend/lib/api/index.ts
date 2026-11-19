@@ -14,6 +14,7 @@ import * as authoringApi from "./authoring";
 import { readExperiencesApi } from "./read/experiences";
 import { readSessionCompletionApi } from "./read/sessionCompletion";
 import { sessionsApi } from "./sessions";
+import { playApi } from "./play";
 import { sensorsApi } from "./sensors";
 import { dimensionsApi } from "./dimensions";
 import { eventsApi } from "./events";
@@ -38,6 +39,7 @@ export const api = {
   ...readExperiencesApi,
   ...readSessionCompletionApi,
   ...sessionsApi,
+  ...playApi,
   ...sensorsApi,
   ...dimensionsApi,
   ...eventsApi,
