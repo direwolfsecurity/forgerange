@@ -124,3 +124,31 @@ def make_award(db: Session, anchor_id, participant_id, evidence_record_id=None):
     db.add(award)
     db.flush()
     return award
+
+
+def make_skill_rule(
+    db: Session,
+    skill_id,
+    definition: dict | None = None,
+    level: str = "novice",
+    rule_type: str = "threshold",
+) -> None:
+    import json
+
+    from sqlalchemy import text
+
+    db.execute(
+        text(
+            """
+            INSERT INTO forgerange.skill_rules
+                (skill_id, dreyfus_level, rule_type, rule_definition)
+            VALUES (:s, :lvl, :rt, CAST(:rd AS jsonb))
+            """
+        ),
+        {
+            "s": skill_id,
+            "lvl": level,
+            "rt": rule_type,
+            "rd": json.dumps(definition or {}),
+        },
+    )

@@ -238,8 +238,17 @@ def _rules_satisfied(
     skill_id: UUID,
     dreyfus_level: str,
 ) -> bool:
+    """
+    A (skill, level) may carry a threshold rule, a pattern rule, both, or
+    neither (skill_rules is unique on skill, level, rule_type).
 
-    rule = db.execute(
+    - neither: the level cannot be earned. Not satisfied.
+    - both:    every rule must be satisfied.
+
+    rule_type is a label; what is checked is decided by the keys present in
+    rule_definition. An empty definition is satisfied by the award itself.
+    """
+    rules = db.execute(
         text("""
             SELECT rule_definition
             FROM skill_rules
@@ -247,9 +256,29 @@ def _rules_satisfied(
               AND dreyfus_level = :level
         """),
         {"skill_id": skill_id, "level": dreyfus_level},
-    ).mappings().one()
+    ).mappings().all()
 
-    rd = rule["rule_definition"] or {}
+    if not rules:
+        return False
+
+    return all(
+        _definition_satisfied(
+            db,
+            participant_id=participant_id,
+            skill_id=skill_id,
+            rd=rule["rule_definition"] or {},
+        )
+        for rule in rules
+    )
+
+
+def _definition_satisfied(
+    db: Session,
+    *,
+    participant_id: UUID,
+    skill_id: UUID,
+    rd: Dict[str, Any],
+) -> bool:
 
     # Threshold: distinct targets. The target instance comes from the
     # evidence record behind the award (anchor_awards has no such column).

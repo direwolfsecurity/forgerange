@@ -18,6 +18,7 @@ from __future__ import annotations
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
@@ -32,6 +33,7 @@ from app.core.policies import (
 from app.models.anchor import Anchor
 from app.models.anchor_context_requirement import AnchorContextRequirement
 from app.models.experience import Experience
+from app.models.skill import Skill
 from app.schemas.anchor_context_requirement import (
     AnchorContextRequirementCreate,
     AnchorContextRequirementOut,
@@ -53,6 +55,32 @@ def _load_anchor_and_experience(db: Session, anchor_id: UUID):
         raise HTTPException(status_code=404, detail="Experience not found")
 
     return anchor, exp
+
+
+def _assert_level_is_earnable(db: Session, skill_id: UUID, dreyfus_level: str) -> None:
+    """
+    The skill evaluator treats a (skill, level) with no skill_rules row as
+    unearnable. A requirement pointing at one would never produce a skill
+    assertion, so it is refused here rather than failing silently at play.
+    """
+    if db.get(Skill, skill_id) is None:
+        raise HTTPException(status_code=404, detail="Skill not found")
+
+    has_rule = db.execute(
+        text(
+            "SELECT 1 FROM forgerange.skill_rules "
+            "WHERE skill_id = :s AND dreyfus_level = :lvl LIMIT 1"
+        ),
+        {"s": skill_id, "lvl": dreyfus_level},
+    ).first()
+    if has_rule is None:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"Skill has no rule for Dreyfus level '{dreyfus_level}', "
+                "so this requirement could never be earned"
+            ),
+        )
 
 
 # ---------------------------------------------------------
@@ -104,6 +132,7 @@ def create_anchor_context_requirement(
     require_same_org(exp.org_id, current_user)
     assert_experience_not_locked(exp)
     assert_anchor_not_awarded(db, anchor.id)
+    _assert_level_is_earnable(db, data.skill_id, data.dreyfus_level)
 
     requirement = AnchorContextRequirement(
         anchor_id=anchor_id,

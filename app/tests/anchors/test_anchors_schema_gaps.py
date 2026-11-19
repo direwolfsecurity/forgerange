@@ -13,7 +13,14 @@ from app.models.anchor import Anchor
 from app.models.anchor_rule import AnchorRule
 from app.models.anchor_context_requirement import AnchorContextRequirement
 
-from .helpers import make_user, make_org, make_experience, make_anchor, make_skill
+from .helpers import (
+    make_user,
+    make_org,
+    make_experience,
+    make_anchor,
+    make_skill,
+    make_skill_rule,
+)
 
 
 def test_nested_rules_expose_full_match_fields(auth_as, db, client):
@@ -50,6 +57,7 @@ def test_context_requirement_crud_roundtrip(auth_as, db, client):
     exp = make_experience(db, org_id=org.id)
     anchor = make_anchor(db, experience_id=exp.id)
     skill = make_skill(db)
+    make_skill_rule(db, skill.id)
     db.commit()
 
     auth_as(make_user(RoleType.admin, org_id=org.id))
@@ -83,6 +91,7 @@ def test_duplicate_context_requirement_conflicts(auth_as, db, client):
     exp = make_experience(db, org_id=org.id)
     anchor = make_anchor(db, experience_id=exp.id)
     skill = make_skill(db)
+    make_skill_rule(db, skill.id)
     db.commit()
 
     auth_as(make_user(RoleType.admin, org_id=org.id))
@@ -106,6 +115,7 @@ def test_delete_anchor_cascades_rules_and_context_requirements(auth_as, db, clie
     exp = make_experience(db, org_id=org.id)
     anchor = make_anchor(db, experience_id=exp.id)
     skill = make_skill(db)
+    make_skill_rule(db, skill.id)
     db.commit()
 
     auth_as(make_user(RoleType.admin, org_id=org.id))
