@@ -1,8 +1,110 @@
-# Anchor play slice — plan (not approved, nothing built)
+# Anchor play slice — plan and build record
 
-Status: **PLAN ONLY.** Written 2026-11-19. The design decisions below are
+Status: **BUILT on branch `play/anchor-slice`, not merged, not deployed.** Plan written and approved with changes 2026-11-19 (see "Approved changes" and "Build record" below; the sections after them are the original plan, edited for the token→flag rename). The design decisions below are
 **provisional**; they will be revised after an end-to-end walkthrough of the
 slice. Nothing here is built until approved.
+
+## Approved changes (2026-11-19)
+
+- **"Token" is reserved for the economy currency.** The per-session secret is
+  a **flag** everywhere: `claim_type = 'flag'`, `session_anchor_flags`,
+  routes, xAPI, docs.
+- **One general flag submit** matches against all flags of the session; no
+  anchor need be named. Finding a hidden anchor's flag reveals it.
+  **Authoring rejects hidden + answer** (422, and a CHECK constraint).
+- Contradictions: the student sees "This flag belongs to another session."
+  with no identity; instructors see full detail.
+- Flag delivery by the instructor endpoint is fine for the slice.
+  **Main deferred item: plant flags in the VM at clone time.**
+- Player UI: one page in the current frontend on comp-* primitives.
+- Answer matching on **google-re2** (linear time), not `re`.
+
+## Build record (2026-11-19)
+
+Branch `play/anchor-slice` (from `phase0/0i-evaluator-rules`; nothing merged to
+`main`):
+
+- `af796d9` 0i finished: the awarder runs the evaluator in a savepoint; the
+  three parked tests are green. **Found while doing it:** the automatic
+  awarder built `AnchorAwardProposal` with fields the model and table do not
+  have (`anchor_id`, `proposed_at`, `rationale`, `context_json`), so every
+  automatic award raised `TypeError`. It now writes one audit row per
+  evidence record. The `_in` evaluator functions no longer commit (the
+  public wrappers do), so the savepoint isolates evaluator faults.
+- `80b0fdb` backend: migration `008_anchor_play.sql`, models, ingest service
+  (`app/services/evidence_ingest.py`, shared by `POST /api/evidence/xapi`),
+  `app/services/anchor_play.py`, `app/routes/play_anchors.py`, authoring
+  validation, completion-view additions, tests.
+- `96ad9ef` frontend: `/sessions/[sessionId]/anchors` (the one page),
+  `ClaimsSection` in the completion view, authoring fields.
+
+Routes as built:
+
+| route | who |
+|---|---|
+| `GET /api/play/sessions/{id}/anchors` | owning player |
+| `POST /api/play/sessions/{id}/claims` | owning player; 429 when rate limited |
+| `GET /api/play/sessions/{id}/claims` | owning player (own history) |
+| `GET /api/sessions/{id}/flags` | scoped staff only; the owner gets 404 |
+| `GET /api/anchors/experiences/{id}/contradictions` | scoped staff |
+| `GET /api/read/sessions/{id}/completion` | adds `claims`, `contradictions` |
+
+The contradictions list is under `/api/anchors/...`, not
+`/api/read/experiences/...` as planned: `assert_step12_read.py` pins the exact
+set of read routes there.
+
+Deviations and findings, in order of consequence:
+
+1. **Players could not open a completion view, and cannot start a session,
+   unless `super_admin`.** `assert_has_capability` prunes `play:access` /
+   `play:submit` whenever no `event_id` is passed, and the start route passes
+   only `experience_id`. The completion route had the same call. The new
+   play routes and the completion view now use the role's coarse capability
+   plus **ownership / scoped-staff** checks (`_can_view_session`). **The start
+   route (`POST /api/sessions/`) is unchanged and still has the problem**; a
+   non-admin player cannot start a session until it is fixed. Needs a
+   decision.
+2. **The completion view was not ownership-checked** (its docstring said so);
+   any holder of `play:access` could read any session. It now returns 404 to
+   anyone who is neither the owner nor scoped staff. This was necessary
+   because the view now carries attempt history.
+3. **An anchor with no rules matches every statement** (`_rules_match` is
+   vacuously true). Not changed: existing tests depend on it. For this slice
+   it means an `observed` anchor with no rule would be awarded by the first
+   claim statement in its experience. Authoring should require a rule, or the
+   matcher should treat zero rules as no match; needs a decision.
+4. `IntentSection` marked awards in hold-green; changed to the signal colour
+   (green means territory).
+5. Repeat play: awards are per participant and anchor, so in a second
+   session of the same experience a claim returns `already_awarded` and the
+   anchor shows open for that session. Not addressed.
+
+Verification: 210 tests pass against a scratch database built from
+`db/schema.sql` + 008. Against the live DB, 67 fail with
+`column anchors.prompt does not exist` until 008 is applied (nothing else
+fails). `assert_backend.py` and `assert_step12_read.py` pass. The
+`assert_step13b_*` scripts need live participant data and were not run.
+Frontend: `tsc --noEmit` clean, `eslint` 0 errors (the same
+`set-state-in-effect` warning as the other pages). **Not built, not
+deployed.** Not run: the walkthrough against the live stack, and the live
+LRS smoke (`FORGERANGE_LRS_SMOKE=1 pytest tests/anchors/test_play_lrs_smoke.py`
+writes one statement to the Analytics node; it needs your go-ahead).
+
+Handover, in order (you run these; I have not):
+
+1. Review `db/migrations/008_anchor_play.sql`, take a backup, then
+   `source .env && ./db/apply.sh`. **Apply 008 before restarting a backend
+   that includes this branch**; the Anchor model selects the new columns.
+2. `venv/bin/pip install -r requirements.txt` (adds `google-re2`; it is
+   already installed in `/opt/forgerange/venv`, installed during this work).
+3. Re-dump `db/schema.sql` from the live DB and commit (not done; the scratch
+   database cannot produce a faithful dump).
+4. Merge, restart `forgerange.service`. Frontend: build in an isolated copy,
+   then deploy as for 0c, restart `forgerange-frontend.service`.
+5. Start the session worker by hand for the walkthrough.
+6. Anchors authored before this change are `observed`/`listed` and behave as
+   before.
+
 
 ## 0. Starting state (verified 2026-11-19)
 
@@ -32,10 +134,10 @@ award.
 1. **Visibility**: `listed` (default), `hidden_until_earned`,
    `hidden_until_debrief`. A hidden anchor is always revealed eventually, with
    the author's reason (no black boxes).
-2. **Claim types v1**: `token` (per-session), `observed` (no player input;
+2. **Claim types v1**: `flag` (per-session), `observed` (no player input;
    sensor evidence only), `answer` (normalized string or regex). Instructor
    attestation later.
-3. **Proof annotates, never gates.** One exception: a token issued to a
+3. **Proof annotates, never gates.** One exception: a flag issued to a
    *different* participant's session never awards; it is recorded as a
    *contradiction* and surfaced to the instructor.
 4. **No points on anchors; no points column.** Effects (story beat, economy
@@ -64,7 +166,7 @@ rules are untouched):
 | `prompt` | text null | player-facing text. `description` stays author-facing. |
 | `visibility` | text not null default `'listed'` | CHECK in the three values |
 | `reveal_reason` | text null | shown when a hidden anchor is revealed. Required (422) when `visibility <> 'listed'`. |
-| `claim_type` | text not null default `'observed'` | CHECK in `observed/token/answer` |
+| `claim_type` | text not null default `'observed'` | CHECK in `observed/flag/answer` |
 | `claim_spec` | jsonb not null default `'{}'` | answer: `{"mode":"exact"\|"regex","accepted":[...],"normalize":["trim","casefold","collapse_ws"]}`. **Never returned by any player-facing endpoint.** |
 
 Existing anchors get `observed`, which is what they effectively are today. The
@@ -73,21 +175,21 @@ frozen once an anchor has awards with no trigger change. The copy-on-edit path
 (`anchors` version copy in the routes) must copy the new columns; a test pins
 that.
 
-**`session_anchor_tokens`** (token issued per session per token anchor):
-`id, session_id FK, anchor_id FK (RESTRICT), token text, issued_at`;
-`UNIQUE(token)`, `UNIQUE(session_id, anchor_id)`. Token is 128-bit
-`secrets.token_urlsafe(16)`, so a guess or collision is not a real risk and the
-global UNIQUE is what makes "whose token is this?" a single lookup.
+**`session_anchor_flags`** (flag issued per session per flag anchor):
+`id, session_id FK, anchor_id FK (RESTRICT), flag text, issued_at`;
+`UNIQUE(flag)`, `UNIQUE(session_id, anchor_id)`. Flag is 128-bit
+``secrets.token_urlsafe(16)` (formatted `FR{…}`)`, so a guess or collision is not a real risk and the
+global UNIQUE is what makes "whose flag is this?" a single lookup.
 
 **`anchor_claims`** (append-only attempt log, one row per attempt):
 `id, session_id FK, participant_id FK, anchor_id FK null (RESTRICT),
 claim_type, value_hash text` (sha256 of the submitted value),
-`value_text text` (the submission, capped at 500 chars; for tokens, stored),
+`value_text text` (the submission, capped at 500 chars; for flags, stored),
 `proof_text text null` (capped at 2000), `outcome text` CHECK in
 `accepted / rejected / already_awarded / contradiction / rate_limited`,
 `reason text null, contradiction_session_id uuid null,
 evidence_record_id uuid null, emit_error text null, created_at`.
-`anchor_id` is nullable because a token submitted without an anchor can fail to
+`anchor_id` is nullable because a flag submitted without an anchor can fail to
 resolve to any anchor. A trigger rejects UPDATE of everything except
 `evidence_record_id` and `emit_error` (set once, after the statement is sent),
 and rejects DELETE. Index on `(participant_id, anchor_id, created_at)` serves
@@ -103,7 +205,7 @@ No `points` column anywhere. No team columns.
 - Object IRI: `https://forgerange.local/experiences/{experience_id}/anchors/{key}`.
   It is keyed on `key`, not anchor id, so a rule copied to a new anchor version
   keeps matching.
-- Authoring a `token` or `answer` anchor auto-creates its `anchor_rule`
+- Authoring a `flag` or `answer` anchor auto-creates its `anchor_rule`
   (`match_verb_iri=claimed`, `match_object_iri_prefix` = the object IRI), so
   the matcher stays the single path and nothing is special-cased in the
   awarder. `observed` anchors keep author-written rules on sensor verbs, as
@@ -133,39 +235,39 @@ session-ownership helper):
 
 | route | purpose |
 |---|---|
-| `GET /api/play/sessions/{id}/anchors` | visible anchors: prompt, claim type, status (`open/awarded`), attempts used, attempts remaining, revealed reason for revealed hidden ones. Applies the visibility rules. Never returns `claim_spec`, rules, tokens or other participants' data. |
-| `POST /api/play/sessions/{id}/claims` | body `{anchor_id?, value, proof?}`. `anchor_id` is optional for tokens; the token resolves it. Session must be `running`. Returns the outcome and reason. |
+| `GET /api/play/sessions/{id}/anchors` | visible anchors: prompt, claim type, status (`open/awarded`), attempts used, attempts remaining, revealed reason for revealed hidden ones. Applies the visibility rules. Never returns `claim_spec`, rules, flags or other participants' data. |
+| `POST /api/play/sessions/{id}/claims` | body `{anchor_id?, value, proof?}`. `anchor_id` is optional for flags; the flag resolves it. Session must be `running`. Returns the outcome and reason. |
 | `GET /api/play/sessions/{id}/claims` | the caller's own attempt history |
 
-Claim outcomes: token found in this session → `accepted`; token belongs to
+Claim outcomes: flag found in this session → `accepted`; flag belongs to
 another session → `contradiction`, no award, `contradiction_session_id`
-recorded; unknown token → `rejected`; answer matches after normalization →
+recorded; unknown flag → `rejected`; answer matches after normalization →
 `accepted`; otherwise `rejected`; already awarded → `already_awarded`
 (idempotent, no second award); over limit → `rate_limited` (HTTP 429, still
 recorded, not sent to the LRS). Rate limit: 10 attempts per participant per
-anchor per 10 minutes, constants in one place; unresolved tokens count against
+anchor per 10 minutes, constants in one place; unresolved flags count against
 a per-participant per-session bucket.
 
 Read side:
 - `session_completion` gains `claims` (own attempt history), the anchor version
-  already shown, and a `contradictions` list. The student sees "a token from
+  already shown, and a `contradictions` list. The student sees "a flag from
   another session was submitted at HH:MM" with no identity. Instructors and
   admins also get the other session and participant on
   `GET /api/read/experiences/{id}/contradictions` (`content:read` plus the
   existing org scoping).
-- `GET /api/sessions/{id}/tokens` (instructor/admin, `event:manage`-style
-  capability, exact one decided at build) returns the issued tokens. This is
-  the stand-in for "the learner finds the token in the VM". See section 9.
+- `GET /api/sessions/{id}/flags` (instructor/admin, `event:manage`-style
+  capability, exact one decided at build) returns the issued flags. This is
+  the stand-in for "the learner finds the flag in the VM". See section 9.
 
 Authoring: `AnchorCreate/Update/Out` gain the five fields. `claim_spec` is
 returned only to `content:write` holders. Validation at authoring time, as
 422s in the anchor routes (not in `validation/engine.py`, which would need the
 golden-test-first change; flagged below): `answer` needs a non-empty
 `accepted`; a regex must compile, be at most 200 chars, and is run against
-input capped at 500 chars; `token` takes no spec; non-listed visibility needs
+input capped at 500 chars; `flag` takes no spec; non-listed visibility needs
 `reveal_reason`.
 
-Tokens are issued in the same transaction as the `queued` session insert
+Flags are issued in the same transaction as the `queued` session insert
 (`POST /api/sessions/`), not by the worker, so no worker change is needed
 (the worker has no systemd unit).
 
@@ -180,7 +282,7 @@ existing competition components, treated as disposable.**
   and not started.
 - The page is `frontend/app/(authed)/sessions/[sessionId]/anchors/page.tsx`
   with a small typed wrapper `frontend/lib/api/play.ts`. It reuses `Panel`,
-  `StatusPill` and `SectionHead` only, adds no new tokens or components, and
+  `StatusPill` and `SectionHead` only, adds no new flags or components, and
   uses no neon/`fr-*` styles, hex shapes or green (green means territory; an
   award uses the signal colour, not green).
 - The API is what survives. R3 re-renders the same three endpoints with
@@ -201,15 +303,15 @@ untouched); the LRS is replaced by a recording fake injected at the ingest
 service boundary, and the final LRS assertion is a separate, opt-in smoke
 (section 8).
 
-1. Author: experience with a token anchor (listed), an answer anchor
+1. Author: experience with a flag anchor (listed), an answer anchor
    (listed) and an observed anchor, each with a skill context requirement, via
    the real routes (auth as an instructor).
 2. Two participants each start a session (`running` set directly; no Proxmox).
-   Tokens exist for both sessions and differ.
-3. Player GET shows three prompts, no `claim_spec`, no tokens.
+   Flags exist for both sessions and differ.
+3. Player GET shows three prompts, no `claim_spec`, no flags.
 4. Wrong answer → `rejected`, recorded, no award. Right answer → `accepted`,
    award exists, `claimed` statement captured by the fake LRS.
-5. Own token → award. Participant B submits A's token → `contradiction`, no
+5. Own flag → award. Participant B submits A's flag → `contradiction`, no
    award for B, `contradiction_session_id` = A's session, statement sent.
 6. Observed anchor: sensor-style statement through the evidence ingest → award.
 7. Skill assertion exists for the participant via the automatic awarder
@@ -255,20 +357,20 @@ exact commands and leave the migration on the branch until reviewed.
 
 ## 9. Open questions and known gaps
 
-- **Token delivery.** The slice does not put the token into the VM. The
-  instructor tokens endpoint stands in for "the learner finds it". Real
+- **Flag delivery.** The slice does not put the flag into the VM. The
+  instructor flags endpoint stands in for "the learner finds it". Real
   delivery (guest agent / cloud-init / provisioner file drop) belongs to the
   runtime stack and is a separate piece of work. Is the stand-in enough for the
   walkthrough?
 - **Hidden anchors and claims.** A player cannot submit an `answer` claim to an
   anchor they cannot see, so in v1 hidden anchors are effectively `observed`
-  or `token`. Token claims work without `anchor_id`, which makes
-  hidden tokens a natural "discover and enter" mechanic. Is that the intent?
-- **Contradiction wording to students.** Plan shows "a token from another
+  or `flag`. Flag claims work without `anchor_id`, which makes
+  hidden flags a natural "discover and enter" mechanic. Is that the intent?
+- **Contradiction wording to students.** Plan shows "a flag from another
   session was submitted" and no identity. Confirm that is acceptable, or
   whether they should see nothing and leave it to the instructor.
 - **Validation engine.** Claim-type checks live in the anchor routes. Making
-  "a token anchor needs a rule" a measurability blocker means a golden-case
+  "a flag anchor needs a rule" a measurability blocker means a golden-case
   change in `validation/engine.py` and the authoring contract first. Not in
   the slice unless wanted.
 - **Regex safety.** Pattern is instructor-authored; input is student-supplied.

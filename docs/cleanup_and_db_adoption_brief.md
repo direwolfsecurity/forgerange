@@ -783,7 +783,7 @@ approved, nothing built).
   hidden anchors are always revealed eventually, with the reason.
 - Claim types v1: per-session token, observed-only, typed answer (normalized
   string / regex). Instructor attestation later.
-- Proof annotates, does not gate. Exception: a token issued to another
+- Proof annotates, does not gate. Exception: a flag issued to another
   participant's session never awards; recorded as a contradiction and shown to
   the instructor.
 - No points on anchors, no points column. Model leaves room for later effects
@@ -796,3 +796,13 @@ State at this point: 0c live; 006 applied and anchor-versioning merged; 007
 unreviewed, unapplied, unmerged. 0i work is on branch
 `phase0/0i-evaluator-rules` (5a3bb71 passing; bf063c2 parks three red awarder
 tests); `main` clean.
+
+### Status 2026-11-19 — anchor play slice built, not merged or deployed
+
+Built on branch `play/anchor-slice` (backend `80b0fdb`, frontend `96ad9ef`,
+0i finish `af796d9`; 0i itself also on `phase0/0i-evaluator-rules`). `main`
+is unchanged. Migration 008 is **not applied**. Build record, findings and the
+handover steps are in `docs/anchor_play_slice_plan.md`. Two findings need your
+decision: non-admin players cannot start a session (play capabilities are
+pruned without an event_id), and an anchor with zero rules matches every
+statement. Deferred: planting flags in the VM at clone time.
