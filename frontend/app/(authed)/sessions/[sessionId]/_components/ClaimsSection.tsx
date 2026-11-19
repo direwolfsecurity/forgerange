@@ -13,7 +13,7 @@ import type {
 const OUTCOME_LABEL: Record<string, string> = {
   accepted: "Accepted",
   rejected: "Not accepted",
-  already_awarded: "Already held",
+  already_awarded: "Accepted · already awarded",
   contradiction: "Another session's flag",
   rate_limited: "Too many attempts",
 };
@@ -44,7 +44,7 @@ export function ClaimsSection({ claims, contradictions }: ClaimsSectionProps) {
                 <span
                   className={
                     "font-comp-mono text-[11px] uppercase tracking-wide " +
-                    (c.outcome === "accepted"
+                    (c.outcome === "accepted" || c.outcome === "already_awarded"
                       ? "text-comp-signal"
                       : c.outcome === "contradiction"
                         ? "text-comp-telemetry"

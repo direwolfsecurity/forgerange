@@ -134,7 +134,7 @@ def get_session_completion(
             SELECT id AS anchor_id, key AS anchor_key, name AS anchor_name,
                    description AS anchor_description, enabled,
                    version AS anchor_version, source_anchor_id,
-                   prompt, claim_type, visibility, reveal_reason
+                   prompt, claim_type, visibility, reveal_reason, root_anchor_id
             FROM anchors
             WHERE experience_id = :experience_id
             ORDER BY created_at
@@ -231,6 +231,8 @@ def get_session_completion(
         if row["anchor_id"] in awards_by_anchor
         or (row["enabled"] and row["anchor_key"] not in awarded_keys)
     ]
+    held = play.held_lineages(db, participant_id)
+
     if not is_staff:
         # A hidden anchor stays hidden from the player until it is found or
         # the debrief begins; then it is shown with its reason.
@@ -239,7 +241,8 @@ def get_session_completion(
             for row in intent_rows
             if play.anchor_visible(
                 visibility=row["visibility"],
-                awarded=row["anchor_id"] in awards_by_anchor,
+                awarded=row["anchor_id"] in awards_by_anchor
+                or row["root_anchor_id"] in held,
                 session_state=session_row["state"],
             )
         ]
@@ -257,6 +260,15 @@ def get_session_completion(
             awarded_at=(
                 awards_by_anchor[row["anchor_id"]]["awarded_at"]
                 if row["anchor_id"] in awards_by_anchor
+                else None
+            ),
+            previously_earned=(
+                row["anchor_id"] not in awards_by_anchor
+                and row["root_anchor_id"] in held
+            ),
+            previously_earned_at=(
+                held.get(row["root_anchor_id"])
+                if row["anchor_id"] not in awards_by_anchor
                 else None
             ),
             prompt=row["prompt"],

@@ -218,15 +218,17 @@ def test_walk_the_slice(client, auth_as, db, monkeypatch):
     # --- xAPI statements went to the LRS ---
     claimed = [s for s in lrs.statements if s["verb"]["id"] == VERB_CLAIMED]
     attempted = [s for s in lrs.statements if s["verb"]["id"] == VERB_ATTEMPTED]
-    assert len(claimed) == 2
-    # wrong answer, contradiction, unknown flag, repeat of an awarded flag
-    assert len(attempted) == 4
+    # right answer, own flag, and the repeat of an awarded flag (a correct
+    # claim, so `claimed`; the awarder does not award twice)
+    assert len(claimed) == 3
+    # wrong answer, contradiction, unknown flag
+    assert len(attempted) == 3
     assert all(s["result"]["success"] is False for s in attempted)
     outcomes_sent = sorted(
         s["context"]["extensions"]["https://forgerange.local/extensions/claim_outcome"]
         for s in attempted
     )
-    assert outcomes_sent == ["already_awarded", "contradiction", "rejected", "rejected"]
+    assert outcomes_sent == ["contradiction", "rejected", "rejected"]
     blob = json.dumps(lrs.statements)
     assert "Port 8443" not in blob          # the answer key is never sent
     assert flag_a not in blob and flag_b not in blob  # nor flag values

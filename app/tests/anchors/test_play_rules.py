@@ -279,3 +279,63 @@ def test_the_schema_has_no_points_column(db):
         "WHERE table_schema='forgerange' AND table_name IN "
         "('anchors','anchor_claims','session_anchor_flags')")).scalars().all()
     assert not [c for c in cols if "point" in c or "score" in c]
+
+
+# --- repeat play --------------------------------------------------------------
+
+def test_repeat_play_awards_once_but_records_and_remembers(
+    client, auth_as, db, monkeypatch
+):
+    lrs = install_fake_lrs(monkeypatch)
+    world = build_world(db)
+    r = author_anchor(client, auth_as, world, key="ans", name="Name it",
+                      claim_type="answer", claim_spec={"accepted": ["right"]})
+    anchor_id = r.json()["id"]
+    require_skill(db, anchor_id, world.skill.id)
+
+    assert _claim(client, auth_as, world.a_user, world.a_session, "right",
+                  anchor_id=anchor_id).json()["awarded"] is True
+
+    # The first session ends; a second one starts for the same participant.
+    from .helpers import make_running_session
+    db.execute(text("UPDATE forgerange.experience_sessions SET state='stopped' WHERE id=:s"),
+               {"s": world.a_session})
+    second = make_running_session(db, world.exp.id, world.a.id)
+
+    auth_as(world.a_user)
+    (shown,) = client.get(f"/api/play/sessions/{second}/anchors").json()
+    assert shown["status"] == "previously_earned" and shown["awarded_at"]
+
+    # A wrong answer is still wrong; a correct one is recorded, not re-awarded.
+    r = _claim(client, auth_as, world.a_user, second, "wrong", anchor_id=anchor_id)
+    assert r.json()["outcome"] == "rejected"
+    r = _claim(client, auth_as, world.a_user, second, "right", anchor_id=anchor_id)
+    assert r.json()["outcome"] == "already_awarded" and r.json()["awarded"] is False
+    assert "already hold" in r.json()["reason"]
+
+    n = db.execute(text("SELECT count(*) FROM forgerange.anchor_awards WHERE participant_id=:p"),
+                   {"p": world.a.id}).scalar()
+    assert n == 1
+
+    # It appears in this session's history and completion view, and the
+    # correct repeat went to the LRS as a `claimed` statement.
+    auth_as(world.a_user)
+    history = client.get(f"/api/play/sessions/{second}/claims").json()
+    assert [h["outcome"] for h in history] == ["rejected", "already_awarded"]
+    view = client.get(f"/api/read/sessions/{second}/completion").json()
+    (intent,) = view["intent"]
+    assert intent["previously_earned"] is True and intent["awarded"] is False
+    assert [c["outcome"] for c in view["claims"]] == ["rejected", "already_awarded"]
+    assert [s["verb"]["id"] for s in lrs.statements][-1] == VERB_CLAIMED
+
+    # A later anchor version is the same lineage: still once.
+    auth_as(world.instructor)
+    copy = client.post(f"/api/anchors/{anchor_id}/copy").json()
+    auth_as(world.a_user)
+    (shown,) = client.get(f"/api/play/sessions/{second}/anchors").json()
+    assert shown["anchor_id"] == copy["id"] and shown["status"] == "previously_earned"
+    r = _claim(client, auth_as, world.a_user, second, "right", anchor_id=copy["id"])
+    assert r.json()["outcome"] == "already_awarded"
+    n = db.execute(text("SELECT count(*) FROM forgerange.anchor_awards WHERE participant_id=:p"),
+                   {"p": world.a.id}).scalar()
+    assert n == 1

@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.core.policies import assert_has_capability
+from app.core.policies import assert_can_play, assert_has_capability
 from app.core.security import get_current_user, is_super_admin
 from app.db import get_db
 from app.models import Experience, Participant, User
@@ -168,11 +168,11 @@ def start_session_endpoint(
     participant record. Every later action (status, console, complete) checks
     against that binding.
     """
-    assert_has_capability(
-        user=current_user,
-        capability="play:access",
-        experience_id=body.experience_id,
-    )
+    experience = db.get(Experience, body.experience_id)
+    if experience is None:
+        raise HTTPException(status_code=404, detail="Experience not found")
+
+    assert_can_play(user=current_user, experience=experience)
 
     participant = _resolve_participant(db, current_user)
     if participant is None:

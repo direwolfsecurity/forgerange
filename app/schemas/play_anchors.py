@@ -20,7 +20,9 @@ class PlayAnchorOut(BaseModel):
     name: str
     prompt: str | None
     claim_type: Literal["observed", "flag", "answer"]
-    status: Literal["open", "awarded"]
+    # previously_earned: held from an earlier session. The award stays once
+    # per participant per lineage; claims here are still recorded.
+    status: Literal["open", "awarded", "previously_earned"]
     awarded_at: datetime | None = None
     # Answer anchors count per anchor; flag anchors share one per-session
     # allowance (flags are submitted without naming an anchor).

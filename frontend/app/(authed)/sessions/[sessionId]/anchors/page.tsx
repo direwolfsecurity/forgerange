@@ -181,12 +181,18 @@ export default function PlayAnchorsPage() {
                   <span
                     className={
                       "shrink-0 font-comp-mono text-[11px] uppercase tracking-wide " +
-                      (a.status === "awarded"
-                        ? "text-comp-signal"
-                        : "text-comp-text-faint")
+                      (a.status === "open"
+                        ? "text-comp-text-faint"
+                        : "text-comp-signal")
                     }
                   >
-                    {a.status === "awarded" ? "Awarded" : a.claim_type === "observed" ? "Observed" : "Open"}
+                    {a.status === "awarded"
+                      ? "Awarded"
+                      : a.status === "previously_earned"
+                        ? "Earned before"
+                        : a.claim_type === "observed"
+                          ? "Observed"
+                          : "Open"}
                   </span>
                 </div>
 
@@ -196,19 +202,27 @@ export default function PlayAnchorsPage() {
                   </p>
                 )}
 
+                {a.status === "previously_earned" && (
+                  <p className="mt-3 font-comp-mono text-xs text-comp-text-dim">
+                    You earned this in an earlier session
+                    {a.awarded_at && ` (${new Date(a.awarded_at).toLocaleDateString()})`}.
+                    It stays awarded once; a correct answer here is still recorded.
+                  </p>
+                )}
+
                 {a.claim_type === "observed" && a.status === "open" && (
                   <p className="mt-3 font-comp-mono text-xs text-comp-text-faint">
                     Nothing to submit. This is recognised from what you do.
                   </p>
                 )}
 
-                {a.claim_type === "flag" && a.status === "open" && (
+                {a.claim_type === "flag" && a.status !== "awarded" && (
                   <p className="mt-3 font-comp-mono text-xs text-comp-text-faint">
                     Find the flag and submit it above.
                   </p>
                 )}
 
-                {a.claim_type === "answer" && a.status === "open" && (
+                {a.claim_type === "answer" && a.status !== "awarded" && (
                   <div className="mt-3 space-y-2">
                     <input
                       className={inputClass}

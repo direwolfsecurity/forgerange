@@ -4,7 +4,11 @@ from uuid import UUID
 from fastapi import HTTPException, status
 
 from app.models import User
-from app.core.capabilities import resolve_capabilities, has_capability
+from app.core.capabilities import (
+    resolve_capabilities,
+    resolve_nav_capabilities,
+    has_capability,
+)
 
 
 # ============================================================
@@ -89,6 +93,63 @@ def assert_has_capability(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Insufficient privileges",
             )
+
+
+# ============================================================
+# Play
+# ============================================================
+
+def assert_can_play(*, user: User, experience, capability: str = "play:access") -> None:
+    """
+    May this user play (start a session on) this experience?
+
+    play:* is event-scoped: resolve_capabilities prunes it when no event_id is
+    given, which refused every non-admin player on an experience with no
+    parent event. So:
+
+    - The experience belongs to an event: resolve the capability in that event
+      scope (and the experience's org), as before.
+    - It has no event: the role's own capability decides, plus tenancy:
+        * org-owned: the caller must belong to that org;
+        * global (no org): playable only once operational, because a draft
+          global experience is somebody's unfinished work.
+    super_admin (wildcard) is unrestricted.
+    """
+    caps = resolve_nav_capabilities(user=user, org_id=getattr(user, "org_id", None))
+    wildcard = "*" in caps
+
+    if not wildcard:
+        if experience.org_id is None and experience.lifecycle_state != "operational":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Insufficient privileges",
+            )
+
+    if experience.event_id is not None:
+        assert_has_capability(
+            user=user,
+            capability=capability,
+            org_id=experience.org_id,
+            event_id=experience.event_id,
+            experience_id=experience.id,
+        )
+        return
+
+    if not has_capability(caps, capability):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Insufficient privileges",
+        )
+
+    if (
+        not wildcard
+        and experience.org_id is not None
+        and getattr(user, "org_id", None) != experience.org_id
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Insufficient privileges",
+        )
 
 
 # ============================================================

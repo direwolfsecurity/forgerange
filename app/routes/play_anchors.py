@@ -102,7 +102,7 @@ def _awards_in_session(db: Session, session_id: UUID, participant_id: UUID) -> d
 
 
 def _player_anchor_rows(
-    db: Session, session_row, awards: dict
+    db: Session, session_row, awards: dict, held: dict | None = None
 ) -> list[Anchor]:
     """
     One row per anchor key: the version this session was awarded against if
@@ -115,16 +115,19 @@ def _player_anchor_rows(
         .order_by(Anchor.created_at.asc())
     ).scalars().all()
 
+    held = held or {}
     awarded_keys = {a.key for a in anchors if a.id in awards}
     chosen = [
         a for a in anchors
         if a.id in awards or (a.enabled and a.key not in awarded_keys)
     ]
+    # Something earned in an earlier session counts as found: a hidden anchor
+    # the participant already earned is not hidden from them.
     return [
         a for a in chosen
         if play.anchor_visible(
             visibility=a.visibility,
-            awarded=a.id in awards,
+            awarded=a.id in awards or a.root_anchor_id in held,
             session_state=session_row["state"],
         )
     ]
@@ -146,6 +149,7 @@ def list_play_anchors(
     session_row = _own_session(db, current_user, session_id, "play:access")
     participant_id = session_row["participant_id"]
     awards = _awards_in_session(db, session_id, participant_id)
+    held = play.held_lineages(db, participant_id)
 
     flag_used = play.attempts_in_window(
         db,
@@ -156,7 +160,7 @@ def list_play_anchors(
     )
 
     out: list[PlayAnchorOut] = []
-    for a in _player_anchor_rows(db, session_row, awards):
+    for a in _player_anchor_rows(db, session_row, awards, held):
         if a.claim_type == "flag":
             used = flag_used
         elif a.claim_type == "answer":
@@ -171,6 +175,7 @@ def list_play_anchors(
             used = 0
 
         awarded = a.id in awards
+        earlier = not awarded and a.root_anchor_id in held
         hidden = a.visibility != "listed"
         out.append(
             PlayAnchorOut(
@@ -178,8 +183,12 @@ def list_play_anchors(
                 name=a.name,
                 prompt=a.prompt,
                 claim_type=a.claim_type,
-                status="awarded" if awarded else "open",
-                awarded_at=awards.get(a.id),
+                status=(
+                    "awarded" if awarded
+                    else "previously_earned" if earlier
+                    else "open"
+                ),
+                awarded_at=awards.get(a.id) or (held.get(a.root_anchor_id) if earlier else None),
                 attempts_used=used,
                 attempts_remaining=play.attempts_remaining(used),
                 revealed=hidden,
@@ -215,7 +224,10 @@ async def submit_claim(
     if body.anchor_id is not None:
         named = db.get(Anchor, body.anchor_id)
         awards = _awards_in_session(db, session_id, participant_id)
-        visible_ids = {a.id for a in _player_anchor_rows(db, session_row, awards)}
+        held = play.held_lineages(db, participant_id)
+        visible_ids = {
+            a.id for a in _player_anchor_rows(db, session_row, awards, held)
+        }
         # Not listed for this player (wrong experience, hidden, retired and
         # unawarded) reads as missing, so a hidden anchor is not confirmed.
         if named is None or named.id not in visible_ids:

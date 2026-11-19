@@ -14,6 +14,7 @@ from app.core.security import get_current_user
 from app.db import get_db
 from app.models import Experience, ExperienceLifecycleTransition
 from app.routes.read.experience_validation import validate_experience
+from app.services.anchor_play import anchors_without_rules
 from app.schemas.experiences_lifecycle import (
     ExperienceLifecycleOut,
     ExperienceLifecycleState,
@@ -178,6 +179,19 @@ def transition_lifecycle(
                     "from_state": from_state.value,
                     "to_state": cmd.to_state.value,
                     "validation": validation,
+                },
+            )
+
+    if cmd.to_state == ExperienceLifecycleState.operational:
+        bare = anchors_without_rules(db, experience_id)
+        if bare:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={
+                    "error": "anchors_without_rules",
+                    "anchors": bare,
+                    "message": "Every enabled anchor needs at least one rule "
+                    "before the experience can go operational.",
                 },
             )
 

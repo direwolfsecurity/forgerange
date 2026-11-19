@@ -27,6 +27,7 @@ from .helpers import (
     make_org,
     make_experience,
     make_anchor,
+    make_anchor_rule,
     make_anchor_context_requirement,
     make_award,
     make_skill,
@@ -80,6 +81,14 @@ def _setup(db):
     participant = make_participant(db, org_id=org.id)
     skill = make_skill(db)
     anchor = make_anchor(db, experience_id=exp.id)
+    # An anchor with no rule matches nothing, so give it one that matches
+    # the evidence built by _evidence().
+    make_anchor_rule(
+        db,
+        anchor.id,
+        match_verb_iri="urn:verb:x",
+        match_object_iri_prefix="urn:obj:",
+    )
     make_anchor_context_requirement(db, anchor_id=anchor.id, skill_id=skill.id)
     return org, exp, participant, skill, anchor
 
@@ -127,6 +136,19 @@ def test_an_evaluator_fault_does_not_lose_the_award(db, monkeypatch):
     awarded = award_anchors_for_evidence(db=db, evidence=evidence)
 
     assert awarded == [anchor.id]
+
+
+def test_an_anchor_with_no_rules_is_never_awarded(db):
+    org = make_org(db)
+    exp = make_experience(db, org_id=org.id)
+    participant = make_participant(db, org_id=org.id)
+    make_anchor(db, experience_id=exp.id)  # no rules
+
+    awarded = award_anchors_for_evidence(
+        db=db, evidence=_evidence(db, exp.id, participant.id)
+    )
+
+    assert awarded == []
 
 
 # ---------------------------------------------------------------------------

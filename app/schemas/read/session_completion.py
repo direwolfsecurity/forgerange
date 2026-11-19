@@ -42,6 +42,10 @@ class IntentAnchorOut(BaseModel):
     retired: bool = False
     awarded: bool
     awarded_at: Optional[datetime]
+    # Earned in an earlier session. The award stays once per participant per
+    # lineage, so it is not an award of THIS session, but it is held.
+    previously_earned: bool = False
+    previously_earned_at: Optional[datetime] = None
 
     # Player-facing design (PROVISIONAL). A hidden anchor appears here only
     # once revealed (earned, or the debrief has begun) and carries the reason.

@@ -295,17 +295,45 @@ def value_hash(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
-def _already_awarded(db: Session, anchor_id: UUID, participant_id: UUID) -> bool:
+def holds_award(db: Session, anchor_id: UUID, participant_id: UUID) -> bool:
+    """
+    True if the participant already holds an award for this anchor's LINEAGE
+    (any version, any session). An award is once per participant per lineage;
+    skill credit is counted the same way (root_anchor_id).
+    """
     return (
         db.execute(
             text(
-                "SELECT 1 FROM anchor_awards "
-                "WHERE anchor_id = :a AND participant_id = :p LIMIT 1"
+                """
+                SELECT 1
+                FROM anchor_awards aw
+                JOIN anchors held ON held.id = aw.anchor_id
+                JOIN anchors this ON this.root_anchor_id = held.root_anchor_id
+                WHERE this.id = :a AND aw.participant_id = :p
+                LIMIT 1
+                """
             ),
             {"a": anchor_id, "p": participant_id},
         ).first()
         is not None
     )
+
+
+def held_lineages(db: Session, participant_id: UUID) -> dict[UUID, datetime]:
+    """root_anchor_id -> when the participant first earned that lineage."""
+    rows = db.execute(
+        text(
+            """
+            SELECT k.root_anchor_id AS root, min(aw.awarded_at) AS at
+            FROM anchor_awards aw
+            JOIN anchors k ON k.id = aw.anchor_id
+            WHERE aw.participant_id = :p
+            GROUP BY k.root_anchor_id
+            """
+        ),
+        {"p": participant_id},
+    ).mappings().all()
+    return {r["root"]: r["at"] for r in rows}
 
 
 def decide_flag_claim(
@@ -341,8 +369,16 @@ def decide_flag_claim(
     if named_anchor_id is not None and flag.anchor_id != named_anchor_id:
         return "rejected", "That flag is not for this anchor.", None, None
 
-    if _already_awarded(db, flag.anchor_id, participant_id):
-        return "already_awarded", "You already hold this one.", flag.anchor_id, None
+    # A correct flag for something already held (earlier in this session or
+    # in a previous one) is still recorded as a correct claim; it just does
+    # not award twice.
+    if holds_award(db, flag.anchor_id, participant_id):
+        return (
+            "already_awarded",
+            "Flag accepted. You already hold this one.",
+            flag.anchor_id,
+            None,
+        )
 
     return "accepted", "Flag accepted.", flag.anchor_id, None
 
@@ -354,11 +390,11 @@ def decide_answer_claim(
     anchor: Anchor,
     value: str,
 ) -> tuple[str, str]:
-    if _already_awarded(db, anchor.id, participant_id):
-        return "already_awarded", "You already hold this one."
-    if answer_matches(anchor.claim_spec or {}, value):
-        return "accepted", "Answer accepted."
-    return "rejected", "That is not the answer."
+    if not answer_matches(anchor.claim_spec or {}, value):
+        return "rejected", "That is not the answer."
+    if holds_award(db, anchor.id, participant_id):
+        return "already_awarded", "Correct. You already hold this one."
+    return "accepted", "Answer accepted."
 
 
 # ---------------------------------------------------------------------------
@@ -373,14 +409,17 @@ def build_claim_statement(
     anchor_key: str | None,
 ) -> dict[str, Any]:
     """
-    xAPI for one attempt. Accepted claims use the `claimed` verb, which is
+    xAPI for one attempt. Correct claims (accepted, already_awarded) use the `claimed` verb, which is
     what an auto-created anchor rule matches; every other outcome is
     `attempted` with result.success false, which no rule matches.
 
     The accepted answer is never put in a statement. A flag value is not sent
     either (its hash is), so a statement cannot be replayed as a flag.
     """
-    accepted = claim.outcome == "accepted"
+    # A correct claim is a `claimed` statement even when the award already
+    # exists: it is evidence of the claim, and the awarder will not award
+    # twice for one lineage.
+    accepted = claim.outcome in ("accepted", "already_awarded")
     extensions: dict[str, Any] = {
         EXT_EXPERIENCE: str(experience_id),
         EXT_SESSION: str(claim.session_id),
@@ -457,3 +496,20 @@ def sync_claim_rule(db: Session, anchor: Anchor) -> None:
         for rule in existing:
             db.delete(rule)
     db.flush()
+
+
+def anchors_without_rules(db: Session, experience_id: UUID) -> list[str]:
+    """
+    Keys of enabled anchors that have no rule. Such an anchor can never be
+    awarded (zero rules match nothing), so an experience must not go
+    operational with one. Retired versions are ignored.
+    """
+    return list(
+        db.execute(
+            select(Anchor.key)
+            .where(Anchor.experience_id == experience_id)
+            .where(Anchor.enabled.is_(True))
+            .where(~select(AnchorRule.id).where(AnchorRule.anchor_id == Anchor.id).exists())
+            .order_by(Anchor.created_at.asc())
+        ).scalars()
+    )

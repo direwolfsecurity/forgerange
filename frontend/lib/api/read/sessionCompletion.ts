@@ -32,6 +32,9 @@ export type IntentAnchor = {
   retired?: boolean;
   awarded: boolean;
   awarded_at?: string | null;
+  /** Earned in an earlier session; not an award of this one, but held. */
+  previously_earned?: boolean;
+  previously_earned_at?: string | null;
   prompt?: string | null;
   claim_type?: "observed" | "flag" | "answer";
   visibility?: "listed" | "hidden_until_earned" | "hidden_until_debrief";

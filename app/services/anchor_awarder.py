@@ -11,6 +11,7 @@ from app.models.anchor_rule import AnchorRule
 from app.models.anchor_award import AnchorAward
 from app.models.anchor_award_proposal import AnchorAwardProposal
 from app.models.evidence_record import EvidenceRecord
+from app.services.anchor_play import holds_award
 from app.services.skill_evaluator import evaluate_anchor_award_in
 
 log = logging.getLogger(__name__)
@@ -40,7 +41,7 @@ def award_anchors_for_evidence(
     anchors = _load_anchors(db, evidence)
 
     for anchor in anchors:
-        if _already_awarded(db, anchor.id, evidence.participant_id):
+        if holds_award(db, anchor.id, evidence.participant_id):
             continue
 
         rules = _load_rules(db, anchor.id)
@@ -93,22 +94,6 @@ def _load_anchors(db: Session, evidence: EvidenceRecord) -> list[Anchor]:
     )
 
 
-def _already_awarded(
-    db: Session,
-    anchor_id: UUID,
-    participant_id: UUID,
-) -> bool:
-    return (
-        db.execute(
-            select(AnchorAward.id)
-            .where(AnchorAward.anchor_id == anchor_id)
-            .where(AnchorAward.participant_id == participant_id)
-        )
-        .first()
-        is not None
-    )
-
-
 def _load_rules(db: Session, anchor_id: UUID) -> list[AnchorRule]:
     return (
         db.execute(
@@ -123,6 +108,12 @@ def _rules_match(
     rules: list[AnchorRule],
     evidence: EvidenceRecord,
 ) -> bool:
+    # An anchor with no rules matches nothing. (It used to match every
+    # statement, so a rule-less anchor was awarded by the first piece of
+    # evidence in its experience.)
+    if not rules:
+        return False
+
     for rule in rules:
         if rule.match_verb_iri and rule.match_verb_iri != evidence.verb_iri:
             return False

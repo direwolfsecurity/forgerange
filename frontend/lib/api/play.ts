@@ -11,7 +11,8 @@ export type PlayAnchor = {
   name: string;
   prompt: string | null;
   claim_type: "observed" | "flag" | "answer";
-  status: "open" | "awarded";
+  /** previously_earned: held from an earlier session; claims still recorded. */
+  status: "open" | "awarded" | "previously_earned";
   awarded_at?: string | null;
   attempts_used: number;
   attempts_remaining: number;

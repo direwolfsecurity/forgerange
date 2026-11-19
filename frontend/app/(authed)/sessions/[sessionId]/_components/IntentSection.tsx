@@ -32,7 +32,11 @@ export function IntentSection({ intent }: IntentSectionProps) {
               <span
                 className={
                   "mt-0.5 h-2 w-2 shrink-0 rounded-full " +
-                  (anchor.awarded ? "bg-comp-signal" : "bg-comp-line-strong")
+                  (anchor.awarded
+                    ? "bg-comp-signal"
+                    : anchor.previously_earned
+                      ? "bg-comp-signal/50"
+                      : "bg-comp-line-strong")
                 }
                 aria-hidden="true"
                 title={anchor.awarded ? "Satisfied" : "Not satisfied"}
@@ -57,6 +61,9 @@ export function IntentSection({ intent }: IntentSectionProps) {
                   {anchor.retired && <> (since replaced)</>}
                   {anchor.awarded && anchor.awarded_at && (
                     <> · satisfied {new Date(anchor.awarded_at).toLocaleTimeString()}</>
+                  )}
+                  {anchor.previously_earned && (
+                    <> · earned in an earlier session</>
                   )}
                 </div>
               </div>
