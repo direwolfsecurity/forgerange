@@ -1,6 +1,6 @@
 # Anchor play slice — plan and build record
 
-Status: **BUILT on branch `play/anchor-slice`, not merged, not deployed.** Plan written and approved with changes 2026-11-19 (see "Approved changes" and "Build record" below; the sections after them are the original plan, edited for the token→flag rename). The design decisions below are
+Status: **BUILT on branch `play/anchor-slice`; migration 008 not yet applied live; not merged, not deployed.** Plan written and approved with changes 2026-11-19 (see "Approved changes" and "Build record" below; the sections after them are the original plan, edited for the token→flag rename). The design decisions below are
 **provisional**; they will be revised after an end-to-end walkthrough of the
 slice. Nothing here is built until approved.
 
@@ -19,92 +19,119 @@ slice. Nothing here is built until approved.
 - Player UI: one page in the current frontend on comp-* primitives.
 - Answer matching on **google-re2** (linear time), not `re`.
 
-## Build record (2026-11-19)
+## As built (2026-11-19)
 
-Branch `play/anchor-slice` (from `phase0/0i-evaluator-rules`; nothing merged to
-`main`):
+**Naming.** The per-session secret is a **flag**; "token" is reserved for the
+economy currency. `claim_type` is `observed | flag | answer`; the table is
+`session_anchor_flags`; the player's attempts are `anchor_claims`.
 
-- `af796d9` 0i finished: the awarder runs the evaluator in a savepoint; the
-  three parked tests are green. **Found while doing it:** the automatic
-  awarder built `AnchorAwardProposal` with fields the model and table do not
-  have (`anchor_id`, `proposed_at`, `rationale`, `context_json`), so every
-  automatic award raised `TypeError`. It now writes one audit row per
-  evidence record. The `_in` evaluator functions no longer commit (the
-  public wrappers do), so the savepoint isolates evaluator faults.
-- `80b0fdb` backend: migration `008_anchor_play.sql`, models, ingest service
-  (`app/services/evidence_ingest.py`, shared by `POST /api/evidence/xapi`),
-  `app/services/anchor_play.py`, `app/routes/play_anchors.py`, authoring
-  validation, completion-view additions, tests.
-- `96ad9ef` frontend: `/sessions/[sessionId]/anchors` (the one page),
-  `ClaimsSection` in the completion view, authoring fields.
+**Schema** (`db/migrations/008_anchor_play.sql`, additive): `anchors` gains
+`prompt`, `visibility` (`listed | hidden_until_earned | hidden_until_debrief`),
+`reveal_reason`, `claim_type`, `claim_spec`; new `session_anchor_flags`
+(UNIQUE flag) and append-only `anchor_claims` (outcome `accepted | rejected |
+already_awarded | contradiction | rate_limited`). No points column. CHECKs: a
+hidden anchor needs a `reveal_reason`; hidden + answer is refused.
 
-Routes as built:
+**Claims.** `POST /api/play/sessions/{id}/claims` takes `{value, anchor_id?,
+proof?}`. A flag needs no anchor: it is matched against every flag of the
+session. A flag issued to another session is a *contradiction*: no award,
+recorded, shown to the student as "This flag belongs to another session."
+with no identity, and to scoped staff in full. Proof annotates and never
+gates. Every attempt is a row; 10 attempts per participant per anchor (flags:
+per session) per 10 minutes, then 429, still recorded, not sent to the LRS.
+Answers match on normalized strings or RE2 patterns (google-re2, so a
+student's input cannot cause catastrophic backtracking).
+
+**One path to an award.** A correct claim is an xAPI `claimed` statement sent
+through the same ingest as every other evidence
+(`app/services/evidence_ingest.py`); an incorrect one is `attempted` with
+`result.success=false`. Authoring a flag or answer anchor creates its rule
+(verb `claimed`, object `.../experiences/{exp}/anchors/{key}/`), and the
+anchor-rule matcher is the only thing that awards. Answer keys and flag values
+are never put in a statement.
+
+**Awards.** Once per participant per lineage (`root_anchor_id`): a copy of an
+anchor, or a later session, never awards twice. A later correct claim is
+recorded as `already_awarded` ("accepted, already awarded"), appears in
+history, goes to the LRS as `claimed`, and the anchor shows as
+`previously_earned`. The automatic awarder runs the skill evaluator (0i) in a
+savepoint.
+
+**Rules.** An anchor with zero rules matches nothing. Moving an experience to
+operational is refused with 422 `anchors_without_rules` while an enabled
+anchor has none (retired versions are ignored).
+
+**Who may do what.**
+`POST /api/sessions/` resolves `play:*` from `experience.event_id` and, with no
+event, falls back to the role's capability plus tenancy (`assert_can_play`):
+org-owned experiences need the caller's own org; global experiences must be
+operational; `super_admin` is unrestricted. Play routes and the completion view
+require ownership of the session; staff are scoped by org (or by the
+participant's org for global experiences). Flags are readable only by scoped
+staff, never by the owner.
 
 | route | who |
 |---|---|
 | `GET /api/play/sessions/{id}/anchors` | owning player |
-| `POST /api/play/sessions/{id}/claims` | owning player; 429 when rate limited |
+| `POST /api/play/sessions/{id}/claims` | owning player |
 | `GET /api/play/sessions/{id}/claims` | owning player (own history) |
-| `GET /api/sessions/{id}/flags` | scoped staff only; the owner gets 404 |
+| `GET /api/sessions/{id}/flags` | scoped staff |
 | `GET /api/anchors/experiences/{id}/contradictions` | scoped staff |
-| `GET /api/read/sessions/{id}/completion` | adds `claims`, `contradictions` |
+| `GET /api/read/sessions/{id}/completion` | owner or scoped staff; adds `claims`, `contradictions`, `previously_earned` |
 
-The contradictions list is under `/api/anchors/...`, not
-`/api/read/experiences/...` as planned: `assert_step12_read.py` pins the exact
-set of read routes there.
+The contradictions list is under `/api/anchors/...` because
+`assert_step12_read.py` pins the exact set of read routes under
+`/api/read/experiences/...`.
 
-Deviations and findings, in order of consequence:
+**Frontend.** One page, `/sessions/[sessionId]/anchors`, on comp-* primitives
+(no green, no hex); `ClaimsSection` in the completion view; the new fields on
+the anchor authoring form. Disposable: R3 (Labs) re-renders the same API.
 
-1. **Players could not open a completion view, and cannot start a session,
-   unless `super_admin`.** `assert_has_capability` prunes `play:access` /
-   `play:submit` whenever no `event_id` is passed, and the start route passes
-   only `experience_id`. The completion route had the same call. The new
-   play routes and the completion view now use the role's coarse capability
-   plus **ownership / scoped-staff** checks (`_can_view_session`). **The start
-   route (`POST /api/sessions/`) is unchanged and still has the problem**; a
-   non-admin player cannot start a session until it is fixed. Needs a
-   decision.
-2. **The completion view was not ownership-checked** (its docstring said so);
-   any holder of `play:access` could read any session. It now returns 404 to
-   anyone who is neither the owner nor scoped staff. This was necessary
-   because the view now carries attempt history.
-3. **An anchor with no rules matches every statement** (`_rules_match` is
-   vacuously true). Not changed: existing tests depend on it. For this slice
-   it means an `observed` anchor with no rule would be awarded by the first
-   claim statement in its experience. Authoring should require a rule, or the
-   matcher should treat zero rules as no match; needs a decision.
-4. `IntentSection` marked awards in hold-green; changed to the signal colour
-   (green means territory).
-5. Repeat play: awards are per participant and anchor, so in a second
-   session of the same experience a claim returns `already_awarded` and the
-   anchor shows open for that session. Not addressed.
+**Deferred.** Planting flags in the VM at clone time (until then staff read a
+session's flags from the endpoint above). Instructor attestation, anchor
+effects (story beat, economy tokens, territory), and a sweep that retries
+claims whose LRS send failed (`anchor_claims.emit_error`).
 
-Verification: 210 tests pass against a scratch database built from
-`db/schema.sql` + 008. Against the live DB, 67 fail with
-`column anchors.prompt does not exist` until 008 is applied (nothing else
-fails). `assert_backend.py` and `assert_step12_read.py` pass. The
-`assert_step13b_*` scripts need live participant data and were not run.
-Frontend: `tsc --noEmit` clean, `eslint` 0 errors (the same
-`set-state-in-effect` warning as the other pages). **Not built, not
-deployed.** Not run: the walkthrough against the live stack, and the live
-LRS smoke (`FORGERANGE_LRS_SMOKE=1 pytest tests/anchors/test_play_lrs_smoke.py`
-writes one statement to the Analytics node; it needs your go-ahead).
+**Known gaps.** `POST /api/sessions/{id}/complete` still calls
+`assert_has_capability("play:submit", experience_id=...)` without an event, so
+non-admin players are refused there, and it has no ownership check. Same cause
+as the start-route bug fixed here; not changed in this slice.
 
-Handover, in order (you run these; I have not):
+**Commits** (branch `play/anchor-slice`, which contains
+`phase0/0i-evaluator-rules`): `af796d9` 0i (the awarder also wrote fields the
+proposals table does not have, so no automatic award had ever worked);
+`80b0fdb` backend; `96ad9ef` frontend; `a94db3f` start-session authz, zero
+rules, repeat play.
 
-1. Review `db/migrations/008_anchor_play.sql`, take a backup, then
-   `source .env && ./db/apply.sh`. **Apply 008 before restarting a backend
-   that includes this branch**; the Anchor model selects the new columns.
-2. `venv/bin/pip install -r requirements.txt` (adds `google-re2`; it is
-   already installed in `/opt/forgerange/venv`, installed during this work).
-3. Re-dump `db/schema.sql` from the live DB and commit (not done; the scratch
-   database cannot produce a faithful dump).
-4. Merge, restart `forgerange.service`. Frontend: build in an isolated copy,
-   then deploy as for 0c, restart `forgerange-frontend.service`.
-5. Start the session worker by hand for the walkthrough.
-6. Anchors authored before this change are `observed`/`listed` and behave as
-   before.
+**Verification.** 224 tests pass on a scratch database built from
+`db/schema.sql` + 008 (1 live-LRS smoke skipped). `assert_backend.py` and
+`assert_step12_read.py` pass. `tsc` is clean and `eslint` has 0 errors.
+`scripts/deploy_0c.sh --check` passes on the branch (trial build lists the new
+route). Not run: the walkthrough on the live stack; the live-LRS smoke
+(`FORGERANGE_LRS_SMOKE=1 pytest app/tests/anchors/test_play_lrs_smoke.py`
+writes one statement to the Analytics node).
 
+## Handover
+
+State checked 2026-11-19 against the live DB: **008 is not applied**
+(`schema_migrations` ends at 006; `anchors.prompt` does not exist), and a fresh
+`pg_dump` of the live DB is identical to the committed `db/schema.sql`.
+
+In order, on the Range Manager host, from `/opt/forgerange`:
+
+1. Apply 008, then confirm: `set -a; . ./.env; set +a; ./db/apply.sh`
+2. Re-dump the schema: `pg_dump --schema-only --no-owner --no-privileges -n forgerange -n public -n purser "$POSTGRES_URL" > db/schema.sql`
+   (this reproduces the committed file exactly apart from the pg_dump version
+   line), check `git diff db/schema.sql` shows only 008, commit.
+3. Merge to `main`, push, then `sudo systemctl restart forgerange`.
+4. Frontend: `scripts/deploy_0c.sh --check`, then `sudo scripts/deploy_0c.sh`
+   (it deploys committed HEAD of this checkout, so be on `main`; it keeps the
+   old build in `.frontend-pre0c/`, delete it when satisfied).
+5. Session worker, by hand, for the walkthrough:
+   `sudo -u forgerange -H bash -c 'cd /opt/forgerange && exec venv/bin/python -m runtime.session_worker'`
+   It needs no env passed in: `app/config.py` calls `load_dotenv()`, which finds
+   `/opt/forgerange/.env` (group-readable by `forgerange`). Stop it with Ctrl-C.
+   Nothing else processes queued sessions.
 
 ## 0. Starting state (verified 2026-11-19)
 

@@ -802,7 +802,8 @@ tests); `main` clean.
 Built on branch `play/anchor-slice` (backend `80b0fdb`, frontend `96ad9ef`,
 0i finish `af796d9`; 0i itself also on `phase0/0i-evaluator-rules`). `main`
 is unchanged. Migration 008 is **not applied**. Build record, findings and the
-handover steps are in `docs/anchor_play_slice_plan.md`. Two findings need your
-decision: non-admin players cannot start a session (play capabilities are
-pruned without an event_id), and an anchor with zero rules matches every
-statement. Deferred: planting flags in the VM at clone time.
+handover steps are in `docs/anchor_play_slice_plan.md`. Decided and done: start
+session resolves play:* from the experience's event (role fallback), zero rules
+match nothing (operational needs a rule per anchor), awards are once per
+participant per lineage. Deferred: planting flags in the VM at clone time;
+`/complete` still has the play:* bug.
