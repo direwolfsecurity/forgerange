@@ -58,6 +58,7 @@ def evaluate_anchor_award(anchor_award_id: UUID) -> None:
     db = SessionLocal()
     try:
         evaluate_anchor_award_in(db, anchor_award_id)
+        db.commit()
     finally:
         db.close()
 
@@ -70,12 +71,14 @@ def rebuild_participant_skills(participant_id: UUID) -> None:
     db = SessionLocal()
     try:
         rebuild_participant_skills_in(db, participant_id)
+        db.commit()
     finally:
         db.close()
 
 
 def evaluate_anchor_award_in(db: Session, anchor_award_id: UUID) -> None:
-    """evaluate_anchor_award on a caller-supplied session."""
+    """evaluate_anchor_award on a caller-supplied session. Does not commit:
+    the caller owns the transaction (the awarder runs this in a savepoint)."""
     award = _load_anchor_award(db, anchor_award_id)
     if not award:
         return
@@ -352,8 +355,6 @@ def _assert_skill_eligibility(
         },
     )
 
-    db.commit()
-
 
 def _update_progress_state(
     db: Session,
@@ -388,5 +389,3 @@ def _update_progress_state(
         """),
         {"pid": participant_id, "sid": skill_id, "levels": DREYFUS_ORDER},
     )
-
-    db.commit()

@@ -1,3 +1,4 @@
+import logging
 from uuid import UUID
 from datetime import datetime, timezone
 from typing import List
@@ -10,6 +11,9 @@ from app.models.anchor_rule import AnchorRule
 from app.models.anchor_award import AnchorAward
 from app.models.anchor_award_proposal import AnchorAwardProposal
 from app.models.evidence_record import EvidenceRecord
+from app.services.skill_evaluator import evaluate_anchor_award_in
+
+log = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------
@@ -25,12 +29,13 @@ def award_anchors_for_evidence(
     """
     Evaluate anchor rules for a newly created EvidenceRecord.
 
-    Creates AnchorAwardProposal rows.
-    Optionally auto-awards anchors (default: True).
+    Awards matching anchors (default) and records one AnchorAwardProposal
+    audit row for the evidence record.
 
     Idempotent by design.
     """
     awarded_anchor_ids: list[UUID] = []
+    matched_anchor_ids: list[UUID] = []
 
     anchors = _load_anchors(db, evidence)
 
@@ -43,15 +48,28 @@ def award_anchors_for_evidence(
         if not _rules_match(rules, evidence):
             continue
 
-        proposal = _create_proposal(db, anchor.id, evidence)
+        matched_anchor_ids.append(anchor.id)
 
         if auto_award and should_auto_award_anchor(
             anchor_id=anchor.id,
             participant_id=evidence.participant_id,
         ):
-
-            _award_from_proposal(db, proposal)
+            award = _award(db, anchor.id, evidence)
             awarded_anchor_ids.append(anchor.id)
+            _evaluate_skills(db, award)
+
+    if awarded_anchor_ids:
+        # One audit row per evidence record (anchor_award_proposals has one
+        # row per evidence record: the candidates and what was resolved).
+        db.add(
+            AnchorAwardProposal(
+                evidence_record_id=evidence.id,
+                participant_id=evidence.participant_id,
+                candidate_anchor_ids=matched_anchor_ids,
+                resolution="auto_awarded",
+                resolved_anchor_id=awarded_anchor_ids[0],
+            )
+        )
 
     if awarded_anchor_ids:
         db.commit()
@@ -123,43 +141,36 @@ def _rules_match(
     return True
 
 
-def _create_proposal(
+def _evaluate_skills(db: Session, award: AnchorAward) -> None:
+    """
+    Run the skill evaluator for a fresh award. A fault here must never lose
+    the award, so it runs in a savepoint and is logged, not raised; the
+    evaluator is idempotent and rebuild_participant_skills can replay it.
+    """
+    try:
+        with db.begin_nested():
+            evaluate_anchor_award_in(db, award.id)
+    except Exception:
+        log.exception("skill evaluation failed for award %s", award.id)
+
+
+def _award(
     db: Session,
     anchor_id: UUID,
     evidence: EvidenceRecord,
-) -> AnchorAwardProposal:
-    proposal = AnchorAwardProposal(
+) -> AnchorAward:
+    award = AnchorAward(
         anchor_id=anchor_id,
         participant_id=evidence.participant_id,
         evidence_record_id=evidence.id,
-        proposed_at=datetime.now(timezone.utc),
-        rationale="Anchor rules satisfied by evidence",
-        context_json={
-            "verb_iri": evidence.verb_iri,
-            "object_iri": evidence.object_iri,
-            "target_instance_id": str(evidence.target_instance_id)
-            if evidence.target_instance_id
-            else None,
-        },
-    )
-    db.add(proposal)
-    db.flush()
-    return proposal
-
-
-def _award_from_proposal(
-    db: Session,
-    proposal: AnchorAwardProposal,
-) -> None:
-    award = AnchorAward(
-        anchor_id=proposal.anchor_id,
-        participant_id=proposal.participant_id,
-        evidence_record_id=proposal.evidence_record_id,
         awarded_at=datetime.now(timezone.utc),
         created_at=datetime.now(timezone.utc),
-        notes="Auto-awarded from proposal",
+        notes="Auto-awarded from evidence",
     )
     db.add(award)
+    db.flush()
+    return award
+
 
 def should_auto_award_anchor(
     *,
