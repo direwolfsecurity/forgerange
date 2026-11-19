@@ -22,6 +22,7 @@ from app.core.policies import (
     anchor_has_awards,
 )
 from app.models.anchor import Anchor
+from app.services import anchor_play as play
 from app.models.experience import Experience
 from app.schemas.anchor_authoring import (
     AnchorAuthoringOut,
@@ -38,10 +39,37 @@ router = APIRouter(
 KEY_IN_USE_MESSAGE = "Anchor key already exists for this experience"
 
 
-def _anchor_out(anchor: Anchor, has_awards: bool) -> AnchorAuthoringOut:
+def _anchor_out(
+    anchor: Anchor, has_awards: bool, *, include_spec: bool = True
+) -> AnchorAuthoringOut:
     out = AnchorAuthoringOut.model_validate(anchor, from_attributes=True)
     out.has_awards = has_awards
+    # The answer key goes only to callers who can write content.
+    if not include_spec:
+        out.claim_spec = None
     return out
+
+
+def _can_write(user) -> bool:
+    try:
+        assert_can_write_content(user=user, org_id=user.org_id)
+        return True
+    except HTTPException:
+        return False
+
+
+def _validated_play_fields(
+    *, claim_type, claim_spec, visibility, reveal_reason
+) -> dict:
+    try:
+        return play.validate_anchor_play_fields(
+            claim_type=claim_type,
+            claim_spec=claim_spec,
+            visibility=visibility,
+            reveal_reason=reveal_reason,
+        )
+    except play.ClaimSpecError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
 
 
 @router.get(
@@ -76,7 +104,8 @@ def list_anchors_for_experience(
         ).scalars()
     )
 
-    return [_anchor_out(r, r.id in awarded_ids) for r in rows]
+    include_spec = _can_write(current_user)
+    return [_anchor_out(r, r.id in awarded_ids, include_spec=include_spec) for r in rows]
 
 
 @router.post(
@@ -110,8 +139,17 @@ def create_anchor_definition(
     if exists:
         raise HTTPException(status_code=409, detail=KEY_IN_USE_MESSAGE)
 
-    anchor = Anchor(**data.model_dump())
+    values = data.model_dump()
+    values["claim_spec"] = _validated_play_fields(
+        claim_type=data.claim_type,
+        claim_spec=data.claim_spec,
+        visibility=data.visibility,
+        reveal_reason=data.reveal_reason,
+    )
+    anchor = Anchor(**values)
     db.add(anchor)
+    db.flush()
+    play.sync_claim_rule(db, anchor)
     db.commit()
     db.refresh(anchor)
 
@@ -150,8 +188,22 @@ def update_anchor_definition(
     if has_awards and set(changes) - {"enabled"}:
         assert_anchor_not_awarded(db, anchor.id)
 
+    play_keys = {"claim_type", "claim_spec", "visibility", "reveal_reason"}
+    if changes.keys() & play_keys:
+        # Validate the anchor as it WILL be, not just the changed fields.
+        # Switching claim_type without a spec, or hiding an answer anchor,
+        # is refused here rather than by a database constraint.
+        merged = {k: changes.get(k, getattr(anchor, k)) for k in play_keys}
+        if "claim_type" in changes and "claim_spec" not in changes:
+            merged["claim_spec"] = {}
+        changes["claim_spec"] = _validated_play_fields(**merged)
+
     for k, v in changes.items():
         setattr(anchor, k, v)
+
+    if changes.keys() & (play_keys | {"key"}):
+        db.flush()
+        play.sync_claim_rule(db, anchor)
 
     try:
         db.commit()
@@ -221,6 +273,11 @@ def copy_anchor_definition(
         framework_id=original.framework_id,
         dimension_key=original.dimension_key,
         assertion_semantics=dict(original.assertion_semantics or {}),
+        prompt=original.prompt,
+        visibility=original.visibility,
+        reveal_reason=original.reveal_reason,
+        claim_type=original.claim_type,
+        claim_spec=dict(original.claim_spec or {}),
         source_anchor_id=original.id,
         version=original.version + 1,
     )

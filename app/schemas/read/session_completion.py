@@ -43,6 +43,13 @@ class IntentAnchorOut(BaseModel):
     awarded: bool
     awarded_at: Optional[datetime]
 
+    # Player-facing design (PROVISIONAL). A hidden anchor appears here only
+    # once revealed (earned, or the debrief has begun) and carries the reason.
+    prompt: Optional[str] = None
+    claim_type: Literal["observed", "flag", "answer"] = "observed"
+    visibility: Literal["listed", "hidden_until_earned", "hidden_until_debrief"] = "listed"
+    reveal_reason: Optional[str] = None
+
 
 class NetworkFlowOut(BaseModel):
     timestamp: datetime
@@ -53,6 +60,34 @@ class NetworkFlowOut(BaseModel):
     duration_s: Optional[float] = None
     bytes_orig: Optional[float] = None
     bytes_resp: Optional[float] = None
+
+
+class ClaimAttemptOut(BaseModel):
+    id: UUID
+    created_at: datetime
+    claim_type: Literal["flag", "answer"]
+    value_text: str
+    proof_text: Optional[str] = None
+    outcome: Literal[
+        "accepted", "rejected", "already_awarded", "contradiction", "rate_limited"
+    ]
+    reason: Optional[str] = None
+    anchor_id: Optional[UUID] = None
+    anchor_name: Optional[str] = None
+
+
+class ContradictionNoteOut(BaseModel):
+    """
+    A flag submitted into this session that was issued to another. The
+    student gets the message and nothing identifying; the other session and
+    participant are filled in for staff only.
+    """
+
+    claim_id: UUID
+    at: datetime
+    message: str
+    flag_owner_session_id: Optional[UUID] = None
+    flag_owner_participant_id: Optional[UUID] = None
 
 
 class SessionCompletionOut(BaseModel):
@@ -72,3 +107,7 @@ class SessionCompletionOut(BaseModel):
     response_captured_at: Optional[datetime] = None
 
     network: list[NetworkFlowOut]
+
+    # Every attempt made in this session, awards or not.
+    claims: list[ClaimAttemptOut] = []
+    contradictions: list[ContradictionNoteOut] = []

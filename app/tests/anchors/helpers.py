@@ -152,3 +152,49 @@ def make_skill_rule(
             "rd": json.dumps(definition or {}),
         },
     )
+
+
+# ---------------------------------------------------------------------------
+# Player-facing anchors (migration 008)
+# ---------------------------------------------------------------------------
+
+def make_real_user(db: Session, role: RoleType, org_id=None):
+    """A persisted User (play routes resolve the participant by user id)."""
+    from app.models.user import User
+
+    user = User(
+        username=f"user-{uuid4()}",
+        email=f"{uuid4()}@example.com",
+        password_hash="x",
+        role=role,
+        org_id=org_id,
+    )
+    db.add(user)
+    db.flush()
+    return user
+
+
+def make_user_participant(db: Session, user):
+    from app.models.participant import Participant
+
+    participant = Participant(type="user", user_id=user.id, org_id=user.org_id)
+    db.add(participant)
+    db.flush()
+    return participant
+
+
+def make_running_session(db: Session, experience_id, participant_id, state="running"):
+    """experience_sessions has no ORM model; insert the row directly."""
+    from sqlalchemy import text
+
+    return db.execute(
+        text(
+            """
+            INSERT INTO forgerange.experience_sessions
+                (experience_id, participant_id, state, started_at)
+            VALUES (:e, :p, :s, now())
+            RETURNING id
+            """
+        ),
+        {"e": experience_id, "p": participant_id, "s": state},
+    ).scalar_one()

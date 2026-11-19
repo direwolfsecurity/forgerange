@@ -63,6 +63,22 @@ class Anchor(Base):
         server_default=FetchedValue(),
     )
 
+    # --- Player-facing (migration 008; PROVISIONAL, see
+    # docs/anchor_play_slice_plan.md). prompt is what the player sees;
+    # description stays author-facing. claim_spec is the author's answer key
+    # and must never be returned by a player-facing endpoint.
+    prompt: Mapped[str | None] = mapped_column(Text)
+    visibility: Mapped[str] = mapped_column(
+        Text, nullable=False, default="listed", server_default="listed"
+    )
+    reveal_reason: Mapped[str | None] = mapped_column(Text)
+    claim_type: Mapped[str] = mapped_column(
+        Text, nullable=False, default="observed", server_default="observed"
+    )
+    claim_spec: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default="{}"
+    )
+
     # --- Truth-layer bindings (ALREADY IN DB) ---
 
     framework_id: Mapped[uuid.UUID | None] = mapped_column(

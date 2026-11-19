@@ -23,3 +23,4 @@ requests
 urllib3
 httpx
 pillow
+google-re2

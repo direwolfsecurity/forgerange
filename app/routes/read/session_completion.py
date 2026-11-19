@@ -26,11 +26,16 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.core.policies import assert_has_capability
+from app.core.capabilities import has_capability, resolve_nav_capabilities
 from app.core.security import get_current_user
 from app.db import get_db
 from app.models import User
+from app.models import Experience
+from app.routes.sessions import _can_view_session, _instructor_can_view_session
+from app.services import anchor_play as play
 from app.schemas.read.session_completion import (
+    ClaimAttemptOut,
+    ContradictionNoteOut,
     IntentAnchorOut,
     NetworkFlowOut,
     SessionCompletionOut,
@@ -49,13 +54,16 @@ router = APIRouter(prefix="/api/read/sessions", tags=["read"])
 
 
 def _has_view_capability(user: User) -> bool:
-    for capability in ("play:access", "content:read", "content:write"):
-        try:
-            assert_has_capability(user=user, capability=capability)
-            return True
-        except HTTPException:
-            continue
-    return False
+    # Role-level (coarse) check only. assert_has_capability prunes play:*
+    # without an event_id, which refused every non-admin player on an
+    # experience with no parent event, so the student could not open their own
+    # completion view. Who may see THIS session is decided by
+    # _can_view_session (owner or scoped staff) below.
+    caps = resolve_nav_capabilities(user=user, org_id=user.org_id)
+    return any(
+        has_capability(caps, capability)
+        for capability in ("play:access", "content:read", "content:write")
+    )
 
 
 @router.get(
@@ -81,14 +89,29 @@ def get_session_completion(
     if session_row is None:
         raise HTTPException(status_code=404, detail="Session not found")
 
-    # Same-view-for-student-and-instructor: allow any capability that lets a
-    # caller act in the play surface at all. Not participant-ownership
-    # checked — see the module docstring / plan note, a follow-up.
     if not _has_view_capability(current_user):
         raise HTTPException(status_code=403, detail="Insufficient privileges")
 
     experience_id = session_row["experience_id"]
     participant_id = session_row["participant_id"]
+
+    # Same view for the student and the instructor, but only the session's
+    # own participant or staff scoped to it. A play:access capability alone
+    # is not enough: this view now carries attempt history.
+    experience = db.get(Experience, experience_id)
+    if experience is None or not _can_view_session(
+        db,
+        current_user,
+        owning_participant_id=participant_id,
+        experience=experience,
+    ):
+        raise HTTPException(status_code=404, detail="Session not found")
+    is_staff = _instructor_can_view_session(
+        db,
+        current_user,
+        owning_participant_id=participant_id,
+        experience=experience,
+    )
 
     events_rows = db.execute(
         text(
@@ -110,7 +133,8 @@ def get_session_completion(
             """
             SELECT id AS anchor_id, key AS anchor_key, name AS anchor_name,
                    description AS anchor_description, enabled,
-                   version AS anchor_version, source_anchor_id
+                   version AS anchor_version, source_anchor_id,
+                   prompt, claim_type, visibility, reveal_reason
             FROM anchors
             WHERE experience_id = :experience_id
             ORDER BY created_at
@@ -207,6 +231,18 @@ def get_session_completion(
         if row["anchor_id"] in awards_by_anchor
         or (row["enabled"] and row["anchor_key"] not in awarded_keys)
     ]
+    if not is_staff:
+        # A hidden anchor stays hidden from the player until it is found or
+        # the debrief begins; then it is shown with its reason.
+        intent_rows = [
+            row
+            for row in intent_rows
+            if play.anchor_visible(
+                visibility=row["visibility"],
+                awarded=row["anchor_id"] in awards_by_anchor,
+                session_state=session_row["state"],
+            )
+        ]
 
     intent = [
         IntentAnchorOut(
@@ -223,6 +259,10 @@ def get_session_completion(
                 if row["anchor_id"] in awards_by_anchor
                 else None
             ),
+            prompt=row["prompt"],
+            claim_type=row["claim_type"],
+            visibility=row["visibility"],
+            reveal_reason=row["reveal_reason"] if row["visibility"] != "listed" else None,
         )
         for row in intent_rows
     ]
@@ -280,6 +320,54 @@ def get_session_completion(
         ),
     ]
 
+    claim_rows = db.execute(
+        text(
+            """
+            SELECT c.id, c.created_at, c.claim_type, c.value_text, c.proof_text,
+                   c.outcome, c.reason, c.anchor_id, c.contradiction_session_id,
+                   a.name AS anchor_name, owner.participant_id AS owner_participant_id
+            FROM anchor_claims c
+            LEFT JOIN anchors a ON a.id = c.anchor_id
+            LEFT JOIN experience_sessions owner ON owner.id = c.contradiction_session_id
+            WHERE c.session_id = :session_id
+            ORDER BY c.created_at
+            """
+        ),
+        {"session_id": session_id},
+    ).mappings().all()
+
+    claims = []
+    contradictions = []
+    for c in claim_rows:
+        # A named anchor is shown for answers and accepted flags; a rejected
+        # or contradicting flag names nothing.
+        show = c["anchor_id"] is not None and (
+            c["claim_type"] == "answer" or c["outcome"] in ("accepted", "already_awarded")
+        )
+        claims.append(
+            ClaimAttemptOut(
+                id=c["id"],
+                created_at=c["created_at"],
+                claim_type=c["claim_type"],
+                value_text=c["value_text"],
+                proof_text=c["proof_text"],
+                outcome=c["outcome"],
+                reason=c["reason"],
+                anchor_id=c["anchor_id"] if show else None,
+                anchor_name=c["anchor_name"] if show else None,
+            )
+        )
+        if c["outcome"] == "contradiction":
+            contradictions.append(
+                ContradictionNoteOut(
+                    claim_id=c["id"],
+                    at=c["created_at"],
+                    message="This flag belongs to another session.",
+                    flag_owner_session_id=c["contradiction_session_id"] if is_staff else None,
+                    flag_owner_participant_id=c["owner_participant_id"] if is_staff else None,
+                )
+            )
+
     return SessionCompletionOut(
         session_id=session_row["id"],
         experience_id=experience_id,
@@ -293,6 +381,8 @@ def get_session_completion(
         response_text=response_text,
         response_captured_at=_epoch_to_dt(response_captured_at),
         network=network,
+        claims=claims,
+        contradictions=contradictions,
     )
 
 

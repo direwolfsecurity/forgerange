@@ -32,6 +32,7 @@ class XAPIResult(BaseModel):
     response: Optional[str] = None
     duration: Optional[str] = None
     completion: Optional[bool] = None
+    success: Optional[bool] = None
 
 
 class XAPIStatementIn(BaseModel):

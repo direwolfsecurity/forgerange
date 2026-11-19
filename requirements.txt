@@ -36,6 +36,8 @@ email-validator==2.3.0
     # via pydantic
 fastapi==0.119.0
     # via -r requirements.in
+google-re2==1.1.20251105
+    # via -r requirements.in
 greenlet==3.2.4
     # via sqlalchemy
 h11==0.16.0

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from typing import Literal, Optional
 from uuid import UUID
@@ -14,6 +15,7 @@ from app.core.policies import assert_has_capability
 from app.core.security import get_current_user, is_super_admin
 from app.db import get_db
 from app.models import Experience, Participant, User
+from app.services.anchor_play import ensure_session_flags
 
 from runtime.allocate_session import DEFAULT_NODE_ID
 from runtime.evidence.sink import HttpEvidenceSink
@@ -45,6 +47,37 @@ def _can_view_session(
 
     participant = _resolve_participant(db, current_user)
     if participant is not None and participant.id == owning_participant_id:
+        return True
+
+    return _instructor_can_view_session(
+        db,
+        current_user,
+        owning_participant_id=owning_participant_id,
+        experience=experience,
+    )
+
+
+def _is_session_owner(
+    db: Session, current_user: User, *, owning_participant_id: UUID
+) -> bool:
+    participant = _resolve_participant(db, current_user)
+    return participant is not None and participant.id == owning_participant_id
+
+
+def _instructor_can_view_session(
+    db: Session,
+    current_user: User,
+    *,
+    owning_participant_id: UUID,
+    experience: Experience,
+) -> bool:
+    """
+    The staff half of _can_view_session: super_admin, or content:read /
+    content:write scoped to the experience's org. Ownership does NOT pass
+    this; it is what separates what an instructor may see (a session's flags,
+    contradiction detail) from what the owning player may.
+    """
+    if is_super_admin(current_user):
         return True
 
     # Instructor-in-org: content:read/content:write.
@@ -166,6 +199,18 @@ def start_session_endpoint(
 
         queue_position = (
             uow.sessions.count_ahead_in_queue(DEFAULT_NODE_ID, session.created_at) + 1
+        )
+
+    # Flags for flag anchors are issued with the session. Best effort: they
+    # are also issued on demand (ensure_session_flags is idempotent), so a
+    # failure here must not fail a session that was already queued.
+    try:
+        ensure_session_flags(db, session.id)
+        db.commit()
+    except Exception:
+        db.rollback()
+        logging.getLogger(__name__).exception(
+            "could not issue flags for session %s", session.id
         )
 
     return SessionStartOut(

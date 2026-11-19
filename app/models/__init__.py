@@ -67,6 +67,8 @@ from .anchor_rule import AnchorRule
 from .anchor_context_requirement import AnchorContextRequirement
 from .anchor_award import AnchorAward
 from .anchor_award_proposal import AnchorAwardProposal  # noqa: F401
+from .anchor_claim import AnchorClaim  # noqa: F401
+from .session_anchor_flag import SessionAnchorFlag  # noqa: F401
 from .skills_progress_state import SkillProgressState
 
 # Event <-> Team enrollment (depends on Event + Team, imported above)

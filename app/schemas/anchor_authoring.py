@@ -2,7 +2,7 @@
 
 from uuid import UUID
 from datetime import datetime
-from typing import Any, List
+from typing import Any, List, Literal
 
 from pydantic import BaseModel, Field
 
@@ -21,6 +21,10 @@ class AnchorRuleAuthoringOut(BaseModel):
 # Canonical Anchor Authoring Schemas (V2)
 # -----------------------------------------
 
+Visibility = Literal["listed", "hidden_until_earned", "hidden_until_debrief"]
+ClaimType = Literal["observed", "flag", "answer"]
+
+
 class AnchorAuthoringBase(BaseModel):
     experience_id: UUID
     key: str
@@ -35,6 +39,14 @@ class AnchorAuthoringBase(BaseModel):
 
     # Opaque semantic payload — not interpreted in V2 MVP
     assertion_semantics: dict[str, Any] = Field(default_factory=dict)
+
+    # Player-facing (PROVISIONAL; docs/anchor_play_slice_plan.md).
+    prompt: str | None = None
+    visibility: Visibility = "listed"
+    reveal_reason: str | None = None
+    claim_type: ClaimType = "observed"
+    # answer: {"mode": "exact"|"regex", "accepted": [...], "normalize": [...]}
+    claim_spec: dict[str, Any] = Field(default_factory=dict)
 
 
 class AnchorAuthoringCreate(AnchorAuthoringBase):
@@ -51,6 +63,12 @@ class AnchorAuthoringUpdate(BaseModel):
 
     assertion_semantics: dict[str, Any] | None = None
 
+    prompt: str | None = None
+    visibility: Visibility | None = None
+    reveal_reason: str | None = None
+    claim_type: ClaimType | None = None
+    claim_spec: dict[str, Any] | None = None
+
 
 class AnchorAuthoringOut(BaseModel):
     id: UUID
@@ -63,6 +81,14 @@ class AnchorAuthoringOut(BaseModel):
     framework_id: UUID | None
     dimension_key: str | None
     assertion_semantics: dict[str, Any]
+
+    prompt: str | None = None
+    visibility: Visibility = "listed"
+    reveal_reason: str | None = None
+    claim_type: ClaimType = "observed"
+    # The answer key. Only returned to callers who can write content; None
+    # for read-only callers.
+    claim_spec: dict[str, Any] | None = None
 
     # Lineage: the anchor this one was copied from, and its version number.
     source_anchor_id: UUID | None = None
