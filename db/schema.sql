@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict QJmYV6v2afddyEvSK4Tz9jjS8zoHVuPEIDTsT9Eyhk6ZWd0JpSDXBp0lbC2aeTt
+\restrict 5s9CTHH8Sb4nY2mZgw0xG2h2noKbaEBzqngsDaosbS5AFV6V9ROiWSZHPHqyYb7
 
 -- Dumped from database version 16.14 (Ubuntu 16.14-0ubuntu0.24.04.1)
--- Dumped by pg_dump version 16.14 (Ubuntu 16.14-0ubuntu0.24.04.1)
+-- Dumped by pg_dump version 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -163,6 +163,30 @@ $$;
 
 
 --
+-- Name: anchor_claims_append_only(); Type: FUNCTION; Schema: forgerange; Owner: -
+--
+
+CREATE FUNCTION forgerange.anchor_claims_append_only() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  -- Only evidence_record_id and emit_error may change, once the statement
+  -- has been sent (or has failed to send). contradiction_session_id may only
+  -- be cleared (the ON DELETE SET NULL of the session it points at).
+  IF (to_jsonb(NEW) - 'evidence_record_id' - 'emit_error' - 'contradiction_session_id')
+     IS DISTINCT FROM
+     (to_jsonb(OLD) - 'evidence_record_id' - 'emit_error' - 'contradiction_session_id')
+     OR (NEW.contradiction_session_id IS NOT NULL
+         AND NEW.contradiction_session_id IS DISTINCT FROM OLD.contradiction_session_id) THEN
+    RAISE EXCEPTION 'anchor_claims is append-only'
+      USING ERRCODE = 'restrict_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: anchors_guard_awarded(); Type: FUNCTION; Schema: forgerange; Owner: -
 --
 
@@ -267,6 +291,32 @@ CREATE TABLE forgerange.anchor_awards (
 
 
 --
+-- Name: anchor_claims; Type: TABLE; Schema: forgerange; Owner: -
+--
+
+CREATE TABLE forgerange.anchor_claims (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    session_id uuid NOT NULL,
+    participant_id uuid NOT NULL,
+    anchor_id uuid,
+    claim_type text NOT NULL,
+    value_text text NOT NULL,
+    value_hash text NOT NULL,
+    proof_text text,
+    outcome text NOT NULL,
+    reason text,
+    contradiction_session_id uuid,
+    evidence_record_id uuid,
+    emit_error text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT anchor_claims_claim_type_check CHECK ((claim_type = ANY (ARRAY['flag'::text, 'answer'::text]))),
+    CONSTRAINT anchor_claims_outcome_check CHECK ((outcome = ANY (ARRAY['accepted'::text, 'rejected'::text, 'already_awarded'::text, 'contradiction'::text, 'rate_limited'::text]))),
+    CONSTRAINT anchor_claims_proof_len_check CHECK (((proof_text IS NULL) OR (char_length(proof_text) <= 2000))),
+    CONSTRAINT anchor_claims_value_len_check CHECK ((char_length(value_text) <= 500))
+);
+
+
+--
 -- Name: anchor_context_requirements; Type: TABLE; Schema: forgerange; Owner: -
 --
 
@@ -315,9 +365,18 @@ CREATE TABLE forgerange.anchors (
     source_anchor_id uuid,
     root_anchor_id uuid NOT NULL,
     version integer DEFAULT 1 NOT NULL,
+    prompt text,
+    visibility text DEFAULT 'listed'::text NOT NULL,
+    reveal_reason text,
+    claim_type text DEFAULT 'observed'::text NOT NULL,
+    claim_spec jsonb DEFAULT '{}'::jsonb NOT NULL,
+    CONSTRAINT anchors_claim_type_check CHECK ((claim_type = ANY (ARRAY['observed'::text, 'flag'::text, 'answer'::text]))),
+    CONSTRAINT anchors_hidden_not_answer_check CHECK (((visibility = 'listed'::text) OR (claim_type <> 'answer'::text))),
+    CONSTRAINT anchors_hidden_reveal_reason_check CHECK (((visibility = 'listed'::text) OR ((reveal_reason IS NOT NULL) AND (btrim(reveal_reason) <> ''::text)))),
     CONSTRAINT anchors_root_matches_source_check CHECK (((source_anchor_id IS NULL) = (root_anchor_id = id))),
     CONSTRAINT anchors_source_not_self_check CHECK ((source_anchor_id <> id)),
-    CONSTRAINT anchors_version_check CHECK ((version >= 1))
+    CONSTRAINT anchors_version_check CHECK ((version >= 1)),
+    CONSTRAINT anchors_visibility_check CHECK ((visibility = ANY (ARRAY['listed'::text, 'hidden_until_earned'::text, 'hidden_until_debrief'::text])))
 );
 
 
@@ -911,6 +970,19 @@ CREATE TABLE forgerange.services (
     description text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: session_anchor_flags; Type: TABLE; Schema: forgerange; Owner: -
+--
+
+CREATE TABLE forgerange.session_anchor_flags (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    session_id uuid NOT NULL,
+    anchor_id uuid NOT NULL,
+    flag text NOT NULL,
+    issued_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
 
@@ -1620,6 +1692,14 @@ ALTER TABLE ONLY forgerange.anchor_awards
 
 
 --
+-- Name: anchor_claims anchor_claims_pkey; Type: CONSTRAINT; Schema: forgerange; Owner: -
+--
+
+ALTER TABLE ONLY forgerange.anchor_claims
+    ADD CONSTRAINT anchor_claims_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: anchor_context_requirements anchor_context_requirements_anchor_id_skill_id_dreyfus_leve_key; Type: CONSTRAINT; Schema: forgerange; Owner: -
 --
 
@@ -2025,6 +2105,30 @@ ALTER TABLE ONLY forgerange.sensors
 
 ALTER TABLE ONLY forgerange.services
     ADD CONSTRAINT services_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: session_anchor_flags session_anchor_flags_flag_key; Type: CONSTRAINT; Schema: forgerange; Owner: -
+--
+
+ALTER TABLE ONLY forgerange.session_anchor_flags
+    ADD CONSTRAINT session_anchor_flags_flag_key UNIQUE (flag);
+
+
+--
+-- Name: session_anchor_flags session_anchor_flags_pkey; Type: CONSTRAINT; Schema: forgerange; Owner: -
+--
+
+ALTER TABLE ONLY forgerange.session_anchor_flags
+    ADD CONSTRAINT session_anchor_flags_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: session_anchor_flags session_anchor_flags_session_anchor_key; Type: CONSTRAINT; Schema: forgerange; Owner: -
+--
+
+ALTER TABLE ONLY forgerange.session_anchor_flags
+    ADD CONSTRAINT session_anchor_flags_session_anchor_key UNIQUE (session_id, anchor_id);
 
 
 --
@@ -2460,6 +2564,27 @@ ALTER TABLE ONLY purser.xapi_mapping_event
 
 
 --
+-- Name: anchor_claims_contradiction_idx; Type: INDEX; Schema: forgerange; Owner: -
+--
+
+CREATE INDEX anchor_claims_contradiction_idx ON forgerange.anchor_claims USING btree (outcome) WHERE (outcome = 'contradiction'::text);
+
+
+--
+-- Name: anchor_claims_participant_idx; Type: INDEX; Schema: forgerange; Owner: -
+--
+
+CREATE INDEX anchor_claims_participant_idx ON forgerange.anchor_claims USING btree (participant_id, claim_type, anchor_id, created_at);
+
+
+--
+-- Name: anchor_claims_session_idx; Type: INDEX; Schema: forgerange; Owner: -
+--
+
+CREATE INDEX anchor_claims_session_idx ON forgerange.anchor_claims USING btree (session_id, created_at);
+
+
+--
 -- Name: anchors_experience_key_enabled_uidx; Type: INDEX; Schema: forgerange; Owner: -
 --
 
@@ -2873,6 +2998,13 @@ CREATE INDEX ix_skill_nodes_parent_id ON forgerange.skill_nodes USING btree (par
 
 
 --
+-- Name: session_anchor_flags_anchor_idx; Type: INDEX; Schema: forgerange; Owner: -
+--
+
+CREATE INDEX session_anchor_flags_anchor_idx ON forgerange.session_anchor_flags USING btree (anchor_id);
+
+
+--
 -- Name: session_events_session_id_idx; Type: INDEX; Schema: forgerange; Owner: -
 --
 
@@ -2905,6 +3037,13 @@ CREATE UNIQUE INDEX ux_experience_transition_request ON forgerange.experience_li
 --
 
 CREATE UNIQUE INDEX ux_skill_nodes_code ON forgerange.skill_nodes USING btree (code) WHERE (code IS NOT NULL);
+
+
+--
+-- Name: anchor_claims anchor_claims_append_only; Type: TRIGGER; Schema: forgerange; Owner: -
+--
+
+CREATE TRIGGER anchor_claims_append_only BEFORE UPDATE ON forgerange.anchor_claims FOR EACH ROW EXECUTE FUNCTION forgerange.anchor_claims_append_only();
 
 
 --
@@ -2973,6 +3112,46 @@ ALTER TABLE ONLY forgerange.anchor_awards
 
 ALTER TABLE ONLY forgerange.anchor_awards
     ADD CONSTRAINT anchor_awards_participant_id_fkey FOREIGN KEY (participant_id) REFERENCES forgerange.participants(id) ON DELETE CASCADE;
+
+
+--
+-- Name: anchor_claims anchor_claims_anchor_id_fkey; Type: FK CONSTRAINT; Schema: forgerange; Owner: -
+--
+
+ALTER TABLE ONLY forgerange.anchor_claims
+    ADD CONSTRAINT anchor_claims_anchor_id_fkey FOREIGN KEY (anchor_id) REFERENCES forgerange.anchors(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: anchor_claims anchor_claims_contradiction_session_id_fkey; Type: FK CONSTRAINT; Schema: forgerange; Owner: -
+--
+
+ALTER TABLE ONLY forgerange.anchor_claims
+    ADD CONSTRAINT anchor_claims_contradiction_session_id_fkey FOREIGN KEY (contradiction_session_id) REFERENCES forgerange.experience_sessions(id) ON DELETE SET NULL;
+
+
+--
+-- Name: anchor_claims anchor_claims_evidence_record_id_fkey; Type: FK CONSTRAINT; Schema: forgerange; Owner: -
+--
+
+ALTER TABLE ONLY forgerange.anchor_claims
+    ADD CONSTRAINT anchor_claims_evidence_record_id_fkey FOREIGN KEY (evidence_record_id) REFERENCES forgerange.evidence_records(id) ON DELETE SET NULL;
+
+
+--
+-- Name: anchor_claims anchor_claims_participant_id_fkey; Type: FK CONSTRAINT; Schema: forgerange; Owner: -
+--
+
+ALTER TABLE ONLY forgerange.anchor_claims
+    ADD CONSTRAINT anchor_claims_participant_id_fkey FOREIGN KEY (participant_id) REFERENCES forgerange.participants(id) ON DELETE CASCADE;
+
+
+--
+-- Name: anchor_claims anchor_claims_session_id_fkey; Type: FK CONSTRAINT; Schema: forgerange; Owner: -
+--
+
+ALTER TABLE ONLY forgerange.anchor_claims
+    ADD CONSTRAINT anchor_claims_session_id_fkey FOREIGN KEY (session_id) REFERENCES forgerange.experience_sessions(id) ON DELETE CASCADE;
 
 
 --
@@ -3536,6 +3715,22 @@ ALTER TABLE ONLY forgerange.sensor_dimension_support
 
 
 --
+-- Name: session_anchor_flags session_anchor_flags_anchor_id_fkey; Type: FK CONSTRAINT; Schema: forgerange; Owner: -
+--
+
+ALTER TABLE ONLY forgerange.session_anchor_flags
+    ADD CONSTRAINT session_anchor_flags_anchor_id_fkey FOREIGN KEY (anchor_id) REFERENCES forgerange.anchors(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: session_anchor_flags session_anchor_flags_session_id_fkey; Type: FK CONSTRAINT; Schema: forgerange; Owner: -
+--
+
+ALTER TABLE ONLY forgerange.session_anchor_flags
+    ADD CONSTRAINT session_anchor_flags_session_id_fkey FOREIGN KEY (session_id) REFERENCES forgerange.experience_sessions(id) ON DELETE CASCADE;
+
+
+--
 -- Name: session_events session_events_session_id_fkey; Type: FK CONSTRAINT; Schema: forgerange; Owner: -
 --
 
@@ -3843,5 +4038,5 @@ ALTER TABLE ONLY purser.xapi_mapping_event
 -- PostgreSQL database dump complete
 --
 
-\unrestrict QJmYV6v2afddyEvSK4Tz9jjS8zoHVuPEIDTsT9Eyhk6ZWd0JpSDXBp0lbC2aeTt
+\unrestrict 5s9CTHH8Sb4nY2mZgw0xG2h2noKbaEBzqngsDaosbS5AFV6V9ROiWSZHPHqyYb7
 
