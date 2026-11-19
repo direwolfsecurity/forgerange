@@ -178,7 +178,7 @@ that.
 **`session_anchor_flags`** (flag issued per session per flag anchor):
 `id, session_id FK, anchor_id FK (RESTRICT), flag text, issued_at`;
 `UNIQUE(flag)`, `UNIQUE(session_id, anchor_id)`. Flag is 128-bit
-``secrets.token_urlsafe(16)` (formatted `FR{…}`)`, so a guess or collision is not a real risk and the
+`secrets.token_urlsafe(16)` (formatted `FR{…}`), so a guess or collision is not a real risk and the
 global UNIQUE is what makes "whose flag is this?" a single lookup.
 
 **`anchor_claims`** (append-only attempt log, one row per attempt):
