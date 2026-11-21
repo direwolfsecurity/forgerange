@@ -94,6 +94,10 @@ export type NavItem = {
   disabled?: boolean;
   badge?: string;
   visibleWhen?: (ctx: ScopeContext) => boolean;
+
+  // Entry is designed but its page does not exist yet. Hidden from every
+  // renderer (see NAV_ITEMS). Remove the flag when the page ships.
+  planned?: boolean;
 };
 
 /* ============================================================
@@ -120,23 +124,24 @@ export const NAV_GROUPS: NavGroup[] = [
  * Nav Items
  * ============================================================ */
 
-export const NAV_ITEMS: NavItem[] = [
+const ALL_NAV_ITEMS: NavItem[] = [
   /* ---------------- PLAY ---------------- */
 
   {
     id: "play.assignments",
-    label: "My Assignments",
+    label: "Play",
     icon: "play",
     group: "play",
     placement: "sidebar",
     order: 10,
     scope: "self",
     requiredCapabilities: ["play:access"],
-    route: () => "/play",
+    route: () => "/sessions/play",
   },
 
   {
     id: "play.team",
+    planned: true,
     label: "Team Activity",
     icon: "users",
     group: "play",
@@ -161,6 +166,7 @@ export const NAV_ITEMS: NavItem[] = [
 
   {
     id: "play.submissions",
+    planned: true,
     label: "Submissions",
     icon: "upload",
     group: "play",
@@ -175,6 +181,7 @@ export const NAV_ITEMS: NavItem[] = [
 
   {
     id: "content.browse",
+    planned: true,
     label: "Browse Content",
     icon: "book",
     group: "content",
@@ -225,6 +232,7 @@ export const NAV_ITEMS: NavItem[] = [
 
   {
     id: "content.assigned",
+    planned: true,
     label: "Assigned Content",
     icon: "layers",
     group: "content",
@@ -238,6 +246,7 @@ export const NAV_ITEMS: NavItem[] = [
 
   {
     id: "content.create",
+    planned: true,
     label: "Create Content",
     icon: "plus",
     group: "content",
@@ -250,6 +259,7 @@ export const NAV_ITEMS: NavItem[] = [
 
   {
     id: "content.library",
+    planned: true,
     label: "Content Library",
     icon: "archive",
     group: "content",
@@ -271,10 +281,11 @@ export const NAV_ITEMS: NavItem[] = [
     order: 10,
     scope: "org",
     requiredCapabilities: ["teams:read"],
-    route: () => "/teams",
+    route: () => "/admin/teams",
   },
   {
     id: "teams.roles",
+    planned: true,
     label: "Team Roles",
     icon: "shield",
     group: "teams",
@@ -303,6 +314,7 @@ export const NAV_ITEMS: NavItem[] = [
   },
   {
     id: "events.manage",
+    planned: true,
     label: "Manage Events",
     icon: "settings",
     group: "events",
@@ -314,6 +326,7 @@ export const NAV_ITEMS: NavItem[] = [
   },
   {
     id: "events.assignments",
+    planned: true,
     label: "Assignments",
     icon: "clipboard",
     group: "events",
@@ -329,6 +342,7 @@ export const NAV_ITEMS: NavItem[] = [
 
   {
     id: "analytics.event",
+    planned: true,
     label: "Event Progress",
     icon: "bar-chart",
     group: "analytics",
@@ -341,6 +355,7 @@ export const NAV_ITEMS: NavItem[] = [
   },
   {
     id: "analytics.org",
+    planned: true,
     label: "Org Dashboard",
     icon: "activity",
     group: "analytics",
@@ -352,6 +367,7 @@ export const NAV_ITEMS: NavItem[] = [
   },
   {
     id: "analytics.leaderboards",
+    planned: true,
     label: "Leaderboards",
     icon: "award",
     group: "analytics",
@@ -366,6 +382,7 @@ export const NAV_ITEMS: NavItem[] = [
 
   {
     id: "infra.proxmox",
+    planned: true,
     label: "Proxmox Nodes",
     icon: "server",
     group: "infrastructure",
@@ -377,6 +394,7 @@ export const NAV_ITEMS: NavItem[] = [
   },
   {
     id: "infra.instances",
+    planned: true,
     label: "Target Instances",
     icon: "cpu",
     group: "infrastructure",
@@ -389,6 +407,7 @@ export const NAV_ITEMS: NavItem[] = [
   },
   {
     id: "infra.provisioning",
+    planned: true,
     label: "Provisioning",
     icon: "zap",
     group: "infrastructure",
@@ -411,7 +430,7 @@ export const NAV_ITEMS: NavItem[] = [
     order: 10,
     scope: "org",
     requiredCapabilities: ["directory:write"],
-    route: () => "/organization/users",
+    route: () => "/admin/users",
   },
 
   /* ---------------- ADMIN (INTERNAL) ---------------- */
@@ -451,6 +470,7 @@ export const NAV_ITEMS: NavItem[] = [
 },
 {
   id: "admin.teamRoles",
+    planned: true,
   label: "Team Roles",
   icon: "shield",
   group: "admin",
@@ -462,7 +482,7 @@ export const NAV_ITEMS: NavItem[] = [
 },
 {
   id: "admin.proxmox",
-  label: "Infrastructure",
+  label: "Proxmox Nodes",
   icon: "server",
   group: "admin",
   placement: "sidebar",
@@ -473,6 +493,7 @@ export const NAV_ITEMS: NavItem[] = [
 },
 {
   id: "admin.events",
+    planned: true,
   label: "Events",
   icon: "calendar",
   group: "admin",
@@ -484,6 +505,7 @@ export const NAV_ITEMS: NavItem[] = [
 },
 {
   id: "admin.targets",
+    planned: true,
   label: "Targets",
   icon: "cpu",
   group: "admin",
@@ -495,6 +517,7 @@ export const NAV_ITEMS: NavItem[] = [
 },
 {
   id: "admin.anchors",
+    planned: true,
   label: "Anchors",
   icon: "flag",
   group: "admin",
@@ -509,6 +532,7 @@ export const NAV_ITEMS: NavItem[] = [
 
   {
     id: "platform.orgs",
+    planned: true,
     label: "Organizations",
     icon: "building",
     group: "platform",
@@ -523,6 +547,7 @@ export const NAV_ITEMS: NavItem[] = [
 
   {
     id: "account.profile",
+    planned: true,
     label: "Profile",
     icon: "user",
     group: "account",
@@ -533,3 +558,6 @@ export const NAV_ITEMS: NavItem[] = [
     route: () => "/account/profile",
   },
 ];
+
+/** What the renderers see: only entries whose page exists. */
+export const NAV_ITEMS: NavItem[] = ALL_NAV_ITEMS.filter((i) => !i.planned);

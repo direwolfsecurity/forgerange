@@ -8,6 +8,7 @@ interface CreateProxmoxNode {
   api_url: string;
   username: string;
   password: string;
+  max_concurrent_sessions?: number;
 }
 
 interface UpdateProxmoxNode {
@@ -17,6 +18,7 @@ interface UpdateProxmoxNode {
   username?: string;
   password?: string;
   status?: string;
+  max_concurrent_sessions?: number;
 }
 
 export const proxmoxApi = {
@@ -36,5 +38,5 @@ export const proxmoxApi = {
     del<void>(`/api/proxmox/${id}`),
 
   testProxmoxNode: (id: string) =>
-    post<undefined, { status: string }>(`/api/proxmox/${id}/test`),
+    post<undefined, { detail: string; status: string }>(`/api/proxmox/${id}/test`),
 };

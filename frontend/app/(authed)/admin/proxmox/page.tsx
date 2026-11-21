@@ -1,3 +1,214 @@
-export default function PlaceholderPage() {
-  return null;
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+
+import { api } from "@/lib/api";
+import { useAppShell } from "@/components/shell/AppShellContext";
+import { canManageInfrastructure } from "@/lib/capabilities/infrastructure";
+import type { ProxmoxNode } from "@/lib/types";
+
+import { Button } from "@/components/ui/button";
+import { Plus, Edit2, Trash2, Plug } from "lucide-react";
+import { NodeFormDialog } from "./_components/NodeFormDialog";
+import { InventorySection } from "./_components/InventorySection";
+
+function fmt(ts?: string | null) {
+  return ts ? new Date(ts).toLocaleString() : "never";
+}
+
+export default function ProxmoxNodesPage() {
+  const { capabilities } = useAppShell();
+  const allowed = canManageInfrastructure(capabilities);
+
+  const [nodes, setNodes] = useState<ProxmoxNode[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [testing, setTesting] = useState<string | null>(null);
+
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editing, setEditing] = useState<ProxmoxNode | null>(null);
+
+  const load = useCallback(async () => {
+    if (!allowed) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      setNodes((await api.listProxmoxNodes()) ?? []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load nodes");
+    } finally {
+      setLoading(false);
+    }
+  }, [allowed]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function test(node: ProxmoxNode) {
+    setTesting(node.id);
+    setError(null);
+    setNotice(null);
+    try {
+      await api.testProxmoxNode(node.id);
+      setNotice(`${node.name ?? node.ip_address}: connection OK.`);
+    } catch (err) {
+      setError(
+        `${node.name ?? node.ip_address}: ${
+          err instanceof Error ? err.message : "test failed"
+        }`
+      );
+    } finally {
+      setTesting(null);
+      await load(); // the backend records status and last_checked either way
+    }
+  }
+
+  async function remove(node: ProxmoxNode) {
+    if (
+      !confirm(
+        `Delete node "${node.name ?? node.ip_address}"? This only removes the record here, not anything on the server.`
+      )
+    ) {
+      return;
+    }
+    setError(null);
+    setNotice(null);
+    try {
+      await api.deleteProxmoxNode(node.id);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Delete failed");
+    }
+  }
+
+  if (!allowed) {
+    return (
+      <div className="p-6 text-sm text-muted-foreground">
+        Only the platform administrator can manage Proxmox nodes.
+      </div>
+    );
+  }
+
+  if (loading) {
+    return <div className="p-6 text-sm text-muted-foreground">Loading nodes…</div>;
+  }
+
+  return (
+    <div className="p-6 space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-semibold">Proxmox nodes</h1>
+          <p className="text-sm text-muted-foreground">
+            Platform infrastructure shared by every organization. Session
+            capacity is the number of sessions a node runs at once.
+          </p>
+        </div>
+        <Button
+          onClick={() => {
+            setEditing(null);
+            setDialogOpen(true);
+          }}
+        >
+          <Plus className="w-4 h-4 mr-1" />
+          Add node
+        </Button>
+      </div>
+
+      {error && (
+        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">
+          {error}
+        </div>
+      )}
+      {notice && (
+        <div className="rounded-md border px-3 py-2 text-sm">{notice}</div>
+      )}
+
+      <div className="rounded-md border overflow-hidden">
+        <table className="w-full text-sm">
+          <thead className="bg-muted/40">
+            <tr>
+              <th className="px-3 py-2 text-left">Name</th>
+              <th className="px-3 py-2 text-left">Address</th>
+              <th className="px-3 py-2 text-left">User</th>
+              <th className="px-3 py-2 text-left">Status</th>
+              <th className="px-3 py-2 text-left">Last checked</th>
+              <th className="px-3 py-2 text-right">Capacity</th>
+              <th className="px-3 py-2 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {nodes.map((n) => (
+              <tr key={n.id} className="border-t">
+                <td className="px-3 py-2">{n.name ?? "—"}</td>
+                <td className="px-3 py-2 text-muted-foreground">
+                  <div>{n.ip_address}</div>
+                  <div className="text-xs">{n.api_url}</div>
+                </td>
+                <td className="px-3 py-2 text-muted-foreground">{n.username}</td>
+                <td className="px-3 py-2">{n.status ?? "unknown"}</td>
+                <td className="px-3 py-2 text-muted-foreground">
+                  {fmt(n.last_checked)}
+                </td>
+                <td className="px-3 py-2 text-right">{n.max_concurrent_sessions}</td>
+                <td className="px-3 py-2 text-right">
+                  <div className="flex justify-end gap-2">
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      title="Test connection"
+                      disabled={testing === n.id}
+                      onClick={() => test(n)}
+                    >
+                      <Plug className="w-4 h-4" />
+                    </Button>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      title="Edit"
+                      onClick={() => {
+                        setEditing(n);
+                        setDialogOpen(true);
+                      }}
+                    >
+                      <Edit2 className="w-4 h-4" />
+                    </Button>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      title="Delete"
+                      onClick={() => remove(n)}
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </Button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+            {nodes.length === 0 && (
+              <tr>
+                <td colSpan={7} className="px-3 py-4 text-center text-muted-foreground">
+                  No nodes yet. Add the Proxmox server to get started.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      <h2 className="text-xl font-semibold pt-4">Inventory</h2>
+      <InventorySection />
+
+      <NodeFormDialog
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        editing={editing}
+        onSaved={() => void load()}
+      />
+    </div>
+  );
 }

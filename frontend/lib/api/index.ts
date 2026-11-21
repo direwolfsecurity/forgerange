@@ -7,6 +7,7 @@ import { usersApi } from "./users";
 import { teamRolesApi } from "./team_roles";
 import { teamMembersApi } from "./team_members";
 import { proxmoxApi } from "./proxmox";
+import { infrastructureApi } from "./infrastructure";
 import { targetInstancesApi } from "./targetInstances";
 import { readAnchorsApi } from "./readAnchors";
 import { experiencesApi } from "./experiences";
@@ -32,6 +33,7 @@ export const api = {
   ...teamRolesApi,
   ...teamMembersApi,
   ...proxmoxApi,
+  ...infrastructureApi,
   ...targetInstancesApi,
   ...readAnchorsApi,
   ...experiencesApi,

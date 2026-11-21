@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Optional
 import uuid
 
-from sqlalchemy import Text, DateTime
+from sqlalchemy import Text, DateTime, Integer, text
 from sqlalchemy.dialects.postgresql import UUID, INET
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -27,6 +27,10 @@ class ProxmoxNode(Base):
 
     status: Mapped[Optional[str]] = mapped_column(Text, default="unknown")
     last_checked: Mapped[Optional[datetime]] = mapped_column(DateTime)
+
+    max_concurrent_sessions: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("6")
+    )
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, nullable=False

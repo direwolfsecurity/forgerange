@@ -78,6 +78,7 @@ export interface ProxmoxNode {
   created_at: string;
   status?: string | null;
   last_checked?: string | null;
+  max_concurrent_sessions: number;
 }
 
 // -------------------------

@@ -1,7 +1,7 @@
 from uuid import UUID
 from datetime import datetime
 from typing import Optional
-from pydantic import BaseModel, IPvAnyAddress, AnyHttpUrl
+from pydantic import BaseModel, Field, IPvAnyAddress, AnyHttpUrl
 
 
 class ProxmoxNodeBase(BaseModel):
@@ -13,6 +13,7 @@ class ProxmoxNodeBase(BaseModel):
 
 class ProxmoxNodeCreate(ProxmoxNodeBase):
     password: str
+    max_concurrent_sessions: int = Field(6, ge=1, le=200)
 
 
 class ProxmoxNodeUpdate(BaseModel):
@@ -22,11 +23,13 @@ class ProxmoxNodeUpdate(BaseModel):
     username: Optional[str] = None
     password: Optional[str] = None
     status: Optional[str] = None
+    max_concurrent_sessions: Optional[int] = Field(None, ge=1, le=200)
 
 
 class ProxmoxNodeOut(ProxmoxNodeBase):
     id: UUID
     status: Optional[str] = None
+    max_concurrent_sessions: int = 6
     last_checked: Optional[datetime] = None
     created_at: datetime
 
