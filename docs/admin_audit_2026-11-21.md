@@ -30,7 +30,7 @@ Page: "real" = more than a placeholder.
 | target templates | CRUD | **none** | table empty, unclear role |
 | sensors | CRUD + dimension support | real `/sensors`, `/sensors/[id]` | |
 | Proxmox nodes | CRUD + connection test (platform admin only; fixed 2026-11-21, it used to refuse everyone) | real `/admin/proxmox` (built 2026-11-21) | |
-| Proxmox VMs (`proxmox_vms`, 27 rows) | inventory + cull record (`/api/infrastructure`) | section of `/admin/proxmox` | rows are provisioning records, not live server state; many duplicates |
+| Proxmox VMs (`proxmox_vms`, 27 rows) | inventory + cull record (`/api/infrastructure`) | section of `/admin/proxmox` ("Provisioning log") | records, not live state. Live guests and templates come from Proxmox (`/nodes/{id}/live`) |
 | network bridges (5 rows) | inventory + release | section of `/admin/proxmox` | cannot add bridges from the UI |
 | CVEs (`cves`, 1 row) | only via a target (list/add/remove) | none | no catalogue to browse or edit |
 | services, industries | read-only dictionaries | none | both tables are empty, so target pickers have nothing to offer |

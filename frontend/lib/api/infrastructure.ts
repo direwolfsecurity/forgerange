@@ -35,8 +35,30 @@ export interface Inventory {
   bridges: BridgeRecord[];
 }
 
+export interface LiveGuest {
+  vmid: number;
+  type: "qemu" | "lxc";
+  name: string | null;
+  pve_node: string | null;
+  status: string | null;
+  cpus: number | null;
+  mem_used: number | null;
+  mem_max: number | null;
+  uptime_s: number | null;
+  tags: string[];
+  recorded: boolean;
+}
+
+export interface LiveInventory {
+  guests: LiveGuest[];
+  templates: LiveGuest[];
+}
+
 export const infrastructureApi = {
   getInventory: () => get<Inventory>("/api/infrastructure/inventory"),
+
+  getLiveInventory: (nodeId: string) =>
+    get<LiveInventory>(`/api/infrastructure/nodes/${nodeId}/live`),
 
   cullVmRecord: (id: string) =>
     del<{ detail: string }>(`/api/infrastructure/vms/${id}`),

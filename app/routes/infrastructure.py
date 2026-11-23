@@ -20,6 +20,13 @@ from app.db import get_db
 
 router = APIRouter(prefix="/api/infrastructure", tags=["Infrastructure"])
 
+
+def make_proxmox_client(node_id: str):
+    """Seam for tests; the real client logs in to Proxmox on construction."""
+    from runtime.proxmox_client import ProxmoxClient
+
+    return ProxmoxClient(node_id)
+
 # Session states that hold VMs and a bridge (capacity counts these too).
 ACTIVE_STATES = ("queued", "starting", "running", "stopping")
 
@@ -56,6 +63,28 @@ class BridgeOut(BaseModel):
     state: str
     allocated_session_id: UUID | None
     session_state: str | None
+
+
+class LiveGuestOut(BaseModel):
+    vmid: int
+    type: str  # qemu | lxc
+    name: str | None
+    pve_node: str | None
+    status: str | None
+    cpus: float | None
+    mem_used: int | None
+    mem_max: int | None
+    uptime_s: int | None
+    tags: list[str]
+    # ForgeRange holds a provisioning record with this VM id AND name on this
+    # node. (The id alone is not enough: Proxmox reuses ids, and old records
+    # outlive the VMs they described.)
+    recorded: bool
+
+
+class LiveInventoryOut(BaseModel):
+    guests: list[LiveGuestOut]
+    templates: list[LiveGuestOut]
 
 
 class InventoryOut(BaseModel):
@@ -182,3 +211,57 @@ def release_bridge(bridge_id: UUID, db: Session = Depends(get_db)):
     )
     db.commit()
     return {"detail": "Bridge released"}
+
+
+@router.get(
+    "/nodes/{node_id}/live",
+    response_model=LiveInventoryOut,
+    dependencies=[Depends(_platform_admin)],
+)
+def live_inventory(node_id: UUID, db: Session = Depends(get_db)):
+    """What Proxmox itself reports for this node: guests and templates."""
+    exists = db.execute(
+        text("SELECT 1 FROM forgerange.proxmox_nodes WHERE id = :n"), {"n": node_id}
+    ).scalar()
+    if not exists:
+        raise HTTPException(status_code=404, detail="Proxmox node not found")
+
+    try:
+        resources = make_proxmox_client(str(node_id)).list_guests()
+    except Exception as exc:  # unreachable, bad credentials, TLS, timeout
+        raise HTTPException(
+            status_code=502, detail=f"Could not read from Proxmox: {exc}"
+        )
+
+    recorded = {
+        (r[0], r[1])
+        for r in db.execute(
+            text(
+                "SELECT vm_id, name FROM forgerange.proxmox_vms"
+                " WHERE node_id = :n AND vm_id IS NOT NULL"
+            ),
+            {"n": node_id},
+        )
+    }
+
+    guests, templates = [], []
+    for r in resources:
+        if r.get("type") not in ("qemu", "lxc") or r.get("vmid") is None:
+            continue
+        item = {
+            "vmid": int(r["vmid"]),
+            "type": r["type"],
+            "name": r.get("name"),
+            "pve_node": r.get("node"),
+            "status": r.get("status"),
+            "cpus": r.get("maxcpu"),
+            "mem_used": r.get("mem"),
+            "mem_max": r.get("maxmem"),
+            "uptime_s": r.get("uptime"),
+            "tags": [t for t in (r.get("tags") or "").replace(",", ";").split(";") if t],
+            "recorded": (int(r["vmid"]), r.get("name")) in recorded,
+        }
+        (templates if r.get("template") else guests).append(item)
+
+    key = lambda i: i["vmid"]
+    return {"guests": sorted(guests, key=key), "templates": sorted(templates, key=key)}

@@ -10,7 +10,8 @@ import type { ProxmoxNode } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Plus, Edit2, Trash2, Plug } from "lucide-react";
 import { NodeFormDialog } from "./_components/NodeFormDialog";
-import { InventorySection } from "./_components/InventorySection";
+import { LiveInventory } from "./_components/LiveInventory";
+import { ProvisioningLog } from "./_components/ProvisioningLog";
 
 function fmt(ts?: string | null) {
   return ts ? new Date(ts).toLocaleString() : "never";
@@ -200,8 +201,14 @@ export default function ProxmoxNodesPage() {
         </table>
       </div>
 
-      <h2 className="text-xl font-semibold pt-4">Inventory</h2>
-      <InventorySection />
+      <h2 className="text-xl font-semibold pt-4">Live inventory</h2>
+      <p className="text-sm text-muted-foreground -mt-4">
+        Read from Proxmox each time you open or refresh this page.
+      </p>
+      <LiveInventory nodes={nodes} />
+
+      <h2 className="text-xl font-semibold pt-4">Provisioning log</h2>
+      <ProvisioningLog />
 
       <NodeFormDialog
         open={dialogOpen}

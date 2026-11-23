@@ -220,6 +220,15 @@ class ProxmoxClient:
         """
         return int(self._get("cluster/nextid"))
 
+    def list_guests(self) -> list[dict[str, Any]]:
+        """
+        GET /cluster/resources?type=vm
+
+        Every VM and container the cluster (or standalone node) knows about,
+        templates included, with live status. Read-only.
+        """
+        return list(self._get("cluster/resources?type=vm") or [])
+
     def list_vms(self, *, node_hostname: Optional[str] = None) -> list[dict[str, Any]]:
         """
         GET /nodes/{node}/qemu

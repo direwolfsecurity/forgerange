@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 // A VM record can be culled unless it is tied to session history.
 const cullable = (v: VmRecord) => v.allocations === 0;
 
-export function InventorySection() {
+export function ProvisioningLog() {
   const [inv, setInv] = useState<Inventory | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -103,13 +103,14 @@ export function InventorySection() {
         <div className="flex items-end justify-between gap-4">
           <div>
             <h2 className="text-lg font-semibold">
-              VM records ({inv.vms.length})
+              Provisioning log: VM records ({inv.vms.length})
             </h2>
             <p className="text-sm text-muted-foreground">
-              What ForgeRange recorded when it provisioned VMs for sessions.
-              This is not a live view of the server, and the same VM ID can
-              appear more than once. Deleting a record never touches the
-              server. A record tied to session history cannot be deleted.
+              A history of what ForgeRange recorded when it provisioned VMs for
+              sessions. It is not what is on the server now (see Live
+              inventory above), and the same VM ID can appear more than once.
+              Deleting a record never touches the server. A record tied to
+              session history cannot be deleted.
             </p>
           </div>
           <div className="flex gap-2 shrink-0">
