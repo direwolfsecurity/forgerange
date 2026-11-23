@@ -17,12 +17,7 @@ from pydantic import BaseModel
 
 from datetime import datetime
 
-from runtime.proxmox_client import (
-    ProxmoxAuthFailed,
-    ProxmoxDecryptFailed,
-    ProxmoxTLSMismatch,
-    ProxmoxUnreachable,
-)
+from runtime.node_health import check_node
 from runtime.proxmox_tls import fetch_fingerprint, host_port, normalize_fingerprint
 
 router = APIRouter(
@@ -181,44 +176,18 @@ def test_node_connection(node_id: str, db: Session = Depends(get_db)):
     if not node:
         raise HTTPException(status_code=404, detail="Proxmox node not found")
 
-    try:
-        observed = fetch_presented_fingerprint(node.api_url)
-    except Exception:
-        observed = None  # an unreachable node is reported by the login below
-
-    def fail(status: str, code: int, detail: str):
-        node.status = status
-        node.last_checked = datetime.utcnow()
-        db.commit()
-        raise HTTPException(status_code=code, detail=detail)
-
-    try:
-        make_proxmox_client(str(node.id))
-    except ProxmoxDecryptFailed:
-        fail("decrypt_failed", 500, "Failed to decrypt password")
-    except ProxmoxTLSMismatch:
-        fail(
-            "tls_mismatch",
-            502,
-            "The node's certificate does not match the pinned fingerprint"
-            + (f" (it now presents {observed})" if observed else ""),
-        )
-    except ProxmoxUnreachable as e:
-        fail("unreachable", 503, f"Connection failed: {e}")
-    except ProxmoxAuthFailed:
-        fail("auth_failed", 401, "Authentication failed")
-    except Exception as e:
-        fail("error", 502, f"Proxmox login failed: {e}")
-
-    node.status = "online"
-    node.last_checked = datetime.utcnow()
-    db.commit()
+    # Same code the background loop runs (runtime/node_health.py).
+    result = check_node(
+        db, node, make_client=make_proxmox_client, fetch_fp=fetch_presented_fingerprint
+    )
+    if result.http_status != 200:
+        raise HTTPException(status_code=result.http_status, detail=result.detail)
 
     return {
-        "detail": "Connection OK",
-        "status": "online",
-        "pinned": bool(node.tls_fingerprint),
-        "observed_fingerprint": observed,
+        "detail": result.detail,
+        "status": result.status,
+        "pinned": result.pinned,
+        "observed_fingerprint": result.observed_fingerprint,
     }
 
 

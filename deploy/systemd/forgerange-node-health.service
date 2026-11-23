@@ -1,0 +1,20 @@
+# Checks every Proxmox node on an interval and records its status, so the
+# admin page shows current health without anyone clicking Test.
+# Install:  sudo cp deploy/systemd/forgerange-node-health.service /etc/systemd/system/
+#           sudo systemctl daemon-reload && sudo systemctl enable --now forgerange-node-health
+[Unit]
+Description=ForgeRange Proxmox node health checker
+After=network.target postgresql.service
+
+[Service]
+User=forgerange
+Group=forgerange
+WorkingDirectory=/opt/forgerange
+Environment="PATH=/opt/forgerange/venv/bin"
+Environment="NODE_HEALTH_INTERVAL_S=60"
+ExecStart=/opt/forgerange/venv/bin/python -m runtime.node_health
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

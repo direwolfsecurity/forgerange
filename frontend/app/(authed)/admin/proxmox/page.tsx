@@ -17,6 +17,12 @@ function fmt(ts?: string | null) {
   return ts ? new Date(ts).toLocaleString() : "never";
 }
 
+// The health loop checks every minute. A status older than this was not
+// refreshed by it, so it may no longer be true.
+const STALE_AFTER_MS = 5 * 60 * 1000;
+const isStale = (ts?: string | null) =>
+  !ts || Date.now() - new Date(ts).getTime() > STALE_AFTER_MS;
+
 export default function ProxmoxNodesPage() {
   const { capabilities } = useAppShell();
   const allowed = canManageInfrastructure(capabilities);
@@ -219,7 +225,17 @@ export default function ProxmoxNodesPage() {
                   <div className="text-xs">{n.api_url}</div>
                 </td>
                 <td className="px-3 py-2 text-muted-foreground">{n.username}</td>
-                <td className="px-3 py-2">{n.status ?? "unknown"}</td>
+                <td className="px-3 py-2">
+                  {n.status ?? "unknown"}
+                  {isStale(n.last_checked) && (
+                    <span
+                      className="ml-1 text-xs text-muted-foreground"
+                      title="Not checked in the last 5 minutes. Click Test connection, or check that the node health service is running."
+                    >
+                      (stale)
+                    </span>
+                  )}
+                </td>
                 <td className="px-3 py-2 text-muted-foreground">
                   {n.tls_fingerprint ? (
                     <span title={n.tls_fingerprint} className="inline-flex items-center gap-1">
