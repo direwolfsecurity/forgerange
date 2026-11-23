@@ -31,6 +31,7 @@ Page: "real" = more than a placeholder.
 | sensors | CRUD + dimension support | real `/sensors`, `/sensors/[id]` | |
 | Proxmox nodes | CRUD + connection test (platform admin only; fixed 2026-11-21, it used to refuse everyone) | real `/admin/proxmox` (built 2026-11-21) | |
 | Proxmox VMs (`proxmox_vms`, 27 rows) | inventory + cull record (`/api/infrastructure`) | section of `/admin/proxmox` ("Provisioning log") | records, not live state. Live guests and templates come from Proxmox (`/nodes/{id}/live`). "Select stale" (`/nodes/{id}/stale-records`) flags records matching no live guest by id and name; verified against the real node 2026-11-23: 24 of 27 stale |
+| Proxmox guest marks (`proxmox_guest_marks`, migration 009) | mark a live guest `platform` (runs ForgeRange) or `development` (build/test purgatory, optional group); both are refused by `ProxmoxClient.stop_vm`/`destroy_vm` and not eligible as target/experience VMs | Purpose column in Live inventory | keyed on VM id, not name; unmarked guests unchanged. Promotion out of development (to a template/target) is not built yet |
 | network bridges (5 rows) | inventory + release | section of `/admin/proxmox` | cannot add bridges from the UI |
 | CVEs (`cves`, 1 row) | only via a target (list/add/remove) | none | no catalogue to browse or edit |
 | services, industries | read-only dictionaries | none | both tables are empty, so target pickers have nothing to offer |

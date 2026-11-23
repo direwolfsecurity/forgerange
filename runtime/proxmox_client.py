@@ -10,6 +10,7 @@ from sqlalchemy import text
 
 from app.db import SessionLocal
 from app.core.security import fernet_decrypt
+from app.services.guest_marks import is_protected
 
 import urllib3
 
@@ -25,6 +26,11 @@ class ProxmoxAuth:
 
 class ProxmoxAPIError(RuntimeError):
     pass
+
+
+class ProtectedGuestError(ProxmoxAPIError):
+    """A stop/destroy was refused because the guest is marked platform or
+    development (proxmox_guest_marks), or because that could not be checked."""
 
 
 class ProxmoxClient:
@@ -585,6 +591,30 @@ class ProxmoxClient:
 
         return new_vmid
 
+    def _guest_purpose(self, vmid: int) -> Optional[str]:
+        with SessionLocal() as db:
+            return db.execute(
+                text(
+                    "SELECT purpose FROM forgerange.proxmox_guest_marks"
+                    " WHERE node_id = :n AND vmid = :v"
+                ),
+                {"n": self.node_id, "v": vmid},
+            ).scalar()
+
+    def _refuse_if_protected(self, vmid: int, action: str) -> None:
+        """Fail closed: if the mark cannot be read, do not act."""
+        try:
+            purpose = self._guest_purpose(vmid)
+        except Exception as e:
+            raise ProtectedGuestError(
+                f"Refusing to {action} guest {vmid}: could not check whether it "
+                f"is protected ({e})"
+            ) from e
+        if is_protected(purpose):
+            raise ProtectedGuestError(
+                f"Refusing to {action} guest {vmid}: it is marked '{purpose}'"
+            )
+
     def start_vm(
         self,
         vmid: int,
@@ -617,6 +647,7 @@ class ProxmoxClient:
         """
         POST /nodes/{node}/qemu/{vmid}/status/stop
         """
+        self._refuse_if_protected(vmid, "stop")
         node = self._node(node_hostname)
         upid = self._post(f"nodes/{node}/qemu/{vmid}/status/stop")
 
@@ -640,6 +671,7 @@ class ProxmoxClient:
         """
         DELETE /nodes/{node}/qemu/{vmid}
         """
+        self._refuse_if_protected(vmid, "destroy")
         node = self._node(node_hostname)
         url = f"{self.auth.base_api_url}/nodes/{node}/qemu/{vmid}"
 

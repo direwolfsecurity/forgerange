@@ -1,5 +1,5 @@
 // lib/api/infrastructure.ts
-import { get, post, del } from "./client";
+import { get, post, put, del } from "./client";
 
 export interface VmRecord {
   id: string;
@@ -35,6 +35,15 @@ export interface Inventory {
   bridges: BridgeRecord[];
 }
 
+export type GuestPurpose = "platform" | "development";
+
+export interface GuestMark {
+  purpose: GuestPurpose;
+  group_name: string | null;
+  note: string | null;
+  name_changed: boolean;
+}
+
 export interface LiveGuest {
   vmid: number;
   type: "qemu" | "lxc";
@@ -47,6 +56,8 @@ export interface LiveGuest {
   uptime_s: number | null;
   tags: string[];
   recorded: boolean;
+  mark: GuestMark | null;
+  eligible: boolean;
 }
 
 export interface LiveInventory {
@@ -67,6 +78,15 @@ export const infrastructureApi = {
 
   getStaleRecords: (nodeId: string) =>
     get<StaleRecords>(`/api/infrastructure/nodes/${nodeId}/stale-records`),
+
+  markGuest: (
+    nodeId: string,
+    vmid: number,
+    body: { purpose: GuestPurpose; group_name?: string | null; note?: string | null }
+  ) => put<typeof body, GuestMark>(`/api/infrastructure/nodes/${nodeId}/guests/${vmid}/mark`, body),
+
+  unmarkGuest: (nodeId: string, vmid: number) =>
+    del<{ detail: string }>(`/api/infrastructure/nodes/${nodeId}/guests/${vmid}/mark`),
 
   cullVmRecord: (id: string) =>
     del<{ detail: string }>(`/api/infrastructure/vms/${id}`),

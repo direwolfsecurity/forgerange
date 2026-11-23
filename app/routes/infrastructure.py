@@ -10,13 +10,14 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.policies import assert_platform_admin
 from app.core.security import get_current_user
 from app.db import get_db
+from app.services.guest_marks import PURPOSES, eligible_for_sessions
 
 router = APIRouter(prefix="/api/infrastructure", tags=["Infrastructure"])
 
@@ -65,6 +66,21 @@ class BridgeOut(BaseModel):
     session_state: str | None
 
 
+class GuestMarkOut(BaseModel):
+    purpose: str  # platform | development
+    group_name: str | None
+    note: str | None
+    # The guest now has a different name than when it was marked. Protection
+    # follows the id, so it still applies; this flags a possibly reused id.
+    name_changed: bool
+
+
+class GuestMarkIn(BaseModel):
+    purpose: str = Field(pattern="^(" + "|".join(PURPOSES) + ")$")
+    group_name: str | None = Field(default=None, max_length=100)
+    note: str | None = Field(default=None, max_length=500)
+
+
 class LiveGuestOut(BaseModel):
     vmid: int
     type: str  # qemu | lxc
@@ -80,6 +96,9 @@ class LiveGuestOut(BaseModel):
     # node. (The id alone is not enough: Proxmox reuses ids, and old records
     # outlive the VMs they described.)
     recorded: bool
+    mark: GuestMarkOut | None
+    # May be offered as a target / experience VM (unmarked guests only).
+    eligible: bool
 
 
 class LiveInventoryOut(BaseModel):
@@ -259,6 +278,17 @@ def live_inventory(node_id: UUID, db: Session = Depends(get_db)):
         )
     }
 
+    marks = {
+        m.vmid: m
+        for m in db.execute(
+            text(
+                "SELECT vmid, purpose, group_name, note, name_when_marked"
+                " FROM forgerange.proxmox_guest_marks WHERE node_id = :n"
+            ),
+            {"n": node_id},
+        )
+    }
+
     guests, templates = [], []
     for r in resources:
         if r.get("type") not in ("qemu", "lxc") or r.get("vmid") is None:
@@ -276,6 +306,18 @@ def live_inventory(node_id: UUID, db: Session = Depends(get_db)):
             "tags": [t for t in (r.get("tags") or "").replace(",", ";").split(";") if t],
             "recorded": (int(r["vmid"]), r.get("name")) in recorded,
         }
+        m = marks.get(item["vmid"])
+        item["mark"] = (
+            {
+                "purpose": m.purpose,
+                "group_name": m.group_name,
+                "note": m.note,
+                "name_changed": m.name_when_marked != r.get("name"),
+            }
+            if m
+            else None
+        )
+        item["eligible"] = eligible_for_sessions(m.purpose if m else None)
         (templates if r.get("template") else guests).append(item)
 
     key = lambda i: i["vmid"]
@@ -311,3 +353,63 @@ def stale_records(node_id: UUID, db: Session = Depends(get_db)):
 
     stale = [r.id for r in rows if r.ident is None or (r.ident, r.name) not in live]
     return {"record_ids": stale, "guests_checked": len(live)}
+
+
+@router.put(
+    "/nodes/{node_id}/guests/{vmid}/mark",
+    response_model=GuestMarkOut,
+    dependencies=[Depends(_platform_admin)],
+)
+def mark_guest(node_id: UUID, vmid: int, body: GuestMarkIn, db: Session = Depends(get_db)):
+    """Mark a live guest as platform or development (or change its mark)."""
+    guest = next(
+        (r for r in _read_guests(db, node_id)
+         if r.get("type") in ("qemu", "lxc") and r.get("vmid") == vmid),
+        None,
+    )
+    if guest is None:
+        raise HTTPException(
+            status_code=404, detail=f"No guest with id {vmid} on this node"
+        )
+
+    db.execute(
+        text(
+            """
+            INSERT INTO forgerange.proxmox_guest_marks
+                (node_id, vmid, purpose, group_name, note, name_when_marked)
+            VALUES (:n, :v, :p, :g, :note, :name)
+            ON CONFLICT (node_id, vmid) DO UPDATE
+               SET purpose = EXCLUDED.purpose,
+                   group_name = EXCLUDED.group_name,
+                   note = EXCLUDED.note,
+                   name_when_marked = EXCLUDED.name_when_marked,
+                   updated_at = now()
+            """
+        ),
+        {
+            "n": node_id, "v": vmid, "p": body.purpose, "g": body.group_name,
+            "note": body.note, "name": guest.get("name"),
+        },
+    )
+    db.commit()
+    return {
+        "purpose": body.purpose, "group_name": body.group_name,
+        "note": body.note, "name_changed": False,
+    }
+
+
+@router.delete(
+    "/nodes/{node_id}/guests/{vmid}/mark",
+    dependencies=[Depends(_platform_admin)],
+)
+def unmark_guest(node_id: UUID, vmid: int, db: Session = Depends(get_db)):
+    """Remove a guest's mark. Does not touch the guest."""
+    db.execute(
+        text(
+            "DELETE FROM forgerange.proxmox_guest_marks"
+            " WHERE node_id = :n AND vmid = :v"
+        ),
+        {"n": node_id, "v": vmid},
+    )
+    db.commit()
+    return {"detail": "Mark removed"}
