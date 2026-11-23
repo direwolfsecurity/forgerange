@@ -135,9 +135,20 @@ class SessionWorker:
             )
             uow.rollback()
 
-    def run_forever(self, *, poll_interval_s: float = 5.0) -> None:
+    def run_forever(self, *, poll_interval_s: float = 5.0, heartbeat=None) -> None:
+        """`heartbeat` (runtime.heartbeat.Heartbeat), if given, reports this
+        loop's progress; its own thread reports that the process is alive, so
+        a long provision does not look like a dead worker."""
+        from datetime import datetime, timezone
+
         while True:
+            if heartbeat:
+                heartbeat.set_detail(busy=True)
             processed = self.run_once()
+            if heartbeat:
+                heartbeat.set_detail(
+                    busy=False, last_cycle_at=datetime.now(timezone.utc).isoformat()
+                )
             if not processed:
                 time.sleep(poll_interval_s)
 
@@ -156,7 +167,9 @@ def main() -> int:
         proxmox_client_factory=proxmox_client_factory,
         node_id=DEFAULT_NODE_ID,
     )
-    worker.run_forever()
+    from runtime.heartbeat import Heartbeat
+
+    worker.run_forever(heartbeat=Heartbeat("session_worker").start())
     return 0
 
 

@@ -12,6 +12,7 @@ import { Plus, Edit2, Trash2, Plug, ShieldCheck, ShieldOff } from "lucide-react"
 import { NodeFormDialog } from "./_components/NodeFormDialog";
 import { LiveInventory } from "./_components/LiveInventory";
 import { ProvisioningLog } from "./_components/ProvisioningLog";
+import { ServicesPanel } from "./_components/ServicesPanel";
 
 function fmt(ts?: string | null) {
   return ts ? new Date(ts).toLocaleString() : "never";
@@ -308,6 +309,9 @@ export default function ProxmoxNodesPage() {
           </tbody>
         </table>
       </div>
+
+      <h2 className="text-xl font-semibold pt-4">Background services</h2>
+      <ServicesPanel />
 
       <h2 className="text-xl font-semibold pt-4">Live inventory</h2>
       <p className="text-sm text-muted-foreground -mt-4">

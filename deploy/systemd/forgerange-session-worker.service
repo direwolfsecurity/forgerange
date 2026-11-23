@@ -1,0 +1,20 @@
+# Provisions queued sessions (queued -> starting -> running) at the node's
+# bounded concurrency. Without this running, a session a player starts stays
+# queued forever. It is bound to runtime.allocate_session.DEFAULT_NODE_ID.
+# Install:  sudo cp deploy/systemd/forgerange-session-worker.service /etc/systemd/system/
+#           sudo systemctl daemon-reload && sudo systemctl enable --now forgerange-session-worker
+[Unit]
+Description=ForgeRange session worker
+After=network.target postgresql.service
+
+[Service]
+User=forgerange
+Group=forgerange
+WorkingDirectory=/opt/forgerange
+Environment="PATH=/opt/forgerange/venv/bin"
+ExecStart=/opt/forgerange/venv/bin/python -m runtime.session_worker
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

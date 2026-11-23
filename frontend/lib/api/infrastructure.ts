@@ -65,6 +65,23 @@ export interface LiveInventory {
   templates: LiveGuest[];
 }
 
+export interface ServiceStatus {
+  service: string;
+  label: string;
+  state: "alive" | "stale" | "never";
+  last_beat: string | null;
+  age_s: number | null;
+  started_at: string | null;
+  host: string | null;
+  pid: number | null;
+  detail: { busy?: boolean; last_cycle_at?: string; [k: string]: unknown };
+}
+
+export interface ServicesStatus {
+  services: ServiceStatus[];
+  queue: { queued: number; oldest_queued_age_s: number | null };
+}
+
 export interface StaleRecords {
   record_ids: string[];
   guests_checked: number;
@@ -75,6 +92,8 @@ export const infrastructureApi = {
 
   getLiveInventory: (nodeId: string) =>
     get<LiveInventory>(`/api/infrastructure/nodes/${nodeId}/live`),
+
+  getServicesStatus: () => get<ServicesStatus>("/api/infrastructure/services"),
 
   getStaleRecords: (nodeId: string) =>
     get<StaleRecords>(`/api/infrastructure/nodes/${nodeId}/stale-records`),

@@ -147,13 +147,20 @@ def run_once(
 
 def run_forever(interval_s: int = DEFAULT_INTERVAL_S) -> None:
     from app.db import SessionLocal
+    from runtime.heartbeat import Heartbeat
 
     LOG.info("Node health loop started (every %ss)", interval_s)
+    hb = Heartbeat("node_health").start()
     while True:
         try:
             with SessionLocal() as db:
-                for r in run_once(db):
+                results = run_once(db)
+                for r in results:
                     LOG.info("node %s: %s", r.node_id, r.status)
+            hb.set_detail(
+                last_cycle_at=datetime.now(timezone.utc).isoformat(),
+                nodes_checked=len(results),
+            )
         except Exception:
             LOG.exception("Node health pass failed")
         time.sleep(interval_s)

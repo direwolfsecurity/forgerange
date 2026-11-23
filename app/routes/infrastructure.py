@@ -7,6 +7,7 @@
 # These are DATABASE records. Culling a VM or releasing a bridge here never
 # calls Proxmox: it cannot destroy a VM on the server.
 
+from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -18,6 +19,7 @@ from app.core.policies import assert_platform_admin
 from app.core.security import get_current_user
 from app.db import get_db
 from app.services.guest_marks import PURPOSES, eligible_for_sessions
+from runtime.heartbeat import SERVICES, service_state
 
 router = APIRouter(prefix="/api/infrastructure", tags=["Infrastructure"])
 
@@ -104,6 +106,28 @@ class LiveGuestOut(BaseModel):
 class LiveInventoryOut(BaseModel):
     guests: list[LiveGuestOut]
     templates: list[LiveGuestOut]
+
+
+class ServiceOut(BaseModel):
+    service: str
+    label: str
+    state: str  # alive | stale | never
+    last_beat: str | None
+    age_s: float | None
+    started_at: str | None
+    host: str | None
+    pid: int | None
+    detail: dict
+
+
+class QueueOut(BaseModel):
+    queued: int
+    oldest_queued_age_s: float | None
+
+
+class ServicesOut(BaseModel):
+    services: list[ServiceOut]
+    queue: QueueOut
 
 
 class StaleRecordsOut(BaseModel):
@@ -413,3 +437,57 @@ def unmark_guest(node_id: UUID, vmid: int, db: Session = Depends(get_db)):
     )
     db.commit()
     return {"detail": "Mark removed"}
+
+
+@router.get(
+    "/services",
+    response_model=ServicesOut,
+    dependencies=[Depends(_platform_admin)],
+)
+def services_status(db: Session = Depends(get_db)):
+    """Are the background services running, and is anything waiting for them?
+
+    Nothing here starts or stops a service; it only reports their heartbeats
+    (runtime/heartbeat.py). A queued session with no live session worker will
+    sit there indefinitely, which is the thing worth noticing.
+    """
+    now = datetime.now(timezone.utc)
+    rows = {
+        r.service: r
+        for r in db.execute(
+            text(
+                "SELECT service, started_at, last_beat, interval_s, host, pid, detail"
+                " FROM forgerange.service_heartbeats"
+            )
+        )
+    }
+
+    out = []
+    for name, label in SERVICES.items():
+        r = rows.get(name)
+        out.append(
+            {
+                "service": name,
+                "label": label,
+                "state": service_state(r.last_beat if r else None,
+                                       r.interval_s if r else 15, now),
+                "last_beat": r.last_beat.isoformat() if r else None,
+                "age_s": (now - r.last_beat).total_seconds() if r else None,
+                "started_at": r.started_at.isoformat() if r else None,
+                "host": r.host if r else None,
+                "pid": r.pid if r else None,
+                "detail": (r.detail or {}) if r else {},
+            }
+        )
+
+    q = db.execute(
+        text(
+            "SELECT count(*) AS n,"
+            " EXTRACT(EPOCH FROM (now() - min(created_at))) AS oldest"
+            " FROM forgerange.experience_sessions WHERE state = 'queued'"
+        )
+    ).one()
+    return {
+        "services": out,
+        "queue": {"queued": q.n, "oldest_queued_age_s": float(q.oldest) if q.oldest is not None else None},
+    }
