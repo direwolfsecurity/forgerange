@@ -41,6 +41,35 @@ export function ProvisioningLog() {
     });
   }
 
+  // Ask Proxmox, per node, which records match nothing on the server, and
+  // select those that may be deleted. Nothing is deleted until "Delete
+  // selected"; a node that cannot be read contributes nothing (never "all stale").
+  async function selectStale() {
+    if (!inv) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    const nodeIds = [...new Set(inv.vms.map((v) => v.node_id))];
+    const deletable = new Set(culls.map((v) => v.id));
+    const picked = new Set<string>();
+    const unreadable: string[] = [];
+    for (const nodeId of nodeIds) {
+      try {
+        const r = await api.getStaleRecords(nodeId);
+        r.record_ids.filter((id) => deletable.has(id)).forEach((id) => picked.add(id));
+      } catch (err) {
+        const name = inv.vms.find((v) => v.node_id === nodeId)?.node_name ?? nodeId;
+        unreadable.push(`${name}: ${err instanceof Error ? err.message : "failed"}`);
+      }
+    }
+    setSelected(picked);
+    setBusy(false);
+    setNotice(
+      `${picked.size} stale record(s) selected. Review, then Delete selected.`
+    );
+    if (unreadable.length) setError(`Could not check ${unreadable.join("; ")}`);
+  }
+
   async function cullSelected() {
     if (selected.size === 0) return;
     if (
@@ -114,6 +143,14 @@ export function ProvisioningLog() {
             </p>
           </div>
           <div className="flex gap-2 shrink-0">
+            <Button
+              variant="ghost"
+              onClick={selectStale}
+              disabled={busy || culls.length === 0}
+              title="Ask Proxmox which records match no VM on the server"
+            >
+              Select stale
+            </Button>
             <Button
               variant="ghost"
               onClick={() => setSelected(new Set(culls.map((v) => v.id)))}

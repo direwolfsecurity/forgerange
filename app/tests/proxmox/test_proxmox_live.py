@@ -90,3 +90,64 @@ def test_other_roles_are_refused(role, auth_as, db, client, fake_proxmox):
     auth_as(make_user(role, org_id=org.id))
     fake_proxmox(resources=[])
     assert client.get(f"/api/infrastructure/nodes/{uuid4()}/live").status_code == 403
+
+
+# --- stale records: provisioning records that match nothing on the server ---
+
+def test_stale_records_are_those_with_no_live_guest_of_that_id_and_name(
+    client, db, fake_proxmox
+):
+    node = make_node(db)
+    live = make_vm(db, node, vm_id=104, name="fr-abc-participant-01")  # matches
+    reused = make_vm(db, node, vm_id=300, name="an-old-vm-that-had-this-id")
+    gone = make_vm(db, node, vm_id=555, name="fr-dead")
+    dup = make_vm(db, node, vm_id=555, name="fr-dead")  # duplicate of a dead one
+    fake_proxmox(resources=RESOURCES)
+
+    res = client.get(f"/api/infrastructure/nodes/{node}/stale-records")
+    assert res.status_code == 200, res.text
+    body = res.json()
+
+    assert {str(x) for x in body["record_ids"]} == {
+        str(reused), str(gone), str(dup)
+    }
+    assert str(live) not in body["record_ids"]
+    assert body["guests_checked"] == 3  # 2 guests + 1 template, storage ignored
+
+
+def test_only_records_on_the_asked_node_are_considered(client, db, fake_proxmox):
+    a = make_node(db, "a")
+    b = make_node(db, "b")
+    other = make_vm(db, b, vm_id=555, name="fr-dead")
+    fake_proxmox(resources=RESOURCES)
+
+    body = client.get(f"/api/infrastructure/nodes/{a}/stale-records").json()
+    assert str(other) not in body["record_ids"]
+
+
+def test_stale_check_fails_closed_when_proxmox_is_unreachable(
+    client, db, fake_proxmox
+):
+    # Never report everything as stale just because the server did not answer.
+    node = make_node(db)
+    make_vm(db, node, vm_id=555, name="fr-dead")
+    fake_proxmox(error=RuntimeError("connection refused"))
+
+    res = client.get(f"/api/infrastructure/nodes/{node}/stale-records")
+    assert res.status_code == 502, res.text
+
+
+def test_stale_records_unknown_node_is_404_and_other_roles_403(
+    client, db, auth_as, fake_proxmox
+):
+    fake_proxmox(resources=[])
+    assert client.get(
+        f"/api/infrastructure/nodes/{uuid4()}/stale-records"
+    ).status_code == 404
+
+    org = make_org(db)
+    db.commit()
+    auth_as(make_user(RoleType.admin, org_id=org.id))
+    assert client.get(
+        f"/api/infrastructure/nodes/{uuid4()}/stale-records"
+    ).status_code == 403

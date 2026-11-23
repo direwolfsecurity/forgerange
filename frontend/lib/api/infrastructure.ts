@@ -54,11 +54,19 @@ export interface LiveInventory {
   templates: LiveGuest[];
 }
 
+export interface StaleRecords {
+  record_ids: string[];
+  guests_checked: number;
+}
+
 export const infrastructureApi = {
   getInventory: () => get<Inventory>("/api/infrastructure/inventory"),
 
   getLiveInventory: (nodeId: string) =>
     get<LiveInventory>(`/api/infrastructure/nodes/${nodeId}/live`),
+
+  getStaleRecords: (nodeId: string) =>
+    get<StaleRecords>(`/api/infrastructure/nodes/${nodeId}/stale-records`),
 
   cullVmRecord: (id: string) =>
     del<{ detail: string }>(`/api/infrastructure/vms/${id}`),

@@ -87,6 +87,11 @@ class LiveInventoryOut(BaseModel):
     templates: list[LiveGuestOut]
 
 
+class StaleRecordsOut(BaseModel):
+    record_ids: list[UUID]
+    guests_checked: int
+
+
 class InventoryOut(BaseModel):
     vms: list[VmRecordOut]
     bridges: list[BridgeOut]
@@ -213,13 +218,13 @@ def release_bridge(bridge_id: UUID, db: Session = Depends(get_db)):
     return {"detail": "Bridge released"}
 
 
-@router.get(
-    "/nodes/{node_id}/live",
-    response_model=LiveInventoryOut,
-    dependencies=[Depends(_platform_admin)],
-)
-def live_inventory(node_id: UUID, db: Session = Depends(get_db)):
-    """What Proxmox itself reports for this node: guests and templates."""
+def _read_guests(db: Session, node_id: UUID) -> list[dict]:
+    """Raw VM/container resources Proxmox reports for a node.
+
+    404 if the node is unknown; 502 if Proxmox cannot be read. Callers that
+    act on absence (stale records) rely on the 502: a server that did not
+    answer must never look like a server with no guests.
+    """
     exists = db.execute(
         text("SELECT 1 FROM forgerange.proxmox_nodes WHERE id = :n"), {"n": node_id}
     ).scalar()
@@ -227,11 +232,21 @@ def live_inventory(node_id: UUID, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Proxmox node not found")
 
     try:
-        resources = make_proxmox_client(str(node_id)).list_guests()
+        return make_proxmox_client(str(node_id)).list_guests()
     except Exception as exc:  # unreachable, bad credentials, TLS, timeout
         raise HTTPException(
             status_code=502, detail=f"Could not read from Proxmox: {exc}"
         )
+
+
+@router.get(
+    "/nodes/{node_id}/live",
+    response_model=LiveInventoryOut,
+    dependencies=[Depends(_platform_admin)],
+)
+def live_inventory(node_id: UUID, db: Session = Depends(get_db)):
+    """What Proxmox itself reports for this node: guests and templates."""
+    resources = _read_guests(db, node_id)
 
     recorded = {
         (r[0], r[1])
@@ -265,3 +280,34 @@ def live_inventory(node_id: UUID, db: Session = Depends(get_db)):
 
     key = lambda i: i["vmid"]
     return {"guests": sorted(guests, key=key), "templates": sorted(templates, key=key)}
+
+
+@router.get(
+    "/nodes/{node_id}/stale-records",
+    response_model=StaleRecordsOut,
+    dependencies=[Depends(_platform_admin)],
+)
+def stale_records(node_id: UUID, db: Session = Depends(get_db)):
+    """Provisioning records on this node that match nothing Proxmox has now.
+
+    A record is live only if a guest has the same VM id AND name (ids are
+    reused). Report only: deleting still goes through DELETE /vms/{id}, which
+    refuses records tied to active sessions or history.
+    """
+    resources = _read_guests(db, node_id)
+    live = {
+        (int(r["vmid"]), r.get("name"))
+        for r in resources
+        if r.get("type") in ("qemu", "lxc") and r.get("vmid") is not None
+    }
+
+    rows = db.execute(
+        text(
+            "SELECT id, COALESCE(vm_id, ct_id) AS ident, name"
+            " FROM forgerange.proxmox_vms WHERE node_id = :n"
+        ),
+        {"n": node_id},
+    ).all()
+
+    stale = [r.id for r in rows if r.ident is None or (r.ident, r.name) not in live]
+    return {"record_ids": stale, "guests_checked": len(live)}
