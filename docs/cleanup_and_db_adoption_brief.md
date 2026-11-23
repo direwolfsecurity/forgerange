@@ -739,6 +739,8 @@ test), `runtime/proxmox_client.py` and `app/orchestrator/proxmox_provider.py`
 (decrypt). The key is loaded once at import, so a key change needs a restart
 of the backend and the session worker.
 
+**Status 2026-11-24: built.** Steps 1, 2 and 5 are implemented (`app/core/fernet_keys.py`, `app/services/secret_rotation.py`, `scripts/rotate_fernet.py`, tests in `app/tests/security/`). Procedure: `docs/fernet_rotation_runbook.md`. Not yet *run* on this host. Deliberate departures from the sketch below: the script is a dry run unless `--apply` is given, and `--apply` requires `--backup-file` (old tokens, written before the commit) so rollback does not depend on a separate `pg_dump`.
+
 **Why rotate.** The current key is in git history (`.env`). Anyone with the
 repo and a database dump can recover the Proxmox root password. The Proxmox
 password itself should also be changed for production; rotating the Fernet

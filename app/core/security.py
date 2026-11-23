@@ -8,7 +8,9 @@ from fastapi.security import HTTPBearer
 from jose import jwt, JWTError
 from passlib.context import CryptContext
 from sqlalchemy.orm import Session
-from cryptography.fernet import Fernet, InvalidToken
+from cryptography.fernet import InvalidToken
+
+from app.core.fernet_keys import build_multifernet
 from typing import Iterable, Callable, TypeVar, Optional
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Query
@@ -191,13 +193,12 @@ def scoped_query(db: Session, model, user: User) -> Query:
 # ================================================================
 #  FERNET ENCRYPTION FOR PROXMOX PASSWORD STORAGE
 # ================================================================
-if not settings.FORGERANGE_FERNET_KEY:
-    raise RuntimeError("FORGERANGE_FERNET_KEY is not set in .env or environment variables")
-
-try:
-    _fernet = Fernet(settings.FORGERANGE_FERNET_KEY.encode())
-except Exception as e:
-    raise RuntimeError(f"Invalid FORGERANGE_FERNET_KEY: {e}")
+# FORGERANGE_FERNET_KEY is one key, or several comma-separated, newest first:
+# the first encrypts, all can decrypt (see app/core/fernet_keys.py and
+# docs/fernet_rotation_runbook.md). A missing or malformed value stops the
+# app at boot. The keys are read once at import, so a change needs a restart
+# of every service that imports this module.
+_fernet = build_multifernet(settings.FORGERANGE_FERNET_KEY)
 
 
 def fernet_encrypt(plaintext: str) -> str:
