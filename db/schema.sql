@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict QNbdffmdBucAcwg2DPha7eKQxD0IYSkFLh4kIaOtLzPmU3bDbB1uvJPd26NTNyl
+\restrict Dx3YfzooNt3c3TT2sWzXKnuy3Erytc5k0AQaJUc68OwZdGKTRjIzSeG2HeNhVGa
 
 -- Dumped from database version 16.14 (Ubuntu 16.14-0ubuntu0.24.04.1)
 -- Dumped by pg_dump version 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
@@ -874,7 +874,9 @@ CREATE TABLE forgerange.proxmox_nodes (
     status text DEFAULT 'unknown'::text,
     last_checked timestamp with time zone,
     created_at timestamp with time zone DEFAULT now(),
-    max_concurrent_sessions integer DEFAULT 6 NOT NULL
+    max_concurrent_sessions integer DEFAULT 6 NOT NULL,
+    tls_fingerprint text,
+    CONSTRAINT proxmox_nodes_tls_fingerprint_check CHECK (((tls_fingerprint IS NULL) OR (tls_fingerprint ~ '^([0-9A-F]{2}:){31}[0-9A-F]{2}$'::text)))
 );
 
 
@@ -4080,5 +4082,5 @@ ALTER TABLE ONLY purser.xapi_mapping_event
 -- PostgreSQL database dump complete
 --
 
-\unrestrict QNbdffmdBucAcwg2DPha7eKQxD0IYSkFLh4kIaOtLzPmU3bDbB1uvJPd26NTNyl
+\unrestrict Dx3YfzooNt3c3TT2sWzXKnuy3Erytc5k0AQaJUc68OwZdGKTRjIzSeG2HeNhVGa
 
