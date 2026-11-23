@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import ssl
 from uuid import UUID
 
 import websockets
@@ -35,20 +34,12 @@ from app.models import Experience, User
 from app.routes.sessions import _can_view_session
 
 from runtime.proxmox_client import ProxmoxClient
+from runtime.proxmox_tls import pinned_ssl_context
 from runtime.uow import RuntimeUnitOfWork
 
 LOG = logging.getLogger(__name__)
 
 router = APIRouter(tags=["Sessions"])
-
-# Proxmox's cert is typically self-signed (matches ProxmoxClient's own
-# verify_tls=False) — this relay is a server-to-server call using our own
-# stored login, not a browser call, so this mirrors that existing trust
-# decision rather than introducing a new one.
-_INSECURE_SSL_CONTEXT = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-_INSECURE_SSL_CONTEXT.check_hostname = False
-_INSECURE_SSL_CONTEXT.verify_mode = ssl.CERT_NONE
-
 
 def _get_current_user_ws(websocket: WebSocket, db: Session) -> User | None:
     token = websocket.cookies.get("session")
@@ -143,7 +134,9 @@ async def console_socket(
             upstream_url,
             additional_headers={"Cookie": f"PVEAuthCookie={proxmox.auth.pve_auth_cookie}"},
             subprotocols=["binary"],
-            ssl=_INSECURE_SSL_CONTEXT,
+            # Pinned when the node has a fingerprint: checked inside the TLS
+            # handshake, before the auth cookie and console ticket are sent.
+            ssl=pinned_ssl_context(proxmox.tls_fingerprint),
         ) as upstream:
             await _relay(websocket, upstream)
     except Exception:

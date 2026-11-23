@@ -11,6 +11,7 @@ from sqlalchemy import text
 from app.db import SessionLocal
 from app.core.security import fernet_decrypt
 from app.services.guest_marks import is_protected
+from runtime.proxmox_tls import PinnedAdapter, normalize_fingerprint
 
 import urllib3
 
@@ -26,6 +27,22 @@ class ProxmoxAuth:
 
 class ProxmoxAPIError(RuntimeError):
     pass
+
+
+class ProxmoxDecryptFailed(ProxmoxAPIError):
+    """The stored password could not be decrypted (wrong or missing key)."""
+
+
+class ProxmoxUnreachable(ProxmoxAPIError):
+    """No usable connection: refused, timed out, or the TLS handshake failed."""
+
+
+class ProxmoxAuthFailed(ProxmoxAPIError):
+    """Proxmox was reached but refused the stored credentials."""
+
+
+class ProxmoxTLSMismatch(ProxmoxAPIError):
+    """The node presented a certificate other than the pinned one."""
 
 
 class ProtectedGuestError(ProxmoxAPIError):
@@ -63,7 +80,9 @@ class ProxmoxClient:
 
         self.node_record = self._load_node()
         self.password = self._decrypt_password(self.node_record["password_encrypted"])
+        self.tls_fingerprint = self.node_record.get("tls_fingerprint")
         self.session = requests.Session()
+        self._mount_tls()
         self.auth = self._login()
 
     # ------------------------------------------------------------------
@@ -71,18 +90,9 @@ class ProxmoxClient:
     # ------------------------------------------------------------------
 
     def _load_node(self) -> dict:
-        query = text(
-            """
-            SELECT id,
-                   name,
-                   ip_address,
-                   api_url,
-                   username,
-                   password_encrypted
-            FROM proxmox_nodes
-            WHERE id = :node_id
-            """
-        )
+        # SELECT * so a database that has not had migration 011 yet still works
+        # (the node is then simply unpinned, as before).
+        query = text("SELECT * FROM forgerange.proxmox_nodes WHERE id = :node_id")
 
         with SessionLocal() as db:
             result = db.execute(query, {"node_id": self.node_id})
@@ -91,13 +101,13 @@ class ProxmoxClient:
         if not row:
             raise ValueError(f"Proxmox node {self.node_id} not found")
 
-        return row
+        return dict(row)
 
     def _decrypt_password(self, encrypted_password: str) -> str:
         try:
             return fernet_decrypt(encrypted_password)
         except Exception as e:
-            raise ProxmoxAPIError(f"Failed to decrypt Proxmox password: {e}") from e
+            raise ProxmoxDecryptFailed(f"Failed to decrypt Proxmox password: {e}") from e
 
     # ------------------------------------------------------------------
     # HTTP helpers
@@ -114,6 +124,28 @@ class ProxmoxClient:
         """
         return str(self.node_record["ip_address"])
 
+    def _mount_tls(self) -> None:
+        """Pin the node's certificate if one is stored; otherwise unverified."""
+        if self.tls_fingerprint:
+            self.session.mount(
+                "https://", PinnedAdapter(normalize_fingerprint(self.tls_fingerprint))
+            )
+
+    def _send(self, method: str, url: str, **kwargs):
+        """The one place requests go out: TLS, timeout and error mapping."""
+        kwargs.setdefault("verify", self.verify_tls)
+        kwargs.setdefault("timeout", self.timeout_s)
+        try:
+            return self.session.request(method, url, **kwargs)
+        except requests.exceptions.SSLError as e:
+            if self.tls_fingerprint:
+                raise ProxmoxTLSMismatch(
+                    "The node's certificate does not match the pinned fingerprint"
+                ) from e
+            raise ProxmoxUnreachable(f"TLS error talking to Proxmox: {e}") from e
+        except requests.exceptions.RequestException as e:
+            raise ProxmoxUnreachable(f"Could not reach Proxmox: {e}") from e
+
     def _login(self) -> ProxmoxAuth:
         """
         POST /access/ticket to obtain PVEAuthCookie + CSRFPreventionToken.
@@ -126,13 +158,10 @@ class ProxmoxClient:
             "password": self.password,
         }
 
-        resp = self.session.post(
-            url,
-            data=payload,
-            verify=self.verify_tls,
-            timeout=self.timeout_s,
-        )
+        resp = self._send("POST", url, data=payload)
 
+        if resp.status_code in (401, 403):
+            raise ProxmoxAuthFailed("Proxmox refused the stored credentials")
         if resp.status_code != 200:
             raise ProxmoxAPIError(
                 f"Proxmox login failed: HTTP {resp.status_code} - {resp.text}"
@@ -166,11 +195,8 @@ class ProxmoxClient:
 
     def _get(self, path: str) -> Any:
         url = f"{self.auth.base_api_url}/{path.lstrip('/')}"
-        resp = self.session.get(
-            url,
-            headers=self._headers(include_csrf=False),
-            verify=self.verify_tls,
-            timeout=self.timeout_s,
+        resp = self._send(
+            "GET", url, headers=self._headers(include_csrf=False)
         )
         if resp.status_code != 200:
             raise ProxmoxAPIError(
@@ -180,12 +206,8 @@ class ProxmoxClient:
 
     def _post(self, path: str, data: Optional[dict[str, Any]] = None) -> Any:
         url = f"{self.auth.base_api_url}/{path.lstrip('/')}"
-        resp = self.session.post(
-            url,
-            data=data or {},
-            headers=self._headers(include_csrf=True),
-            verify=self.verify_tls,
-            timeout=self.timeout_s,
+        resp = self._send(
+            "POST", url, data=data or {}, headers=self._headers(include_csrf=True)
         )
         if resp.status_code not in (200, 201):
             raise ProxmoxAPIError(
@@ -680,12 +702,8 @@ class ProxmoxClient:
             "destroy-unreferenced-disks": 1 if destroy_unreferenced_disks else 0,
         }
 
-        resp = self.session.delete(
-            url,
-            data=params,
-            headers=self._headers(include_csrf=True),
-            verify=self.verify_tls,
-            timeout=self.timeout_s,
+        resp = self._send(
+            "DELETE", url, data=params, headers=self._headers(include_csrf=True)
         )
 
         if resp.status_code not in (200, 201):

@@ -31,6 +31,8 @@ class ProxmoxNodeOut(ProxmoxNodeBase):
     status: Optional[str] = None
     max_concurrent_sessions: int = 6
     last_checked: Optional[datetime] = None
+    # Pinned certificate fingerprint; None means connections are unverified.
+    tls_fingerprint: Optional[str] = None
     created_at: datetime
 
     class Config:

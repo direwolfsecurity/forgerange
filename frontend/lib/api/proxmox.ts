@@ -21,6 +21,13 @@ interface UpdateProxmoxNode {
   max_concurrent_sessions?: number;
 }
 
+interface TestResult {
+  detail: string;
+  status: string;
+  pinned: boolean;
+  observed_fingerprint: string | null;
+}
+
 export const proxmoxApi = {
   listProxmoxNodes: () =>
     get<ProxmoxNode[]>("/api/proxmox"),
@@ -38,5 +45,16 @@ export const proxmoxApi = {
     del<void>(`/api/proxmox/${id}`),
 
   testProxmoxNode: (id: string) =>
-    post<undefined, { detail: string; status: string }>(`/api/proxmox/${id}/test`),
+    post<undefined, TestResult>(`/api/proxmox/${id}/test`),
+
+  // Pin the certificate the admin confirmed. The server refuses if the node
+  // now presents a different one.
+  trustProxmoxCertificate: (id: string, fingerprint: string) =>
+    post<{ fingerprint: string }, { detail: string; tls_fingerprint: string }>(
+      `/api/proxmox/${id}/trust-certificate`,
+      { fingerprint }
+    ),
+
+  forgetProxmoxCertificate: (id: string) =>
+    del<{ detail: string }>(`/api/proxmox/${id}/trust-certificate`),
 };

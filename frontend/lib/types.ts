@@ -78,6 +78,8 @@ export interface ProxmoxNode {
   created_at: string;
   status?: string | null;
   last_checked?: string | null;
+  // Pinned TLS certificate (SHA-256). Null: connections are not verified.
+  tls_fingerprint?: string | null;
   max_concurrent_sessions: number;
 }
 

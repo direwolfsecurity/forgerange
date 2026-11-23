@@ -25,6 +25,10 @@ class ProxmoxNode(Base):
     username: Mapped[str] = mapped_column(Text, nullable=False)
     password_encrypted: Mapped[str] = mapped_column(Text, nullable=False)
 
+    # SHA-256 of the node's TLS certificate, as in the Proxmox UI. NULL means
+    # unpinned (connections are not verified). Set only via /trust-certificate.
+    tls_fingerprint: Mapped[Optional[str]] = mapped_column(Text)
+
     status: Mapped[Optional[str]] = mapped_column(Text, default="unknown")
     last_checked: Mapped[Optional[datetime]] = mapped_column(DateTime)
 

@@ -8,7 +8,7 @@ import { canManageInfrastructure } from "@/lib/capabilities/infrastructure";
 import type { ProxmoxNode } from "@/lib/types";
 
 import { Button } from "@/components/ui/button";
-import { Plus, Edit2, Trash2, Plug } from "lucide-react";
+import { Plus, Edit2, Trash2, Plug, ShieldCheck, ShieldOff } from "lucide-react";
 import { NodeFormDialog } from "./_components/NodeFormDialog";
 import { LiveInventory } from "./_components/LiveInventory";
 import { ProvisioningLog } from "./_components/ProvisioningLog";
@@ -26,6 +26,11 @@ export default function ProxmoxNodesPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [testing, setTesting] = useState<string | null>(null);
+  // A node whose certificate the admin has been shown but not yet pinned.
+  const [toTrust, setToTrust] = useState<{
+    node: ProxmoxNode;
+    fingerprint: string;
+  } | null>(null);
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<ProxmoxNode | null>(null);
@@ -54,9 +59,15 @@ export default function ProxmoxNodesPage() {
     setTesting(node.id);
     setError(null);
     setNotice(null);
+    setToTrust(null);
     try {
-      await api.testProxmoxNode(node.id);
+      const res = await api.testProxmoxNode(node.id);
       setNotice(`${node.name ?? node.ip_address}: connection OK.`);
+      // Reachable but not pinned: show what it presents so it can be checked
+      // against the Proxmox UI and pinned.
+      if (!res.pinned && res.observed_fingerprint) {
+        setToTrust({ node, fingerprint: res.observed_fingerprint });
+      }
     } catch (err) {
       setError(
         `${node.name ?? node.ip_address}: ${
@@ -66,6 +77,40 @@ export default function ProxmoxNodesPage() {
     } finally {
       setTesting(null);
       await load(); // the backend records status and last_checked either way
+    }
+  }
+
+  async function trust() {
+    if (!toTrust) return;
+    setError(null);
+    setNotice(null);
+    try {
+      await api.trustProxmoxCertificate(toTrust.node.id, toTrust.fingerprint);
+      setNotice(
+        `${toTrust.node.name ?? toTrust.node.ip_address}: certificate pinned. Connections now fail if it changes.`
+      );
+      setToTrust(null);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not pin the certificate");
+    }
+  }
+
+  async function forget(node: ProxmoxNode) {
+    if (
+      !confirm(
+        `Stop verifying the certificate for "${node.name ?? node.ip_address}"? Connections to it will no longer be checked.`
+      )
+    ) {
+      return;
+    }
+    setError(null);
+    setNotice(null);
+    try {
+      await api.forgetProxmoxCertificate(node.id);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not remove the pin");
     }
   }
 
@@ -128,6 +173,28 @@ export default function ProxmoxNodesPage() {
       {notice && (
         <div className="rounded-md border px-3 py-2 text-sm">{notice}</div>
       )}
+      {toTrust && (
+        <div className="rounded-md border px-3 py-3 text-sm space-y-2">
+          <div>
+            This node&apos;s certificate is not verified yet. It presents
+            SHA-256 fingerprint:
+          </div>
+          <code className="block break-all text-xs">{toTrust.fingerprint}</code>
+          <div className="text-muted-foreground">
+            Compare it with the one in Proxmox (Datacenter, then the node,
+            System, Certificates) before pinning. Pinning makes every
+            connection, including the console, fail if the certificate changes.
+          </div>
+          <div className="flex gap-2">
+            <Button size="sm" onClick={() => void trust()}>
+              Pin this certificate
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setToTrust(null)}>
+              Not now
+            </Button>
+          </div>
+        </div>
+      )}
 
       <div className="rounded-md border overflow-hidden">
         <table className="w-full text-sm">
@@ -137,6 +204,7 @@ export default function ProxmoxNodesPage() {
               <th className="px-3 py-2 text-left">Address</th>
               <th className="px-3 py-2 text-left">User</th>
               <th className="px-3 py-2 text-left">Status</th>
+              <th className="px-3 py-2 text-left">Certificate</th>
               <th className="px-3 py-2 text-left">Last checked</th>
               <th className="px-3 py-2 text-right">Capacity</th>
               <th className="px-3 py-2 text-right">Actions</th>
@@ -153,6 +221,20 @@ export default function ProxmoxNodesPage() {
                 <td className="px-3 py-2 text-muted-foreground">{n.username}</td>
                 <td className="px-3 py-2">{n.status ?? "unknown"}</td>
                 <td className="px-3 py-2 text-muted-foreground">
+                  {n.tls_fingerprint ? (
+                    <span title={n.tls_fingerprint} className="inline-flex items-center gap-1">
+                      <ShieldCheck className="w-4 h-4" /> pinned
+                    </span>
+                  ) : (
+                    <span
+                      title="Connections to this node are not verified. Test the connection to pin it."
+                      className="inline-flex items-center gap-1"
+                    >
+                      <ShieldOff className="w-4 h-4" /> not verified
+                    </span>
+                  )}
+                </td>
+                <td className="px-3 py-2 text-muted-foreground">
                   {fmt(n.last_checked)}
                 </td>
                 <td className="px-3 py-2 text-right">{n.max_concurrent_sessions}</td>
@@ -167,6 +249,16 @@ export default function ProxmoxNodesPage() {
                     >
                       <Plug className="w-4 h-4" />
                     </Button>
+                    {n.tls_fingerprint && (
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        title="Stop verifying the certificate"
+                        onClick={() => void forget(n)}
+                      >
+                        <ShieldOff className="w-4 h-4" />
+                      </Button>
+                    )}
                     <Button
                       size="icon"
                       variant="ghost"
@@ -192,7 +284,7 @@ export default function ProxmoxNodesPage() {
             ))}
             {nodes.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-3 py-4 text-center text-muted-foreground">
+                <td colSpan={8} className="px-3 py-4 text-center text-muted-foreground">
                   No nodes yet. Add the Proxmox server to get started.
                 </td>
               </tr>

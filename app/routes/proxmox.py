@@ -11,16 +11,37 @@ from app.schemas.proxmox import (
     ProxmoxNodeCreate,
     ProxmoxNodeUpdate,
 )
-from app.core.security import get_current_user, fernet_encrypt, fernet_decrypt
+from app.core.security import get_current_user, fernet_encrypt
 from app.core.policies import assert_platform_admin
+from pydantic import BaseModel
 
-import requests
 from datetime import datetime
+
+from runtime.proxmox_client import (
+    ProxmoxAuthFailed,
+    ProxmoxDecryptFailed,
+    ProxmoxTLSMismatch,
+    ProxmoxUnreachable,
+)
+from runtime.proxmox_tls import fetch_fingerprint, host_port, normalize_fingerprint
 
 router = APIRouter(
     prefix="/api/proxmox",
     tags=["Proxmox"],
 )
+
+
+def make_proxmox_client(node_id: str):
+    """Seam for tests. Constructing the client logs in: the one login path."""
+    from runtime.proxmox_client import ProxmoxClient
+
+    return ProxmoxClient(node_id)
+
+
+def fetch_presented_fingerprint(api_url: str) -> str:
+    """Seam for tests: the certificate the node presents right now."""
+    host, port = host_port(api_url)
+    return fetch_fingerprint(host, port)
 
 
 def _platform_admin(user=Depends(get_current_user)):
@@ -149,6 +170,10 @@ def delete_node(node_id: str, db: Session = Depends(get_db)):
 # =======================================================
 # TEST CONNECTION
 # =======================================================
+# Logs in through ProxmoxClient (the only login implementation, which pins the
+# node's certificate when one is stored) and also reports the certificate the
+# node presents, so an unpinned node can be pinned after the admin compares
+# it with what the Proxmox UI shows.
 @router.post("/{node_id}/test", dependencies=[Depends(_platform_admin)])
 def test_node_connection(node_id: str, db: Session = Depends(get_db)):
 
@@ -156,36 +181,100 @@ def test_node_connection(node_id: str, db: Session = Depends(get_db)):
     if not node:
         raise HTTPException(status_code=404, detail="Proxmox node not found")
 
-    # Attempt to decrypt password
     try:
-        password = fernet_decrypt(node.password_encrypted)
+        observed = fetch_presented_fingerprint(node.api_url)
     except Exception:
-        node.status = "decrypt_failed"
+        observed = None  # an unreachable node is reported by the login below
+
+    def fail(status: str, code: int, detail: str):
+        node.status = status
         node.last_checked = datetime.utcnow()
         db.commit()
-        raise HTTPException(status_code=500, detail="Failed to decrypt password")
-
-    # Build Proxmox login URL
-    url = f"{node.api_url}/access/ticket"
-    payload = {"username": node.username, "password": password}
+        raise HTTPException(status_code=code, detail=detail)
 
     try:
-        response = requests.post(url, data=payload, verify=False, timeout=5)
+        make_proxmox_client(str(node.id))
+    except ProxmoxDecryptFailed:
+        fail("decrypt_failed", 500, "Failed to decrypt password")
+    except ProxmoxTLSMismatch:
+        fail(
+            "tls_mismatch",
+            502,
+            "The node's certificate does not match the pinned fingerprint"
+            + (f" (it now presents {observed})" if observed else ""),
+        )
+    except ProxmoxUnreachable as e:
+        fail("unreachable", 503, f"Connection failed: {e}")
+    except ProxmoxAuthFailed:
+        fail("auth_failed", 401, "Authentication failed")
     except Exception as e:
-        node.status = "unreachable"
-        node.last_checked = datetime.utcnow()
-        db.commit()
-        raise HTTPException(status_code=503, detail=f"Connection failed: {e}")
+        fail("error", 502, f"Proxmox login failed: {e}")
 
-    if response.status_code != 200:
-        node.status = "auth_failed"
-        node.last_checked = datetime.utcnow()
-        db.commit()
-        raise HTTPException(status_code=401, detail="Authentication failed")
-
-    # Success
     node.status = "online"
     node.last_checked = datetime.utcnow()
     db.commit()
 
-    return {"detail": "Connection OK", "status": "online"}
+    return {
+        "detail": "Connection OK",
+        "status": "online",
+        "pinned": bool(node.tls_fingerprint),
+        "observed_fingerprint": observed,
+    }
+
+
+# =======================================================
+# CERTIFICATE PINNING
+# =======================================================
+class TrustCertificateIn(BaseModel):
+    fingerprint: str
+
+
+@router.post("/{node_id}/trust-certificate", dependencies=[Depends(_platform_admin)])
+def trust_certificate(
+    node_id: str, body: TrustCertificateIn, db: Session = Depends(get_db)
+):
+    """Pin the certificate the admin has confirmed.
+
+    The client sends the fingerprint it showed the admin. The server reads
+    what the node presents now and refuses unless it is the same, so a
+    certificate swapped in between looking and clicking is never pinned.
+    This is trust-on-first-use: the admin's comparison against the Proxmox UI
+    is what makes it safe.
+    """
+    node = db.query(ProxmoxNode).filter(ProxmoxNode.id == node_id).first()
+    if not node:
+        raise HTTPException(status_code=404, detail="Proxmox node not found")
+
+    try:
+        confirmed = normalize_fingerprint(body.fingerprint)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+    try:
+        presented = fetch_presented_fingerprint(node.api_url)
+    except Exception as e:
+        raise HTTPException(
+            status_code=502, detail=f"Could not read the node's certificate: {e}"
+        )
+
+    if presented != confirmed:
+        raise HTTPException(
+            status_code=409,
+            detail="The node now presents a different certificate than the one "
+            "you confirmed. Test the connection again and re-check it.",
+        )
+
+    node.tls_fingerprint = confirmed
+    db.commit()
+    return {"detail": "Certificate pinned", "tls_fingerprint": confirmed}
+
+
+@router.delete("/{node_id}/trust-certificate", dependencies=[Depends(_platform_admin)])
+def forget_certificate(node_id: str, db: Session = Depends(get_db)):
+    """Remove the pin. The node goes back to unverified connections."""
+    node = db.query(ProxmoxNode).filter(ProxmoxNode.id == node_id).first()
+    if not node:
+        raise HTTPException(status_code=404, detail="Proxmox node not found")
+    node.tls_fingerprint = None
+    db.commit()
+    return {"detail": "Certificate pin removed"}
