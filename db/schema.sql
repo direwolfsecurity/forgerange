@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict Dx3YfzooNt3c3TT2sWzXKnuy3Erytc5k0AQaJUc68OwZdGKTRjIzSeG2HeNhVGa
+\restrict NJkvIjdA4Ybs9d53l4EHmMqJrKxfnKGw4k7GmfZL72s3PhgMiaxaK4BDzmSWzQO
 
 -- Dumped from database version 16.14 (Ubuntu 16.14-0ubuntu0.24.04.1)
 -- Dumped by pg_dump version 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
@@ -975,6 +975,21 @@ CREATE TABLE forgerange.sensors (
     metadata_json jsonb DEFAULT '{}'::jsonb NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT sensors_type_check CHECK ((type = ANY (ARRAY['hypervisor'::text, 'network'::text, 'host'::text, 'ids'::text, 'physical'::text, 'custom'::text])))
+);
+
+
+--
+-- Name: service_heartbeats; Type: TABLE; Schema: forgerange; Owner: -
+--
+
+CREATE TABLE forgerange.service_heartbeats (
+    service text NOT NULL,
+    started_at timestamp with time zone NOT NULL,
+    last_beat timestamp with time zone NOT NULL,
+    interval_s integer NOT NULL,
+    host text,
+    pid integer,
+    detail jsonb DEFAULT '{}'::jsonb NOT NULL
 );
 
 
@@ -2133,6 +2148,14 @@ ALTER TABLE ONLY forgerange.sensors
 
 ALTER TABLE ONLY forgerange.sensors
     ADD CONSTRAINT sensors_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: service_heartbeats service_heartbeats_pkey; Type: CONSTRAINT; Schema: forgerange; Owner: -
+--
+
+ALTER TABLE ONLY forgerange.service_heartbeats
+    ADD CONSTRAINT service_heartbeats_pkey PRIMARY KEY (service);
 
 
 --
@@ -4082,5 +4105,5 @@ ALTER TABLE ONLY purser.xapi_mapping_event
 -- PostgreSQL database dump complete
 --
 
-\unrestrict Dx3YfzooNt3c3TT2sWzXKnuy3Erytc5k0AQaJUc68OwZdGKTRjIzSeG2HeNhVGa
+\unrestrict NJkvIjdA4Ybs9d53l4EHmMqJrKxfnKGw4k7GmfZL72s3PhgMiaxaK4BDzmSWzQO
 
