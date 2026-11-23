@@ -13,6 +13,7 @@ import { NodeFormDialog } from "./_components/NodeFormDialog";
 import { LiveInventory } from "./_components/LiveInventory";
 import { ProvisioningLog } from "./_components/ProvisioningLog";
 import { ServicesPanel } from "./_components/ServicesPanel";
+import { HostAndNetwork } from "./_components/HostAndNetwork";
 
 function fmt(ts?: string | null) {
   return ts ? new Date(ts).toLocaleString() : "never";
@@ -312,6 +313,9 @@ export default function ProxmoxNodesPage() {
 
       <h2 className="text-xl font-semibold pt-4">Background services</h2>
       <ServicesPanel />
+
+      <h2 className="text-xl font-semibold pt-4">Host and network</h2>
+      <HostAndNetwork nodes={nodes} />
 
       <h2 className="text-xl font-semibold pt-4">Live inventory</h2>
       <p className="text-sm text-muted-foreground -mt-4">

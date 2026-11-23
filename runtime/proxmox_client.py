@@ -294,6 +294,27 @@ class ProxmoxClient:
         node = self._node(node_hostname)
         return dict(self._get(f"nodes/{node}/qemu/{vmid}/config") or {})
 
+    def node_status(self, *, node_hostname: Optional[str] = None) -> dict[str, Any]:
+        """GET /nodes/{node}/status: CPU, memory, load, versions. Read-only."""
+        node = self._node(node_hostname)
+        return dict(self._get(f"nodes/{node}/status") or {})
+
+    def list_node_networks(
+        self, *, node_hostname: Optional[str] = None
+    ) -> list[dict[str, Any]]:
+        """GET /nodes/{node}/network: the host's interfaces and bridges. Read-only."""
+        node = self._node(node_hostname)
+        return list(self._get(f"nodes/{node}/network") or [])
+
+    def guest_config(
+        self, vmid: int, guest_type: str, *, node_hostname: Optional[str] = None
+    ) -> dict[str, Any]:
+        """GET /nodes/{node}/{qemu|lxc}/{vmid}/config. Read-only."""
+        if guest_type not in ("qemu", "lxc"):
+            raise ProxmoxAPIError(f"Unknown guest type {guest_type!r}")
+        node = self._node(node_hostname)
+        return dict(self._get(f"nodes/{node}/{guest_type}/{int(vmid)}/config") or {})
+
     def list_node_storage(
         self,
         *,

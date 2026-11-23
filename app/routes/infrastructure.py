@@ -19,6 +19,7 @@ from app.core.policies import assert_platform_admin
 from app.core.security import get_current_user
 from app.db import get_db
 from app.services.guest_marks import PURPOSES, eligible_for_sessions
+from app.services.bridges import bridges_in_config, is_bridge, is_management, registrable
 from runtime.heartbeat import SERVICES, service_state
 
 router = APIRouter(prefix="/api/infrastructure", tags=["Infrastructure"])
@@ -128,6 +129,72 @@ class QueueOut(BaseModel):
 class ServicesOut(BaseModel):
     services: list[ServiceOut]
     queue: QueueOut
+
+
+class StorageOut(BaseModel):
+    name: str
+    type: str | None
+    content: list[str]
+    active: bool
+    shared: bool
+    used: int | None
+    total: int | None
+
+
+class HostOut(BaseModel):
+    name: str
+    uptime_s: int | None
+    cpus: int | None
+    cpu_pct: float | None
+    mem_used: int | None
+    mem_available: int | None
+    mem_total: int | None
+    load: list[float]
+    pve_version: str | None
+    kernel: str | None
+    storage: list[StorageOut]
+    # The hand-set number of sessions this node may run at once. Shown beside
+    # the real figures; nothing derives one from the other.
+    configured_capacity: int
+
+
+class AttachedGuest(BaseModel):
+    vmid: int
+    name: str | None
+    type: str
+    purpose: str | None  # platform | development | city when marked
+
+
+class LiveBridgeOut(BaseModel):
+    name: str
+    active: bool
+    ports: str | None
+    management: bool
+    attached: list[AttachedGuest]
+    in_pool: bool
+    pool_id: UUID | None
+    pool_state: str | None  # available | allocated
+    registrable: bool
+    reason: str | None
+    # In the pool as available, yet guests are attached: probably left over from
+    # a session that ended without cleaning up. A new session would land on top.
+    warning: str | None
+
+
+class MissingBridgeOut(BaseModel):
+    id: UUID
+    name: str
+    state: str
+
+
+class BridgesOut(BaseModel):
+    bridges: list[LiveBridgeOut]
+    missing_on_server: list[MissingBridgeOut]
+    attachments_verified: bool
+
+
+class BridgeIn(BaseModel):
+    name: str = Field(min_length=1, max_length=64)
 
 
 class StaleRecordsOut(BaseModel):
@@ -491,3 +558,217 @@ def services_status(db: Session = Depends(get_db)):
         "services": out,
         "queue": {"queued": q.n, "oldest_queued_age_s": float(q.oldest) if q.oldest is not None else None},
     }
+
+
+# ---------------------------------------------------------------------------
+# Host view and bridge pool. Everything here only READS the Proxmox server; the
+# one write is a row in network_bridges (the session pool). Nothing creates,
+# changes or deletes a bridge on the host: a bad change to host networking can
+# cut off management access.
+# ---------------------------------------------------------------------------
+
+def _open(db: Session, node_id: UUID):
+    """The node's configured capacity, a Proxmox client and its hostname."""
+    row = db.execute(
+        text("SELECT max_concurrent_sessions FROM forgerange.proxmox_nodes WHERE id = :n"),
+        {"n": node_id},
+    ).one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Proxmox node not found")
+    try:
+        client = make_proxmox_client(str(node_id))
+        return client, client.discover_node_hostname(), row.max_concurrent_sessions
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Could not read from Proxmox: {exc}")
+
+
+@router.get(
+    "/nodes/{node_id}/host",
+    response_model=HostOut,
+    dependencies=[Depends(_platform_admin)],
+)
+def host_view(node_id: UUID, db: Session = Depends(get_db)):
+    """The node's real CPU, memory, load and storage."""
+    client, host, capacity = _open(db, node_id)
+    try:
+        st = client.node_status(node_hostname=host)
+        storage = client.list_node_storage(node_hostname=host)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Could not read from Proxmox: {exc}")
+
+    mem = st.get("memory") or {}
+    cpu = st.get("cpu")
+    return {
+        "name": host,
+        "uptime_s": st.get("uptime"),
+        "cpus": (st.get("cpuinfo") or {}).get("cpus"),
+        "cpu_pct": round(cpu * 100, 1) if cpu is not None else None,
+        "mem_used": mem.get("used"),
+        "mem_available": mem.get("available"),
+        "mem_total": mem.get("total"),
+        "load": [float(x) for x in (st.get("loadavg") or [])],
+        "pve_version": st.get("pveversion"),
+        "kernel": st.get("kversion"),
+        "storage": [
+            {
+                "name": d.get("storage"),
+                "type": d.get("type"),
+                "content": [c for c in (d.get("content") or "").split(",") if c],
+                "active": bool(d.get("active")),
+                "shared": bool(d.get("shared")),
+                "used": d.get("used"),
+                "total": d.get("total"),
+            }
+            for d in storage
+        ],
+        "configured_capacity": capacity,
+    }
+
+
+def _bridge_view(db: Session, node_id: UUID, client, host: str):
+    """Live bridges with what is attached to each, joined to the session pool."""
+    try:
+        networks = client.list_node_networks(node_hostname=host)
+        guests = [
+            g for g in client.list_guests()
+            if g.get("type") in ("qemu", "lxc") and g.get("vmid") is not None
+        ]
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Could not read from Proxmox: {exc}")
+
+    marks = {
+        m.vmid: m.purpose
+        for m in db.execute(
+            text("SELECT vmid, purpose FROM forgerange.proxmox_guest_marks WHERE node_id = :n"),
+            {"n": node_id},
+        )
+    }
+
+    attached: dict[str, list[dict]] = {}
+    verified = True
+    for g in guests:
+        try:
+            cfg = client.guest_config(
+                int(g["vmid"]), g["type"], node_hostname=g.get("node") or host
+            )
+        except Exception:
+            verified = False  # fail closed: we cannot say what is attached
+            continue
+        for br in bridges_in_config(cfg):
+            attached.setdefault(br, []).append(
+                {
+                    "vmid": int(g["vmid"]),
+                    "name": g.get("name"),
+                    "type": g["type"],
+                    "purpose": marks.get(int(g["vmid"])),
+                }
+            )
+
+    pool = {
+        r.name: r
+        for r in db.execute(
+            text("SELECT id, name, state FROM forgerange.network_bridges WHERE proxmox_node_id = :n"),
+            {"n": node_id},
+        )
+    }
+
+    live_names, rows = set(), []
+    for iface in sorted((i for i in networks if is_bridge(i)), key=lambda i: i["iface"]):
+        name = iface["iface"]
+        live_names.add(name)
+        att = attached.get(name, [])
+        member = pool.get(name)
+        ok, reason = registrable(
+            management=is_management(iface),
+            in_pool=member is not None,
+            marked=[a["name"] or str(a["vmid"]) for a in att if a["purpose"]],
+            verified=verified,
+        )
+        rows.append(
+            {
+                "name": name,
+                "active": bool(iface.get("active")),
+                "ports": iface.get("bridge_ports") or None,
+                "management": is_management(iface),
+                "attached": att,
+                "in_pool": member is not None,
+                "pool_id": member.id if member else None,
+                "pool_state": member.state if member else None,
+                "registrable": ok,
+                "reason": reason,
+                "warning": (
+                    "Marked available in the pool, but guests are attached: "
+                    + ", ".join(a["name"] or str(a["vmid"]) for a in att)
+                    + ". Likely left over from an ended session."
+                    if member is not None and member.state == "available" and att
+                    else None
+                ),
+            }
+        )
+
+    missing = [
+        {"id": r.id, "name": r.name, "state": r.state}
+        for r in pool.values()
+        if r.name not in live_names
+    ]
+    return rows, missing, verified
+
+
+@router.get(
+    "/nodes/{node_id}/bridges",
+    response_model=BridgesOut,
+    dependencies=[Depends(_platform_admin)],
+)
+def node_bridges(node_id: UUID, db: Session = Depends(get_db)):
+    """Bridges on the server, which are in the session pool, and which may be added."""
+    client, host, _ = _open(db, node_id)
+    rows, missing, verified = _bridge_view(db, node_id, client, host)
+    return {"bridges": rows, "missing_on_server": missing, "attachments_verified": verified}
+
+
+@router.post(
+    "/nodes/{node_id}/bridges",
+    status_code=201,
+    dependencies=[Depends(_platform_admin)],
+)
+def register_bridge(node_id: UUID, body: BridgeIn, db: Session = Depends(get_db)):
+    """Add an existing server bridge to the session pool. Re-checked here: the
+    page's view is never trusted. Does not touch the server."""
+    client, host, _ = _open(db, node_id)
+    rows, _missing, verified = _bridge_view(db, node_id, client, host)
+    entry = next((r for r in rows if r["name"] == body.name), None)
+    if entry is None:
+        raise HTTPException(status_code=404, detail=f"No bridge named {body.name!r} on this node")
+    if not entry["registrable"]:
+        raise HTTPException(
+            status_code=409 if verified else 502,
+            detail=f"{body.name}: {entry['reason']}",
+        )
+
+    db.execute(
+        text(
+            "INSERT INTO forgerange.network_bridges (proxmox_node_id, name, state)"
+            " VALUES (:n, :name, 'available')"
+        ),
+        {"n": node_id, "name": body.name},
+    )
+    db.commit()
+    return {"detail": f"{body.name} added to the session pool"}
+
+
+@router.delete("/bridges/{bridge_id}", dependencies=[Depends(_platform_admin)])
+def remove_bridge(bridge_id: UUID, db: Session = Depends(get_db)):
+    """Remove a bridge from the session pool (a record only; the bridge stays
+    on the server). Refused while a session holds it."""
+    row = db.execute(
+        text("SELECT state FROM forgerange.network_bridges WHERE id = :b"), {"b": bridge_id}
+    ).one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Bridge not found")
+    if row.state != "available":
+        raise HTTPException(
+            status_code=409, detail="A session holds this bridge. Release it first."
+        )
+    db.execute(text("DELETE FROM forgerange.network_bridges WHERE id = :b"), {"b": bridge_id})
+    db.commit()
+    return {"detail": "Bridge removed from the pool (the bridge on the server was not touched)"}

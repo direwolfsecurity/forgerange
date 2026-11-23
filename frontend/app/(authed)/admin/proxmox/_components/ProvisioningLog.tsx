@@ -98,18 +98,6 @@ export function ProvisioningLog() {
     await load();
   }
 
-  async function release(id: string) {
-    setError(null);
-    setNotice(null);
-    try {
-      await api.releaseBridge(id);
-      setNotice("Bridge released.");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Release failed");
-    }
-    await load();
-  }
-
   if (!inv) {
     return (
       <div className="text-sm text-muted-foreground">
@@ -218,65 +206,6 @@ export function ProvisioningLog() {
                 <tr>
                   <td colSpan={9} className="px-3 py-4 text-center text-muted-foreground">
                     No VM records.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      {/* ---------------- Bridges ---------------- */}
-      <section className="space-y-3">
-        <div>
-          <h2 className="text-lg font-semibold">
-            Network bridges ({inv.bridges.length})
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            Each running session holds one bridge. Release frees a bridge whose
-            session has ended but was never freed. The bridge must already
-            exist on the server.
-          </p>
-        </div>
-
-        <div className="rounded-md border overflow-hidden">
-          <table className="w-full text-sm">
-            <thead className="bg-muted/40">
-              <tr>
-                <th className="px-3 py-2 text-left">Node</th>
-                <th className="px-3 py-2 text-left">Bridge</th>
-                <th className="px-3 py-2 text-left">State</th>
-                <th className="px-3 py-2 text-left">Held by session</th>
-                <th className="px-3 py-2 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {inv.bridges.map((b) => (
-                <tr key={b.id} className="border-t">
-                  <td className="px-3 py-2 text-muted-foreground">{b.node_name ?? "—"}</td>
-                  <td className="px-3 py-2">{b.name}</td>
-                  <td className="px-3 py-2">{b.state}</td>
-                  <td className="px-3 py-2 text-muted-foreground">
-                    {b.allocated_session_id
-                      ? `${b.allocated_session_id.slice(0, 8)} (${b.session_state ?? "missing"})`
-                      : "—"}
-                  </td>
-                  <td className="px-3 py-2 text-right">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={b.state !== "allocated"}
-                      onClick={() => release(b.id)}
-                    >
-                      Release
-                    </Button>
-                  </td>
-                </tr>
-              ))}
-              {inv.bridges.length === 0 && (
-                <tr>
-                  <td colSpan={5} className="px-3 py-4 text-center text-muted-foreground">
-                    No bridges configured.
                   </td>
                 </tr>
               )}

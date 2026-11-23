@@ -65,6 +65,51 @@ export interface LiveInventory {
   templates: LiveGuest[];
 }
 
+export interface HostStorage {
+  name: string;
+  type: string | null;
+  content: string[];
+  active: boolean;
+  shared: boolean;
+  used: number | null;
+  total: number | null;
+}
+
+export interface Host {
+  name: string;
+  uptime_s: number | null;
+  cpus: number | null;
+  cpu_pct: number | null;
+  mem_used: number | null;
+  mem_available: number | null;
+  mem_total: number | null;
+  load: number[];
+  pve_version: string | null;
+  kernel: string | null;
+  storage: HostStorage[];
+  configured_capacity: number;
+}
+
+export interface LiveBridge {
+  name: string;
+  active: boolean;
+  ports: string | null;
+  management: boolean;
+  attached: { vmid: number; name: string | null; type: string; purpose: GuestPurpose | null }[];
+  in_pool: boolean;
+  pool_id: string | null;
+  pool_state: "available" | "allocated" | null;
+  registrable: boolean;
+  reason: string | null;
+  warning: string | null;
+}
+
+export interface Bridges {
+  bridges: LiveBridge[];
+  missing_on_server: { id: string; name: string; state: string }[];
+  attachments_verified: boolean;
+}
+
 export interface ServiceStatus {
   service: string;
   label: string;
@@ -92,6 +137,19 @@ export const infrastructureApi = {
 
   getLiveInventory: (nodeId: string) =>
     get<LiveInventory>(`/api/infrastructure/nodes/${nodeId}/live`),
+
+  getHost: (nodeId: string) => get<Host>(`/api/infrastructure/nodes/${nodeId}/host`),
+
+  getBridges: (nodeId: string) =>
+    get<Bridges>(`/api/infrastructure/nodes/${nodeId}/bridges`),
+
+  registerBridge: (nodeId: string, name: string) =>
+    post<{ name: string }, { detail: string }>(
+      `/api/infrastructure/nodes/${nodeId}/bridges`,
+      { name }
+    ),
+
+  removeBridge: (id: string) => del<{ detail: string }>(`/api/infrastructure/bridges/${id}`),
 
   getServicesStatus: () => get<ServicesStatus>("/api/infrastructure/services"),
 
