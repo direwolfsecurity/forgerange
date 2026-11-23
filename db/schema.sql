@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 5s9CTHH8Sb4nY2mZgw0xG2h2noKbaEBzqngsDaosbS5AFV6V9ROiWSZHPHqyYb7
+\restrict QNbdffmdBucAcwg2DPha7eKQxD0IYSkFLh4kIaOtLzPmU3bDbB1uvJPd26NTNyl
 
 -- Dumped from database version 16.14 (Ubuntu 16.14-0ubuntu0.24.04.1)
 -- Dumped by pg_dump version 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
@@ -839,6 +839,24 @@ CREATE TABLE forgerange.participants (
     org_id uuid,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT participants_type_check CHECK ((type = ANY (ARRAY['user'::text, 'team'::text, 'org-npc'::text])))
+);
+
+
+--
+-- Name: proxmox_guest_marks; Type: TABLE; Schema: forgerange; Owner: -
+--
+
+CREATE TABLE forgerange.proxmox_guest_marks (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    node_id uuid NOT NULL,
+    vmid integer NOT NULL,
+    purpose text NOT NULL,
+    group_name text,
+    note text,
+    name_when_marked text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT proxmox_guest_marks_purpose_check CHECK ((purpose = ANY (ARRAY['platform'::text, 'development'::text, 'city'::text])))
 );
 
 
@@ -2017,6 +2035,22 @@ ALTER TABLE ONLY forgerange.organizations
 
 ALTER TABLE ONLY forgerange.participants
     ADD CONSTRAINT participants_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: proxmox_guest_marks proxmox_guest_marks_node_vmid_key; Type: CONSTRAINT; Schema: forgerange; Owner: -
+--
+
+ALTER TABLE ONLY forgerange.proxmox_guest_marks
+    ADD CONSTRAINT proxmox_guest_marks_node_vmid_key UNIQUE (node_id, vmid);
+
+
+--
+-- Name: proxmox_guest_marks proxmox_guest_marks_pkey; Type: CONSTRAINT; Schema: forgerange; Owner: -
+--
+
+ALTER TABLE ONLY forgerange.proxmox_guest_marks
+    ADD CONSTRAINT proxmox_guest_marks_pkey PRIMARY KEY (id);
 
 
 --
@@ -3667,6 +3701,14 @@ ALTER TABLE ONLY forgerange.objective_skill_map
 
 
 --
+-- Name: proxmox_guest_marks proxmox_guest_marks_node_fkey; Type: FK CONSTRAINT; Schema: forgerange; Owner: -
+--
+
+ALTER TABLE ONLY forgerange.proxmox_guest_marks
+    ADD CONSTRAINT proxmox_guest_marks_node_fkey FOREIGN KEY (node_id) REFERENCES forgerange.proxmox_nodes(id) ON DELETE CASCADE;
+
+
+--
 -- Name: proxmox_target_metadata proxmox_target_metadata_vm_fk; Type: FK CONSTRAINT; Schema: forgerange; Owner: -
 --
 
@@ -4038,5 +4080,5 @@ ALTER TABLE ONLY purser.xapi_mapping_event
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 5s9CTHH8Sb4nY2mZgw0xG2h2noKbaEBzqngsDaosbS5AFV6V9ROiWSZHPHqyYb7
+\unrestrict QNbdffmdBucAcwg2DPha7eKQxD0IYSkFLh4kIaOtLzPmU3bDbB1uvJPd26NTNyl
 
