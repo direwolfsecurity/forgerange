@@ -212,7 +212,10 @@ function BridgePool({ node }: { node: ProxmoxNode }) {
                     {b.attached.length === 0
                       ? "—"
                       : b.attached
-                          .map((a) => `${a.name ?? a.vmid}${a.purpose ? ` [${a.purpose}]` : ""}`)
+                          .map(
+                            (a) =>
+                              `${a.name ?? a.vmid}${a.template ? " [template]" : ""}${a.purpose ? ` [${a.purpose}]` : ""}`
+                          )
                           .join(", ")}
                   </td>
                   <td className="px-3 py-2 text-right">

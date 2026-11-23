@@ -49,3 +49,38 @@ def test_unreadable_mark_fails_closed():
     with pytest.raises(ProtectedGuestError, match="could not check"):
         c.destroy_vm(100)
     assert c.calls == []
+
+
+# --- destroy_vm: Proxmox rejects a body on DELETE (501), options go in the query ---
+
+def test_destroy_sends_its_options_as_query_parameters_not_a_body():
+    from types import SimpleNamespace
+
+    class Recorder(ProxmoxClient):
+        def __init__(self):
+            self.node_id = "n"
+            self.auth = SimpleNamespace(
+                base_api_url="https://pve/api2/json", csrf_token="c", pve_auth_cookie="t"
+            )
+            self.sent = []
+
+        def _guest_purpose(self, vmid):
+            return None
+
+        def _node(self, hostname=None):
+            return "pve"
+
+        def _headers(self, *, include_csrf):
+            return {}
+
+        def _send(self, method, url, **kwargs):
+            self.sent.append((method, url, kwargs))
+            return SimpleNamespace(status_code=200, json=lambda: {"data": None})
+
+    c = Recorder()
+    c.destroy_vm(110, wait=False)
+
+    (method, url, kwargs), = c.sent
+    assert method == "DELETE" and url.endswith("/nodes/pve/qemu/110")
+    assert kwargs.get("params") == {"purge": 1, "destroy-unreferenced-disks": 1}
+    assert not kwargs.get("data")  # a body on DELETE is what Proxmox 9 refuses

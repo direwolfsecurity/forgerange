@@ -228,18 +228,32 @@ def test_an_available_pool_bridge_with_guests_still_attached_is_flagged(
     # Leftovers from an ended session: the pool says free, the server says not.
     from . import test_host_and_bridges as me
 
-    monkeypatch.setitem(me.CONFIGS, 200, {"net0": "virtio=AA:BB:CC:DD:EE:02,bridge=vmbr1_p01"})
+    monkeypatch.setitem(me.CONFIGS, 104, {"net0": "virtio=AA:BB:CC:DD:EE:02,bridge=vmbr1_p01"})
     node = make_node(db)
     make_bridge(db, node, "vmbr1_p01")  # state available
     _, b = _bridges(client, node)
-    assert "kali-base" in b["vmbr1_p01"]["warning"]
+    assert "fr-abc-participant-01" in b["vmbr1_p01"]["warning"]
     assert b["spare"]["warning"] is None and b["privLab"]["warning"] is None
+
+
+def test_a_template_that_only_references_the_bridge_is_not_a_leftover(
+    client, db, fake, monkeypatch
+):
+    # Templates never run; their NIC config just names a bridge. VM 200 is a template.
+    from . import test_host_and_bridges as me
+
+    monkeypatch.setitem(me.CONFIGS, 200, {"net0": "virtio=AA:BB:CC:DD:EE:02,bridge=vmbr1_p01"})
+    node = make_node(db)
+    make_bridge(db, node, "vmbr1_p01")
+    _, b = _bridges(client, node)
+    assert b["vmbr1_p01"]["warning"] is None
+    assert [(a["vmid"], a["template"]) for a in b["vmbr1_p01"]["attached"]] == [(200, True)]
 
 
 def test_an_allocated_bridge_with_guests_is_normal(client, db, fake, monkeypatch):
     from . import test_host_and_bridges as me
 
-    monkeypatch.setitem(me.CONFIGS, 200, {"net0": "virtio=AA:BB:CC:DD:EE:02,bridge=vmbr1_p01"})
+    monkeypatch.setitem(me.CONFIGS, 104, {"net0": "virtio=AA:BB:CC:DD:EE:02,bridge=vmbr1_p01"})
     node = make_node(db)
     make_bridge(db, node, "vmbr1_p01", state="allocated")
     _, b = _bridges(client, node)

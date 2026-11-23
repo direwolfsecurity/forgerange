@@ -723,8 +723,10 @@ class ProxmoxClient:
             "destroy-unreferenced-disks": 1 if destroy_unreferenced_disks else 0,
         }
 
+        # Options go in the query string: Proxmox 9 answers a DELETE that carries
+        # a form body with 501 "Unexpected content for method 'DELETE'".
         resp = self._send(
-            "DELETE", url, data=params, headers=self._headers(include_csrf=True)
+            "DELETE", url, params=params, headers=self._headers(include_csrf=True)
         )
 
         if resp.status_code not in (200, 201):

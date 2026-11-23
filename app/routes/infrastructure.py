@@ -162,6 +162,7 @@ class AttachedGuest(BaseModel):
     vmid: int
     name: str | None
     type: str
+    template: bool  # a template never runs; it only references the bridge
     purpose: str | None  # platform | development | city when marked
 
 
@@ -660,6 +661,7 @@ def _bridge_view(db: Session, node_id: UUID, client, host: str):
                     "vmid": int(g["vmid"]),
                     "name": g.get("name"),
                     "type": g["type"],
+                    "template": bool(g.get("template")),
                     "purpose": marks.get(int(g["vmid"])),
                 }
             )
@@ -698,9 +700,11 @@ def _bridge_view(db: Session, node_id: UUID, client, host: str):
                 "reason": reason,
                 "warning": (
                     "Marked available in the pool, but guests are attached: "
-                    + ", ".join(a["name"] or str(a["vmid"]) for a in att)
+                    + ", ".join(a["name"] or str(a["vmid"]) for a in att if not a["template"])
                     + ". Likely left over from an ended session."
-                    if member is not None and member.state == "available" and att
+                    if member is not None
+                    and member.state == "available"
+                    and any(not a["template"] for a in att)
                     else None
                 ),
             }

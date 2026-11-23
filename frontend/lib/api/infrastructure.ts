@@ -95,7 +95,13 @@ export interface LiveBridge {
   active: boolean;
   ports: string | null;
   management: boolean;
-  attached: { vmid: number; name: string | null; type: string; purpose: GuestPurpose | null }[];
+  attached: {
+    vmid: number;
+    name: string | null;
+    type: string;
+    template: boolean;
+    purpose: GuestPurpose | null;
+  }[];
   in_pool: boolean;
   pool_id: string | null;
   pool_state: "available" | "allocated" | null;
