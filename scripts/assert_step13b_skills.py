@@ -5,8 +5,7 @@ ForgeRange – Step 13B Harness Assertions
 Validates:
 - Required Step 13B tables exist
 - Seeded skills (T1046, T0842) exist and are correct
-- Each skill has exactly 5 Dreyfus context requirements
-- Each skill has exactly 5 skill rules
+- Each skill has skill rules for all 5 Dreyfus levels (reference data)
 - Skill rule JSON is structurally valid
 """
 
@@ -115,21 +114,10 @@ def run() -> None:
             )
             skill_id = skill["id"]
 
-            # Context requirements: exactly 5 Dreyfus levels
-            ctx_rows = _fetchall(
-                conn,
-                """
-                SELECT dreyfus_level
-                FROM forgerange.anchor_context_requirements
-                WHERE skill_id = :skill_id;
-                """,
-                {"skill_id": skill_id},
-            )
-            ctx_levels = sorted({r["dreyfus_level"] for r in ctx_rows})
-            assert ctx_levels == sorted(DREYFUS_LEVELS), (
-                f"❌ Context requirements for {key} must cover "
-                f"{DREYFUS_LEVELS}, got {ctx_levels}"
-            )
+            # Context requirements are NOT checked here: each row belongs to
+            # an anchor (anchor_id NOT NULL), so they are authored data that
+            # exists only once anchors do. Their behaviour is covered by the
+            # pytest suites in app/tests/anchors.
 
             # Skill rules: exactly 5 Dreyfus levels
             rule_rows = _fetchall(

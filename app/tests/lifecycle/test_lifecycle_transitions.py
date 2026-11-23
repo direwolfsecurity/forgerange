@@ -101,13 +101,6 @@ def test_happy_path_concurrency_state_and_audit(client, db, monkeypatch):
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Known route bug: the adjacency (400) and expected_from_state (409) "
-    "checks run before the request_id lookup, so replaying a successful "
-    "request is refused instead of returning the original transition. "
-    "Fix in experience_lifecycle.py (move the lookup first), then drop this mark.",
-)
 def test_replaying_a_request_id_returns_the_original_transition(
     client, db, monkeypatch
 ):
@@ -117,6 +110,23 @@ def test_replaying_a_request_id_returns_the_original_transition(
 
     t1 = _go(client, exp.id, "publishable", request_id=req_id)
     t2 = _go(client, exp.id, "publishable", request_id=req_id)
+
+    assert t2.status_code == 200, t2.text
+    assert t2.json()["transition_id"] == t1.json()["transition_id"]
+
+
+def test_replay_with_the_original_body_also_returns_the_original(
+    client, db, monkeypatch
+):
+    # A retrying client resends the identical body, expected_from_state included.
+    _stub_validation(monkeypatch, publishable=True)
+    exp = _experience(db, "measurable")
+    req_id = str(uuid4())
+
+    t1 = _go(client, exp.id, "publishable",
+             expected_from_state="measurable", request_id=req_id)
+    t2 = _go(client, exp.id, "publishable",
+             expected_from_state="measurable", request_id=req_id)
 
     assert t2.status_code == 200, t2.text
     assert t2.json()["transition_id"] == t1.json()["transition_id"]

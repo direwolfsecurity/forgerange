@@ -131,6 +131,21 @@ def transition_lifecycle(
         org_id=exp.org_id,
     )
 
+    # Replay first: a retry of a request that already succeeded returns the
+    # original transition, whatever state the experience has since moved to.
+    if cmd.request_id is not None:
+        existing = (
+            db.query(ExperienceLifecycleTransition)
+            .filter(
+                ExperienceLifecycleTransition.experience_id == experience_id,
+                ExperienceLifecycleTransition.request_id == cmd.request_id,
+            )
+            .first()
+        )
+
+        if existing:
+            return transition_to_out(existing)
+
     from_state = to_lifecycle_state(exp.lifecycle_state)
 
     if cmd.expected_from_state is not None:
@@ -153,19 +168,6 @@ def transition_lifecycle(
                 "to_state": cmd.to_state.value,
             },
         )
-
-    if cmd.request_id is not None:
-        existing = (
-            db.query(ExperienceLifecycleTransition)
-            .filter(
-                ExperienceLifecycleTransition.experience_id == experience_id,
-                ExperienceLifecycleTransition.request_id == cmd.request_id,
-            )
-            .first()
-        )
-
-        if existing:
-            return transition_to_out(existing)
 
     validation = validate_experience(db, str(experience_id))
     can_enter = validation.get("can_enter", {})
