@@ -5,11 +5,13 @@
 #
 #   platform     runs ForgeRange itself
 #   development  built and tested here before it becomes session material
+#   city         runs the cyber city (e.g. the MQTT broker)
 #
-# Both are protected (never stopped or destroyed by ForgeRange) and neither is
-# offered as a target or experience VM. An unmarked guest is unchanged.
+# All are protected (never stopped or destroyed by ForgeRange) and neither is
+# offered as a target or experience VM. (If city targets later become
+# eligible, that difference belongs in eligible_for_sessions.) An unmarked guest is unchanged.
 
-PURPOSES = ("platform", "development")
+PURPOSES = ("platform", "development", "city")
 
 
 def is_protected(purpose: str | None) -> bool:

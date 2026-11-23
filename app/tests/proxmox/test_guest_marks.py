@@ -22,7 +22,7 @@ def test_unmarked_is_not_protected_and_is_eligible():
     assert eligible_for_sessions(None) is True
 
 
-@pytest.mark.parametrize("purpose", ["platform", "development"])
+@pytest.mark.parametrize("purpose", ["platform", "development", "city"])
 def test_marked_is_protected_and_not_eligible(purpose):
     assert is_protected(purpose) is True
     assert eligible_for_sessions(purpose) is False
@@ -57,6 +57,16 @@ def test_marking_a_guest_shows_up_in_the_live_inventory(client, db, live):
     assert g[104]["mark"]["group_name"] == "Bloodhound lab"
     assert g[104]["eligible"] is False
     assert g[300]["mark"] is None and g[300]["eligible"] is True
+
+
+def test_a_guest_can_be_marked_city(client, db, live):
+    # Assets that run the cyber city (e.g. the MQTT broker). Needs migration 010.
+    node = make_node(db)
+    res = _mark(client, node, 104, purpose="city", group_name="MQTT")
+    assert res.status_code == 200, res.text
+    g = {x["vmid"]: x for x in client.get(f"/api/infrastructure/nodes/{node}/live").json()["guests"]}
+    assert g[104]["mark"]["purpose"] == "city"
+    assert g[104]["eligible"] is False
 
 
 def test_remarking_updates_and_unmarking_clears(client, db, live):

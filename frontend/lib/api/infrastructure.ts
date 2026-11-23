@@ -35,7 +35,7 @@ export interface Inventory {
   bridges: BridgeRecord[];
 }
 
-export type GuestPurpose = "platform" | "development";
+export type GuestPurpose = "platform" | "development" | "city";
 
 export interface GuestMark {
   purpose: GuestPurpose;

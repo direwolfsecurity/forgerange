@@ -67,7 +67,7 @@ class BridgeOut(BaseModel):
 
 
 class GuestMarkOut(BaseModel):
-    purpose: str  # platform | development
+    purpose: str  # platform | development | city
     group_name: str | None
     note: str | None
     # The guest now has a different name than when it was marked. Protection

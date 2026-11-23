@@ -36,21 +36,26 @@ function PurposeCell({ g, onMark }: { g: LiveGuest; onMark: OnMark }) {
         aria-label={`Purpose of ${g.name ?? g.vmid}`}
         className="rounded-md border bg-background px-2 py-1 text-sm"
         value={purpose}
-        onChange={(e) => onMark(g, e.target.value as GuestPurpose | "", group)}
+        onChange={(e) => {
+          const next = e.target.value as GuestPurpose | "";
+          // Only development and city carry a group; drop it for platform.
+          onMark(g, next, next === "platform" ? "" : group);
+        }}
       >
         <option value="">Unmarked</option>
         <option value="platform">Platform</option>
         <option value="development">Development</option>
+        <option value="city">City</option>
       </select>
-      {purpose === "development" && (
+      {(purpose === "development" || purpose === "city") && (
         <input
           aria-label={`Group for ${g.name ?? g.vmid}`}
           className="block w-full rounded-md border bg-background px-2 py-1 text-xs"
-          placeholder="Group, e.g. Bloodhound lab"
+          placeholder={purpose === "city" ? "Group, e.g. MQTT" : "Group, e.g. Bloodhound lab"}
           value={group}
           onChange={(e) => setGroup(e.target.value)}
           onBlur={() => {
-            if (group !== (g.mark?.group_name ?? "")) onMark(g, "development", group);
+            if (group !== (g.mark?.group_name ?? "")) onMark(g, purpose, group);
           }}
         />
       )}
@@ -161,7 +166,7 @@ function NodeLive({ node }: { node: ProxmoxNode }) {
       else
         await api.markGuest(node.id, g.vmid, {
           purpose,
-          group_name: purpose === "development" ? group.trim() || null : null,
+          group_name: group.trim() || null,
         });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save the mark");
@@ -203,7 +208,7 @@ function NodeLive({ node }: { node: ProxmoxNode }) {
             <h4 className="text-sm font-medium">Guests</h4>
             <p className="text-xs text-muted-foreground">
               Platform runs ForgeRange. Development is where you build and test
-              targets and labs. Both are protected from power-off and removal by
+              targets and labs. City runs the cyber city. Both are protected from power-off and removal by
               ForgeRange, and neither is offered as a target or experience VM.
             </p>
             <GuestTable rows={live.guests} onMark={mark} />

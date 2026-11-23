@@ -26,7 +26,7 @@ class Spy(ProxmoxClient):
         return None
 
 
-@pytest.mark.parametrize("purpose", ["platform", "development"])
+@pytest.mark.parametrize("purpose", ["platform", "development", "city"])
 def test_marked_guests_are_not_stopped_or_destroyed(purpose):
     c = Spy(purpose)
     with pytest.raises(ProtectedGuestError, match=purpose):
