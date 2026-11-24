@@ -1,0 +1,37 @@
+{
+  "schema_version": "1.0",
+  "object_type": "difficulty_scales",
+  "version": "2026-11-24.1",
+  "description": "The two Dreyfus context axes and what each step means. A Dreyfus level is one defined point on these scales; a report cites the step definitions, never a creator or community rating.",
+  "axes": {
+    "instruction": {
+      "name": "Instruction explicitness",
+      "note": "Step 1 is the most explicit. Each step gives the learner less.",
+      "steps": {
+        "1": {"definition": "The exact command to run is given."},
+        "2": {"definition": "The tool and the goal are named; the command is not."},
+        "3": {"definition": "Only the goal is given. Hints are available on request."},
+        "4": {"definition": "Only the goal is given, in general terms. No hints."},
+        "5": {"definition": "Only the outcome is given. The learner decides what to look for and how."}
+      }
+    },
+    "environment": {
+      "name": "Environment complexity",
+      "note": "Each step includes everything in the steps below it.",
+      "steps": {
+        "1": {"definition": "One target in its default configuration."},
+        "2": {"definition": "One target whose service is moved off its default port."},
+        "3": {"definition": "The target sits among additional hosts that are not the answer."},
+        "4": {"definition": "Network controls (firewall rules) limit what can be seen or reached."},
+        "5": {"definition": "A large, noisy, non-standard environment: unusual settings, banners and background traffic."}
+      }
+    }
+  },
+  "levels": {
+    "novice": [1, 1],
+    "advanced_beginner": [2, 2],
+    "competent": [3, 3],
+    "proficient": [4, 4],
+    "expert": [5, 5]
+  }
+}

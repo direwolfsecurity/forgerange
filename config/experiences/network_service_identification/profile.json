@@ -1,0 +1,55 @@
+{
+  "schema_version": "1.0",
+  "object_type": "experience_profile",
+  "version": "2026-11-24.1",
+  "experience_key": "network_service_identification",
+  "skill": "attack.enterprise.t1046.network_service_discovery",
+  "description": "One experience for every level and (later) perspective. The level selects an environment transform set and an instruction set; nothing is authored per level beyond the steps below. DESIGN ONLY: the transform engine that applies these after cloning is not built, and runtime/config_loader.py still reads experience.json.",
+  "base": {
+    "network_segment": "vmbr1_p01",
+    "participant_profile": "kali_standard",
+    "sensor_profile": "zeek-bridge-ens19",
+    "targets": [
+      {
+        "id": "target-01",
+        "profile": "ssh_2222",
+        "notes": "Clone source (template ubuntu-ssh). Its service port is set by the environment steps below, not by the profile."
+      }
+    ]
+  },
+  "levels": ["novice", "advanced_beginner", "competent", "proficient", "expert"],
+  "perspectives": {
+    "offensive": {"driver": null}
+  },
+  "environment_steps": {
+    "1": [
+      {"op": "service_port", "target": "target-01", "port": 22}
+    ],
+    "2": [
+      {"op": "service_port", "target": "target-01", "port": 2222}
+    ],
+    "3": [
+      {"op": "add_hosts", "count": 3, "profile": "ssh_2222", "role": "distractor"}
+    ],
+    "4": [
+      {"op": "firewall", "rules": [
+        {"action": "drop", "proto": "icmp"},
+        {"action": "drop", "proto": "tcp", "except_ports": [2222]}
+      ]}
+    ],
+    "5": [
+      {"op": "service_port", "target": "target-01", "port": 64322},
+      {"op": "service_banner", "target": "target-01", "banner": "SSH-2.0-OpenSSH_6.6.1"},
+      {"op": "noise", "kind": "background_traffic", "rate": 20}
+    ]
+  },
+  "instructions": {
+    "offensive": {
+      "1": {"text": "From your Kali machine, run `nmap -sT {target_ip}`. Identify the service running on the target and the port it is listening on."},
+      "2": {"text": "Use nmap to scan the target at {target_ip}. Identify the service it is running and the port it is listening on."},
+      "3": {"text": "Identify the service running on {target_ip} and the port it listens on. Hints are available if you get stuck.", "hints": true},
+      "4": {"text": "A host on {network_cidr} is offering a service. Find the host, then identify the service and its port."},
+      "5": {"text": "Something on {network_cidr} is offering remote access. Find it and report what it is and where it listens."}
+    }
+  }
+}

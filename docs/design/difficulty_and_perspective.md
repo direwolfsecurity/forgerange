@@ -26,11 +26,19 @@ not rate difficulty. It **records what was deployed** and reports it.
    investigative (not red / blue). Red will later be automated by another part of
    the platform, which is what makes one experience playable from every side.
 4. **What a player picks:** the ATT&CK step, the perspective, the Dreyfus level.
-   Everything else is generated.
+   Everything else is generated. **Perspective is either chosen by the player or
+   assigned by their instructor when they are in a class**; the session records
+   which (`chosen` / `assigned`) and by whom, so a report can say it was assigned.
 5. **Two axes, generators not artifacts** (already in `play_and_evidence.md` §3):
    an environment transform set applied to a base target, and an instruction set.
    One base target plus one descriptor covers every level, so the old
    5 levels x 3 sides = 15 labs collapses into one experience.
+
+## CONFIRMED 2026-11-24 (were proposals)
+
+- v1 has the five preset levels only.
+- Anchors reference the level; the two free-text `min_*` columns go (golden test first).
+- Perspective: see item 4 above.
 
 ## PROPOSED
 
@@ -51,7 +59,7 @@ for *network service identification* (to be refined by the author, not invented 
 ### A level is a defined point on the two scales
 
 Novice = (1, 1) … expert = (5, 5), so a level and its deployed axes are 1:1 and the
-report can show both. v1 offers the five preset levels only. Free-form combinations
+report can show both. v1 offers the five preset levels only (confirmed 2026-11-24). Free-form combinations
 (explicit instructions in a complex environment) come later and are reported as
 "custom" with their two numbers, never given a level name.
 
@@ -86,6 +94,23 @@ traffic to detect, or logs and captures to analyse. That is an *adversary driver
 a separate component to design later, and it is the piece that will also automate
 red. Until it exists an experience simply does not list those perspectives.
 
+## Descriptor files (piece B, built 2026-11-24)
+
+- `config/difficulty/scales.json`: the two axes, five written steps each, and the
+  five levels as points on them (global, versioned).
+- `config/experiences/<key>/profile.json`: per experience: base target(s), the
+  levels offered, perspectives offered, `environment_steps` (cumulative transform
+  lists) and `instructions` (one text per perspective per step, not cumulative).
+- `app/services/experience_profile.py`: `validate_scales`, `validate_profile`,
+  `resolve(profile, scales, perspective, level)` -> a JSON snapshot with
+  `descriptor_hash`, and `render_instruction`. Pure; tested in
+  `app/tests/difficulty/`.
+- Transform vocabulary (the contract the engine will implement): `service_port`,
+  `service_banner`, `add_hosts`, `firewall`, `noise`. Later ops on the same target
+  override earlier ones.
+- `runtime/config_loader.py` does **not** read these yet and `experience.json` is
+  unchanged: nothing here is deployed until the transform engine (piece D) exists.
+
 ## Consequences
 
 - The report answers "what did novice mean here?" from recorded facts.
@@ -95,6 +120,10 @@ red. Until it exists an experience simply does not list those perspectives.
   replaces the creator-versus-community rating gap with data.
 
 ## Open
+
+- **Anchors that name a port.** `config/anchors/identified_service_port_2222.json`
+  hard-codes the answer. When the port is a transform (22 .. 64322) the anchor's
+  expected answer must come from the resolved profile for that session.
 
 - The written definition of each step, per skill (authored; the table above is a strawman).
 - Whether definitions are versioned in the DB or in `config/` JSON (the generator
