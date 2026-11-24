@@ -15,6 +15,7 @@ All anchor truth lives in:
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -29,8 +30,13 @@ from app.models.anchor import Anchor
 from app.models.experience import Experience
 from app.models.participant import Participant
 from app.schemas.anchor_award import AnchorAwardOut
+from app.services.session_framing import framing_for_award
 from app.services.skill_evaluator import evaluate_anchor_award
 
+
+# Keys that describe how an award was earned; set by the server only.
+FRAMING_KEYS = {"session_id", "level", "instruction_level", "environment_level",
+                "perspective", "descriptor_hash"}
 
 router = APIRouter(
     prefix="/api/anchors",
@@ -101,14 +107,26 @@ def award_anchor(
     if existing:
         return AnchorAwardOut.model_validate(existing, from_attributes=True)
 
+    # The framing is the server's to record, never the caller's: otherwise
+    # anyone who may award could claim any Dreyfus level. Keep other keys the
+    # caller sent, drop the framing ones, and add what the session actually ran.
+    context = {k: v for k, v in (context_json or {}).items() if k not in FRAMING_KEYS}
+    framing = framing_for_award(
+        db,
+        participant_id=participant_id,
+        experience_id=anchor.experience_id,
+        at=datetime.now(timezone.utc),
+    )
+    context.update(framing or {})
+
     # Create new award
     award = AnchorAward(
-    anchor_id=anchor_id,
-    participant_id=participant_id,
-    evidence_record_id=evidence_record_id,
-    notes=notes,
-    context_json=context_json,
-)
+        anchor_id=anchor_id,
+        participant_id=participant_id,
+        evidence_record_id=evidence_record_id,
+        notes=notes,
+        context_json=context or None,
+    )
 
 
     db.add(award)

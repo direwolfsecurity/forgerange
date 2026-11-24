@@ -12,6 +12,7 @@ from app.models.anchor_award import AnchorAward
 from app.models.anchor_award_proposal import AnchorAwardProposal
 from app.models.evidence_record import EvidenceRecord
 from app.services.anchor_play import holds_award
+from app.services.session_framing import framing_for_award, session_id_from_statement
 from app.services.skill_evaluator import evaluate_anchor_award_in
 
 log = logging.getLogger(__name__)
@@ -157,6 +158,15 @@ def _award(
         awarded_at=datetime.now(timezone.utc),
         created_at=datetime.now(timezone.utc),
         notes="Auto-awarded from evidence",
+        # Freeze how it was earned: the framing of the session this evidence
+        # belongs to (None for a session with no framing, which earns novice).
+        context_json=framing_for_award(
+            db,
+            participant_id=evidence.participant_id,
+            experience_id=evidence.experience_id,
+            at=evidence.statement_timestamp,
+            session_id=session_id_from_statement(evidence.raw_statement),
+        ),
     )
     db.add(award)
     db.flush()

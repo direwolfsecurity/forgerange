@@ -24,6 +24,7 @@ from typing import Any
 # Must equal app/services/skill_evaluator.DREYFUS_ORDER and the DB CHECK
 # constraint (a test guards the drift).
 LEVELS = ("novice", "advanced_beginner", "competent", "proficient", "expert")
+PERSPECTIVES = ("offensive", "defensive", "investigative")
 STEPS = ("1", "2", "3", "4", "5")
 AXES = ("instruction", "environment")
 
@@ -145,6 +146,8 @@ def validate_profile(profile: dict, scales: dict) -> None:
     if not perspectives:
         raise DescriptorError("profile must declare at least one perspective")
     for name, spec in perspectives.items():
+        if name not in PERSPECTIVES:
+            raise DescriptorError(f"unknown perspective '{name}' (known: {list(PERSPECTIVES)})")
         driver = (spec or {}).get("driver")
         if driver:
             raise DescriptorError(

@@ -55,8 +55,6 @@ def test_writes_blocked_on_operational_experience(auth_as, db, client):
         json={
             "skill_id": str(skill.id),
             "dreyfus_level": "novice",
-            "min_instruction_scaffolding": "none",
-            "min_environment_ambiguity": "low",
         },
     )
     assert res.status_code == 403, res.text

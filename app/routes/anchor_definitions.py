@@ -301,8 +301,6 @@ def copy_anchor_definition(
                 anchor_id=copy.id,
                 skill_id=req.skill_id,
                 dreyfus_level=req.dreyfus_level,
-                min_instruction_scaffolding=req.min_instruction_scaffolding,
-                min_environment_ambiguity=req.min_environment_ambiguity,
             )
         )
 

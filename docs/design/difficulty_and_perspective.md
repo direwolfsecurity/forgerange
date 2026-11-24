@@ -111,6 +111,29 @@ red. Until it exists an experience simply does not list those perspectives.
 - `runtime/config_loader.py` does **not** read these yet and `experience.json` is
   unchanged: nothing here is deployed until the transform engine (piece D) exists.
 
+## Piece C: session framing (built 2026-11-24, unapplied)
+
+Migration `013_session_framing.sql` and the code that uses it:
+
+- `experience_sessions` records `dreyfus_level`, `instruction_level`, `environment_level`,
+  `perspective`, `framing_source` (`chosen` | `assigned`), `framing_assigned_by`, the full
+  resolved `framing` snapshot and its `framing_hash`. A trigger makes them immutable.
+- `experience_participants` gains `assigned_perspective` / `assigned_level` (+ who, when).
+  An instructor sets them via `PUT /api/experience-participants/{id}`; a player's request
+  that disagrees gets 409.
+- An experience opts in with `metadata_json.profile = "<folder under config/experiences/>"`.
+  Without it a session records no framing and behaves as before (novice).
+- `POST /api/sessions/` accepts optional `perspective` and `level` (defaults offensive, novice).
+- Each award freezes its session's framing into `anchor_awards.context_json`, taken from the
+  session the evidence names (xAPI context extension), else the session covering the evidence
+  time. The manual award route ignores any framing the caller sends.
+- The evaluator earns the levels an anchor declares that are at or below the level played
+  (by rank). No recorded framing: novice only, as before.
+- `GET /api/read/sessions/{id}/completion` returns `framing`; staff additionally get the
+  deployed transforms and who assigned it (a student would otherwise see the answer).
+- `anchor_context_requirements.min_*` are no longer used or mapped. Migration 013 only relaxes
+  NOT NULL; **a later migration drops them** once this code is deployed.
+
 ## Consequences
 
 - The report answers "what did novice mean here?" from recorded facts.

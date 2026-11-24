@@ -94,6 +94,28 @@ class ContradictionNoteOut(BaseModel):
     flag_owner_participant_id: Optional[UUID] = None
 
 
+class FramingOut(BaseModel):
+    """What this session actually ran at: the Dreyfus level and the deployed
+    instruction level and environment complexity it resolves to, with the
+    written definition of each step. A recorded fact, never a rating."""
+
+    level: str
+    instruction_level: int
+    instruction_definition: str
+    environment_level: int
+    environment_definition: str
+    perspective: str
+    source: Literal["chosen", "assigned"]
+    scales_version: Optional[str] = None
+    profile_version: Optional[str] = None
+    descriptor_hash: str
+
+    # Staff only: who assigned it, and the exact transforms deployed (which can
+    # reveal the answer, e.g. a moved port).
+    assigned_by: Optional[UUID] = None
+    transforms: Optional[list[dict]] = None
+
+
 class SessionCompletionOut(BaseModel):
     session_id: UUID
     experience_id: UUID
@@ -101,6 +123,10 @@ class SessionCompletionOut(BaseModel):
     state: str
     started_at: Optional[datetime]
     ended_at: Optional[datetime]
+
+    # None for a session with no recorded framing (older sessions, and
+    # experiences with no difficulty profile).
+    framing: Optional[FramingOut] = None
 
     events: list[SessionEventOut]
     timeline: list[TimelineMarkerOut]

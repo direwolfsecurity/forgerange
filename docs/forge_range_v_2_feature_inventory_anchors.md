@@ -71,9 +71,8 @@ Rules define **what qualifies as evidence**, not correctness or success.
 **Facts:**
 - Anchor applicability is explicitly constrained by:
   - skill
-  - Dreyfus level (enforced enum: novice → expert)
-  - minimum instruction scaffolding
-  - minimum environment ambiguity
+  - Dreyfus level (enforced enum: novice → expert); credit needs a session played at that
+    level or higher (recorded on the session; see `design/difficulty_and_perspective.md`)
 - Context requirements are immutable authored facts
 - Applicability is declared, not inferred
 

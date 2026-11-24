@@ -15,8 +15,6 @@ from pydantic import BaseModel
 class AnchorContextRequirementCreate(BaseModel):
     skill_id: UUID
     dreyfus_level: str
-    min_instruction_scaffolding: str
-    min_environment_ambiguity: str
 
 
 class AnchorContextRequirementOut(AnchorContextRequirementCreate):

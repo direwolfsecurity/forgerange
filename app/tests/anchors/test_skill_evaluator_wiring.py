@@ -191,8 +191,6 @@ def _requirement(skill_id, level="novice"):
     return {
         "skill_id": str(skill_id),
         "dreyfus_level": level,
-        "min_instruction_scaffolding": "none",
-        "min_environment_ambiguity": "low",
     }
 
 

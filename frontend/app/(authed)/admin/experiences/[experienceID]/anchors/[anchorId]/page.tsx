@@ -80,9 +80,6 @@ export default function AnchorDetailPage() {
   const [reqDialogOpen, setReqDialogOpen] = useState(false);
   const [skillId, setSkillId] = useState("");
   const [dreyfusLevel, setDreyfusLevel] = useState("");
-  const [minInstructionScaffolding, setMinInstructionScaffolding] =
-    useState("");
-  const [minEnvironmentAmbiguity, setMinEnvironmentAmbiguity] = useState("");
 
   /* --------------------------------------------------
    * Load
@@ -203,18 +200,11 @@ export default function AnchorDetailPage() {
   function openAddRequirement() {
     setSkillId(skills[0]?.id ?? "");
     setDreyfusLevel(dreyfusLevels[0]?.id ?? "");
-    setMinInstructionScaffolding("");
-    setMinEnvironmentAmbiguity("");
     setReqDialogOpen(true);
   }
 
   async function handleAddRequirement() {
-    if (
-      !skillId ||
-      !dreyfusLevel ||
-      !minInstructionScaffolding.trim() ||
-      !minEnvironmentAmbiguity.trim()
-    ) {
+    if (!skillId || !dreyfusLevel) {
       return;
     }
 
@@ -225,8 +215,6 @@ export default function AnchorDetailPage() {
       await api.addContextRequirement(anchorId, {
         skill_id: skillId,
         dreyfus_level: dreyfusLevel,
-        min_instruction_scaffolding: minInstructionScaffolding.trim(),
-        min_environment_ambiguity: minEnvironmentAmbiguity.trim(),
       });
       setReqDialogOpen(false);
       const updated = await api.listContextRequirements(anchorId);
@@ -417,8 +405,6 @@ export default function AnchorDetailPage() {
               <TableRow>
                 <TableHead>Skill</TableHead>
                 <TableHead>Dreyfus Level</TableHead>
-                <TableHead>Min. Instruction Scaffolding</TableHead>
-                <TableHead>Min. Environment Ambiguity</TableHead>
                 {writable && <TableHead className="w-[40px]" />}
               </TableRow>
             </TableHeader>
@@ -430,12 +416,6 @@ export default function AnchorDetailPage() {
                     <TableCell>{skill?.name ?? req.skill_id}</TableCell>
                     <TableCell className="text-muted-foreground">
                       {req.dreyfus_level}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {req.min_instruction_scaffolding}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {req.min_environment_ambiguity}
                     </TableCell>
                     {writable && (
                       <TableCell>
@@ -573,27 +553,12 @@ export default function AnchorDetailPage() {
               </select>
             </div>
 
-            <div className="space-y-1">
-              <Label>Min. Instruction Scaffolding</Label>
-              <Input
-                value={minInstructionScaffolding}
-                onChange={(e) => setMinInstructionScaffolding(e.target.value)}
-                placeholder="e.g. explicit"
-              />
-              <p className="text-xs text-muted-foreground">
-                Free text — compared lexicographically at evaluation time, so
-                use consistent values across requirements for the same skill.
-              </p>
-            </div>
-
-            <div className="space-y-1">
-              <Label>Min. Environment Ambiguity</Label>
-              <Input
-                value={minEnvironmentAmbiguity}
-                onChange={(e) => setMinEnvironmentAmbiguity(e.target.value)}
-                placeholder="e.g. low"
-              />
-            </div>
+            <p className="text-xs text-muted-foreground">
+              Credit at this level needs a session played at this level or
+              higher. What each level means (the instruction level and
+              environment it deploys) is defined by the experience&apos;s
+              difficulty profile, not entered here.
+            </p>
           </div>
 
           <DialogFooter>
@@ -605,9 +570,7 @@ export default function AnchorDetailPage() {
               disabled={
                 saving ||
                 !skillId ||
-                !dreyfusLevel ||
-                !minInstructionScaffolding.trim() ||
-                !minEnvironmentAmbiguity.trim()
+                !dreyfusLevel
               }
             >
               Add

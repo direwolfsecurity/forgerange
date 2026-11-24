@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
@@ -234,27 +235,52 @@ class SessionRepository:
         experience_id: UUID,
         participant_id: UUID,
         proxmox_node_id: UUID,
+        framing: dict | None = None,
     ) -> ExperienceSessionRecord:
         """
+        `framing`, if given, is the resolved difficulty framing to record on the
+        session (migration 013; immutable afterwards): dreyfus_level,
+        instruction_level, environment_level, perspective, framing_source,
+        framing_assigned_by, framing (snapshot dict), framing_hash.
+
         Create a new session row in 'queued'. The partial unique index
         (experience_sessions_active_participant_uidx, migration 005) is what
         actually enforces "one active session per participant" — this method
         just surfaces that as AllocationConflictError instead of a raw
         IntegrityError.
         """
+        # The framing columns are only named when there is a framing, so a
+        # session with none inserts exactly as it always did.
+        extra_cols, extra_vals = "", ""
+        params = {
+            "experience_id": experience_id,
+            "participant_id": participant_id,
+            "proxmox_node_id": proxmox_node_id,
+        }
+        if framing is not None:
+            extra_cols = (
+                ", dreyfus_level, instruction_level, environment_level, perspective,"
+                " framing_source, framing_assigned_by, framing, framing_hash"
+            )
+            extra_vals = (
+                ", :dreyfus_level, :instruction_level, :environment_level, :perspective,"
+                " :framing_source, :framing_assigned_by, CAST(:framing AS jsonb), :framing_hash"
+            )
+            params.update({**framing, "framing": json.dumps(framing["framing"])})
+
         sql = text(
-            """
+            f"""
             INSERT INTO forgerange.experience_sessions (
                 experience_id,
                 participant_id,
                 state,
-                proxmox_node_id
+                proxmox_node_id{extra_cols}
             )
             VALUES (
                 :experience_id,
                 :participant_id,
                 'queued',
-                :proxmox_node_id
+                :proxmox_node_id{extra_vals}
             )
             RETURNING
                 id,
@@ -268,14 +294,7 @@ class SessionRepository:
         )
 
         try:
-            row = self.db.execute(
-                sql,
-                {
-                    "experience_id": experience_id,
-                    "participant_id": participant_id,
-                    "proxmox_node_id": proxmox_node_id,
-                },
-            ).mappings().one()
+            row = self.db.execute(sql, params).mappings().one()
 
         except IntegrityError as exc:
             raise AllocationConflictError(

@@ -40,8 +40,6 @@ def test_every_anchor_write_route_is_blocked_on_an_archived_experience(
     requirement = {
         "skill_id": str(other_skill.id),
         "dreyfus_level": "novice",
-        "min_instruction_scaffolding": "none",
-        "min_environment_ambiguity": "low",
     }
     calls = [
         ("post", "/api/anchors", {"experience_id": str(exp.id), "key": "a2", "name": "A2"}),

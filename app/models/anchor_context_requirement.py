@@ -38,11 +38,11 @@ class AnchorContextRequirement(Base):
     # GET /api/dictionaries/dreyfus-levels).
     dreyfus_level: Mapped[str] = mapped_column(Text, nullable=False)
 
-    # Unconstrained at the DB level; compared lexicographically at runtime
-    # by app/services/skill_evaluator.py. No controlled vocabulary exists
-    # yet (open design item) — authored as free text.
-    min_instruction_scaffolding: Mapped[str] = mapped_column(Text, nullable=False)
-    min_environment_ambiguity: Mapped[str] = mapped_column(Text, nullable=False)
+    # A requirement is (anchor, skill, level): credit at this level needs a
+    # session played at this level or higher (the level recorded on the session;
+    # see app/services/session_framing.eligible_levels). The old free-text
+    # min_instruction_scaffolding / min_environment_ambiguity columns are
+    # deprecated (migration 013) and no longer mapped.
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

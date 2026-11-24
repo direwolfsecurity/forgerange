@@ -89,15 +89,11 @@ def make_anchor_context_requirement(
     anchor_id,
     skill_id,
     dreyfus_level: str = "novice",
-    min_instruction_scaffolding: str = "none",
-    min_environment_ambiguity: str = "low",
 ) -> AnchorContextRequirement:
     req = AnchorContextRequirement(
         anchor_id=anchor_id,
         skill_id=skill_id,
         dreyfus_level=dreyfus_level,
-        min_instruction_scaffolding=min_instruction_scaffolding,
-        min_environment_ambiguity=min_environment_ambiguity,
     )
     db.add(req)
     db.flush()

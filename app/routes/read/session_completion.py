@@ -36,6 +36,7 @@ from app.services import anchor_play as play
 from app.schemas.read.session_completion import (
     ClaimAttemptOut,
     ContradictionNoteOut,
+    FramingOut,
     IntentAnchorOut,
     NetworkFlowOut,
     SessionCompletionOut,
@@ -78,7 +79,9 @@ def get_session_completion(
     session_row = db.execute(
         text(
             """
-            SELECT id, experience_id, participant_id, state, started_at, ended_at
+            SELECT id, experience_id, participant_id, state, started_at, ended_at,
+                   dreyfus_level, perspective, framing_source, framing_assigned_by,
+                   framing, framing_hash
             FROM experience_sessions
             WHERE id = :session_id
             """
@@ -387,6 +390,7 @@ def get_session_completion(
         state=session_row["state"],
         started_at=session_row["started_at"],
         ended_at=session_row["ended_at"],
+        framing=_framing_out(session_row, is_staff=is_staff),
         events=events,
         timeline=timeline,
         intent=intent,
@@ -395,6 +399,28 @@ def get_session_completion(
         network=network,
         claims=claims,
         contradictions=contradictions,
+    )
+
+
+def _framing_out(session_row, *, is_staff: bool) -> FramingOut | None:
+    """The framing recorded when the session started. Staff additionally get who
+    assigned it and the exact transforms deployed."""
+    snap = session_row["framing"]
+    if session_row["dreyfus_level"] is None or not snap:
+        return None
+    return FramingOut(
+        level=session_row["dreyfus_level"],
+        instruction_level=snap["instruction_level"],
+        instruction_definition=snap["instruction_definition"],
+        environment_level=snap["environment_level"],
+        environment_definition=snap["environment_definition"],
+        perspective=session_row["perspective"],
+        source=session_row["framing_source"],
+        scales_version=snap.get("scales_version"),
+        profile_version=snap.get("profile_version"),
+        descriptor_hash=session_row["framing_hash"],
+        assigned_by=session_row["framing_assigned_by"] if is_staff else None,
+        transforms=snap.get("transforms") if is_staff else None,
     )
 
 

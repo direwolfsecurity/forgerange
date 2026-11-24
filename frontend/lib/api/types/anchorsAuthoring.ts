@@ -42,8 +42,6 @@ export type AnchorRuleOut = AnchorRuleCreate & {
 export type AnchorContextRequirementCreate = {
   skill_id: string;
   dreyfus_level: string;
-  min_instruction_scaffolding: string;
-  min_environment_ambiguity: string;
 };
 
 export type AnchorContextRequirementOut = AnchorContextRequirementCreate & {

@@ -67,8 +67,6 @@ def test_every_write_route_rejects_an_awarded_anchor(auth_as, db, client):
             {
                 "skill_id": str(other_skill.id),
                 "dreyfus_level": "novice",
-                "min_instruction_scaffolding": "none",
-                "min_environment_ambiguity": "low",
             },
         ),
         ("delete", f"/api/anchors/context-requirements/{req.id}", None),

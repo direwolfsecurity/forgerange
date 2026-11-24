@@ -67,8 +67,6 @@ def test_context_requirement_crud_roundtrip(auth_as, db, client):
         json={
             "skill_id": str(skill.id),
             "dreyfus_level": "novice",
-            "min_instruction_scaffolding": "explicit",
-            "min_environment_ambiguity": "low",
         },
     )
     assert res.status_code == 201, res.text
@@ -99,8 +97,6 @@ def test_duplicate_context_requirement_conflicts(auth_as, db, client):
     payload = {
         "skill_id": str(skill.id),
         "dreyfus_level": "novice",
-        "min_instruction_scaffolding": "explicit",
-        "min_environment_ambiguity": "low",
     }
 
     res = client.post(f"/api/anchors/{anchor.id}/context-requirements", json=payload)
@@ -132,8 +128,6 @@ def test_delete_anchor_cascades_rules_and_context_requirements(auth_as, db, clie
         json={
             "skill_id": str(skill.id),
             "dreyfus_level": "novice",
-            "min_instruction_scaffolding": "explicit",
-            "min_environment_ambiguity": "low",
         },
     )
     assert res.status_code == 201, res.text

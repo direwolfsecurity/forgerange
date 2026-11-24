@@ -9,6 +9,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.db import SessionLocal
+from app.services.session_framing import eligible_levels
 
 
 DREYFUS_ORDER: List[str] = [
@@ -37,6 +38,7 @@ CREDITED_AWARDS_SQL = """
            aa.anchor_id,
            aa.evidence_record_id,
            aa.awarded_at,
+           aa.context_json,
            a.root_anchor_id,
            a.key AS anchor_key
     FROM anchor_awards aa
@@ -89,7 +91,7 @@ def evaluate_anchor_award_in(db: Session, anchor_award_id: UUID) -> None:
     credited = db.execute(
         text(f"""
             WITH credited AS ({CREDITED_AWARDS_SQL})
-            SELECT c.anchor_id
+            SELECT c.anchor_id, c.context_json
             FROM credited c
             JOIN anchors this ON this.root_anchor_id = c.root_anchor_id
             WHERE this.id = :anchor_id
@@ -101,7 +103,8 @@ def evaluate_anchor_award_in(db: Session, anchor_award_id: UUID) -> None:
         db,
         participant_id=award["participant_id"],
         anchor_id=credited["anchor_id"],
-        context={},  # context added in later steps
+        # The framing frozen onto the credited award when it was earned.
+        context=credited["context_json"] or {},
     )
 
 
@@ -110,7 +113,7 @@ def rebuild_participant_skills_in(db: Session, participant_id: UUID) -> None:
     awards = db.execute(
         text(f"""
             WITH credited AS ({CREDITED_AWARDS_SQL})
-            SELECT id, anchor_id
+            SELECT id, anchor_id, context_json
             FROM credited
             ORDER BY awarded_at ASC, id ASC
         """),
@@ -122,7 +125,7 @@ def rebuild_participant_skills_in(db: Session, participant_id: UUID) -> None:
             db,
             participant_id=participant_id,
             anchor_id=award["anchor_id"],
-            context={},  # context added in later steps
+            context=award["context_json"] or {},
         )
 
 
@@ -204,14 +207,16 @@ def _context_eligible_levels(
     context: Dict[str, Any],
 ) -> List[str]:
     """
-    Without explicit context, eligibility collapses to novice.
+    The skill levels this award can earn, from the level the session was played
+    at (frozen onto the award as context["level"]): the levels the anchor
+    declares for the skill that are at or below it, by rank. See
+    session_framing.eligible_levels.
+
+    Without a recorded framing, eligibility collapses to novice, as before.
     """
-
-    instruction = context.get("instruction_scaffolding_level")
-    environment = context.get("environment_ambiguity_level")
-
-    if not instruction or not environment:
-        return ["novice"]
+    played = context.get("level")
+    if played not in DREYFUS_ORDER:
+        return eligible_levels(None, set())
 
     rows = db.execute(
         text("""
@@ -219,19 +224,11 @@ def _context_eligible_levels(
             FROM anchor_context_requirements
             WHERE skill_id = :skill_id
               AND anchor_id = :anchor_id
-              AND min_instruction_scaffolding <= :instruction
-              AND min_environment_ambiguity <= :environment
         """),
-        {
-            "skill_id": skill_id,
-            "anchor_id": anchor_id,
-            "instruction": instruction,
-            "environment": environment,
-        },
+        {"skill_id": skill_id, "anchor_id": anchor_id},
     ).mappings().all()
 
-    levels = {r["dreyfus_level"] for r in rows}
-    return [lvl for lvl in DREYFUS_ORDER if lvl in levels]
+    return eligible_levels(played, {r["dreyfus_level"] for r in rows})
 
 
 def _rules_satisfied(

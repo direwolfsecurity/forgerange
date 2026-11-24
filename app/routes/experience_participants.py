@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import List, Optional
 from uuid import UUID
 
@@ -18,6 +19,8 @@ from app.models.experience_participant import ExperienceParticipant
 from app.models.experience import Experience
 from app.models.participant import Participant
 from app.models.enums import RoleType
+from app.services.experience_profile import DescriptorError
+from app.services.session_framing import choose_framing, load_descriptors
 from app.schemas.experience_participant import (
     ExperienceParticipantCreate,
     ExperienceParticipantUpdate,
@@ -140,12 +143,41 @@ def update_experience_participant(
     require_same_org(exp.org_id, current_user)
 
     data = payload.model_dump(exclude_unset=True)
+
+    if "assigned_perspective" in data or "assigned_level" in data:
+        perspective = data.get("assigned_perspective", ep.assigned_perspective)
+        level = data.get("assigned_level", ep.assigned_level)
+        _validate_assignment(exp, perspective, level)
+        if perspective or level:
+            ep.assigned_by = getattr(current_user, "id", None)
+            ep.assigned_at = datetime.now(timezone.utc)
+        else:  # fully cleared: forget who set it too
+            ep.assigned_by = None
+            ep.assigned_at = None
+
     for field, value in data.items():
         setattr(ep, field, value)
 
     db.commit()
     db.refresh(ep)
     return ep
+
+
+def _validate_assignment(exp: Experience, perspective: Optional[str], level: Optional[str]) -> None:
+    """Only what the experience's profile actually offers may be assigned."""
+    if not (perspective or level):
+        return
+    key = (exp.metadata_json or {}).get("profile")
+    if not key:
+        raise HTTPException(
+            status_code=422,
+            detail="This experience has no difficulty profile, so nothing can be assigned.",
+        )
+    try:
+        profile, scales = load_descriptors(key)
+        choose_framing(profile, scales, assignment=None, perspective=perspective, level=level)
+    except DescriptorError as e:
+        raise HTTPException(status_code=422, detail=str(e))
 
 
 @router.delete("/{enrollment_id}", status_code=status.HTTP_204_NO_CONTENT)

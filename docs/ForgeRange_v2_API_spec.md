@@ -278,14 +278,13 @@ Each anchor must have ≥ 1 rule to be valid for measurability.
 
 Anchor applicability is constrained by **explicit context requirements**, persisted in `anchor_context_requirements`.
 
-Context dimensions include:
-
-* skill
-* Dreyfus level (`novice` → `expert`)
-* minimum instruction scaffolding
-* minimum environment ambiguity
-
-Anchors are only epistemically valid when context requirements are satisfied.
+A requirement is `(anchor, skill, Dreyfus level)` (`novice` → `expert`). Credit at a level
+needs a session **played at that level or higher**; the level a session ran at is recorded
+on the session when it starts and frozen onto each award (`experience_sessions.dreyfus_level`,
+`anchor_awards.context_json`). The level resolves to a deployed instruction level and
+environment complexity defined by the experience's difficulty profile. See
+`docs/design/difficulty_and_perspective.md`. (The former free-text
+`min_instruction_scaffolding` / `min_environment_ambiguity` columns are deprecated.)
 
 ### Anchor Award Proposals
 
