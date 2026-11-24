@@ -492,6 +492,31 @@ class ProxmoxClient:
             f"Timed out waiting for guest exec pid={pid} on VM {vmid}"
         )
 
+    def guest_file_write(
+        self,
+        vmid: int,
+        path: str,
+        content: str,
+        *,
+        node_hostname: Optional[str] = None,
+    ) -> None:
+        """
+        POST /nodes/{node}/qemu/{vmid}/agent/file-write
+
+        The agent caps writes at about 60 KB. Raise rather than let a large
+        write fail (or truncate) inside the guest. Verified to round-trip with
+        guest_file_read on a real clone (2026-11-24).
+        """
+        if len(content.encode("utf-8")) > 60_000:
+            raise ProxmoxAPIError(
+                f"Refusing to write {path} on VM {vmid}: over the agent's ~60 KB write limit"
+            )
+        node = self._node(node_hostname)
+        self._post(
+            f"nodes/{node}/qemu/{int(vmid)}/agent/file-write",
+            data={"file": path, "content": content},
+        )
+
     def guest_file_read(
         self,
         vmid: int,
