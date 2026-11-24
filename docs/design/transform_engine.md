@@ -128,6 +128,17 @@ declared capabilities (no I/O). D2 an agent executor over a fake client (tests f
 D3 the `ssh` adapter: port, banner text, firewall. D4 provisioner integration, session
 events and deployed facts. D5 `add_hosts`. D6 `noise`.
 
+**D2 built 2026-11-24:** `runtime/guest_agent.py` (`GuestExecutor`): the only code that talks to the
+agent. **D3 built 2026-11-24:** `runtime/ssh_adapter.py`: `ensure_service` (unmask, keep socket
+activation from overriding `Port`, a config named `00-` so its banner wins, `sshd -t` before restart,
+then verify the effective config AND the listening sockets) and `apply_firewall` (its own nftables
+table, never `flush ruleset`, checked with `nft -c` before loading, refuses rules that would block
+the service port). Both are tested only against a fake executor.
+
+**Only a real guest can confirm:** the exact output of `cloud-init status --wait`, that unmasking and
+restarting sshd behaves as modelled, and the real `ss` / `sshd -T` / `nft list` formats. The firewall
+cannot be exercised on `ubuntu-ssh` until nftables is in the template.
+
 ## Decisions (2026-11-24)
 
 1. **CONFIRMED** agent-based engine over cloud-init snippets.
