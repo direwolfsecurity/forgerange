@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict NJkvIjdA4Ybs9d53l4EHmMqJrKxfnKGw4k7GmfZL72s3PhgMiaxaK4BDzmSWzQO
+\restrict 3igvcfOzC6keZSj8rM1NgMBmaOCNrhLdTwl2kbTfLR1NepmFhMykLcSb5BP2I4d
 
 -- Dumped from database version 16.14 (Ubuntu 16.14-0ubuntu0.24.04.1)
 -- Dumped by pg_dump version 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
@@ -255,6 +255,27 @@ END;
 $$;
 
 
+--
+-- Name: experience_sessions_framing_immutable(); Type: FUNCTION; Schema: forgerange; Owner: -
+--
+
+CREATE FUNCTION forgerange.experience_sessions_framing_immutable() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF (NEW.dreyfus_level, NEW.instruction_level, NEW.environment_level, NEW.perspective,
+        NEW.framing_source, NEW.framing, NEW.framing_hash)
+       IS DISTINCT FROM
+       (OLD.dreyfus_level, OLD.instruction_level, OLD.environment_level, OLD.perspective,
+        OLD.framing_source, OLD.framing, OLD.framing_hash)
+    THEN
+        RAISE EXCEPTION 'experience_sessions framing is immutable once recorded (session %)', OLD.id;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
@@ -325,8 +346,8 @@ CREATE TABLE forgerange.anchor_context_requirements (
     anchor_id uuid NOT NULL,
     skill_id uuid NOT NULL,
     dreyfus_level text NOT NULL,
-    min_instruction_scaffolding text NOT NULL,
-    min_environment_ambiguity text NOT NULL,
+    min_instruction_scaffolding text,
+    min_environment_ambiguity text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT anchor_context_requirements_dreyfus_level_check CHECK ((dreyfus_level = ANY (ARRAY['novice'::text, 'advanced_beginner'::text, 'competent'::text, 'proficient'::text, 'expert'::text])))
 );
@@ -622,6 +643,11 @@ CREATE TABLE forgerange.experience_participants (
     role text DEFAULT 'player'::text NOT NULL,
     joined_at timestamp with time zone DEFAULT now() NOT NULL,
     left_at timestamp with time zone,
+    assigned_perspective text,
+    assigned_level text,
+    assigned_by uuid,
+    assigned_at timestamp with time zone,
+    CONSTRAINT experience_participants_assigned_level_check CHECK (((assigned_level IS NULL) OR (assigned_level = ANY (ARRAY['novice'::text, 'advanced_beginner'::text, 'competent'::text, 'proficient'::text, 'expert'::text])))),
     CONSTRAINT experience_participants_role_check CHECK ((role = ANY (ARRAY['player'::text, 'observer'::text, 'gm'::text, 'instructor'::text])))
 );
 
@@ -654,6 +680,18 @@ CREATE TABLE forgerange.experience_sessions (
     started_at timestamp with time zone,
     ended_at timestamp with time zone,
     queue_claimed_at timestamp with time zone,
+    perspective text,
+    framing_source text,
+    framing_assigned_by uuid,
+    dreyfus_level text,
+    instruction_level smallint,
+    environment_level smallint,
+    framing jsonb,
+    framing_hash text,
+    CONSTRAINT experience_sessions_dreyfus_level_check CHECK (((dreyfus_level IS NULL) OR (dreyfus_level = ANY (ARRAY['novice'::text, 'advanced_beginner'::text, 'competent'::text, 'proficient'::text, 'expert'::text])))),
+    CONSTRAINT experience_sessions_framing_complete_check CHECK ((((dreyfus_level IS NULL) AND (instruction_level IS NULL) AND (environment_level IS NULL) AND (perspective IS NULL) AND (framing_source IS NULL) AND (framing IS NULL) AND (framing_hash IS NULL)) OR ((dreyfus_level IS NOT NULL) AND (instruction_level IS NOT NULL) AND (environment_level IS NOT NULL) AND (perspective IS NOT NULL) AND (framing_source IS NOT NULL) AND (framing IS NOT NULL) AND (framing_hash IS NOT NULL)))),
+    CONSTRAINT experience_sessions_framing_levels_check CHECK ((((instruction_level IS NULL) OR ((instruction_level >= 1) AND (instruction_level <= 5))) AND ((environment_level IS NULL) OR ((environment_level >= 1) AND (environment_level <= 5))))),
+    CONSTRAINT experience_sessions_framing_source_check CHECK (((framing_source IS NULL) OR (framing_source = ANY (ARRAY['chosen'::text, 'assigned'::text])))),
     CONSTRAINT experience_sessions_state_check CHECK ((state = ANY (ARRAY['queued'::text, 'starting'::text, 'running'::text, 'stopping'::text, 'stopped'::text, 'error'::text])))
 );
 
@@ -3134,6 +3172,13 @@ CREATE TRIGGER anchors_set_lineage BEFORE INSERT OR UPDATE ON forgerange.anchors
 
 
 --
+-- Name: experience_sessions experience_sessions_framing_immutable; Type: TRIGGER; Schema: forgerange; Owner: -
+--
+
+CREATE TRIGGER experience_sessions_framing_immutable BEFORE UPDATE ON forgerange.experience_sessions FOR EACH ROW EXECUTE FUNCTION forgerange.experience_sessions_framing_immutable();
+
+
+--
 -- Name: anchor_award_proposals anchor_award_proposals_evidence_record_id_fkey; Type: FK CONSTRAINT; Schema: forgerange; Owner: -
 --
 
@@ -3510,6 +3555,14 @@ ALTER TABLE ONLY forgerange.experience_objectives
 
 
 --
+-- Name: experience_participants experience_participants_assigned_by_fkey; Type: FK CONSTRAINT; Schema: forgerange; Owner: -
+--
+
+ALTER TABLE ONLY forgerange.experience_participants
+    ADD CONSTRAINT experience_participants_assigned_by_fkey FOREIGN KEY (assigned_by) REFERENCES forgerange.users(id) ON DELETE SET NULL;
+
+
+--
 -- Name: experience_required_sensors experience_required_sensors_anchor_id_fkey; Type: FK CONSTRAINT; Schema: forgerange; Owner: -
 --
 
@@ -3547,6 +3600,14 @@ ALTER TABLE ONLY forgerange.experience_required_sensors
 
 ALTER TABLE ONLY forgerange.experience_sessions
     ADD CONSTRAINT experience_sessions_experience_id_fkey FOREIGN KEY (experience_id) REFERENCES forgerange.experiences(id) ON DELETE CASCADE;
+
+
+--
+-- Name: experience_sessions experience_sessions_framing_assigned_by_fkey; Type: FK CONSTRAINT; Schema: forgerange; Owner: -
+--
+
+ALTER TABLE ONLY forgerange.experience_sessions
+    ADD CONSTRAINT experience_sessions_framing_assigned_by_fkey FOREIGN KEY (framing_assigned_by) REFERENCES forgerange.users(id) ON DELETE SET NULL;
 
 
 --
@@ -4105,5 +4166,5 @@ ALTER TABLE ONLY purser.xapi_mapping_event
 -- PostgreSQL database dump complete
 --
 
-\unrestrict NJkvIjdA4Ybs9d53l4EHmMqJrKxfnKGw4k7GmfZL72s3PhgMiaxaK4BDzmSWzQO
+\unrestrict 3igvcfOzC6keZSj8rM1NgMBmaOCNrhLdTwl2kbTfLR1NepmFhMykLcSb5BP2I4d
 
