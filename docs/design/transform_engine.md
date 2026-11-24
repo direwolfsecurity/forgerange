@@ -50,6 +50,21 @@ failure anywhere -> existing teardown (clones destroyed, bridge freed) + session
 The engine runs **before** the learner can reach the environment, so a briefly
 default-configured service is never visible to them.
 
+## Topology and provenance (from the template's author, 2026-11-24)
+
+- **The template is untouched since it was built.** The step that starts its service and moves
+  it to 2222 was never finished, which is why the baseline has sshd masked. That step *is* the
+  ssh adapter (D3), not a regression.
+- **A full experience is one isolated network** holding the ssh target, the Kali participant
+  and the Zeek sensor, **not addressable from the 192.168.100.0 management network**. Three
+  rules follow:
+  1. The agent over virtio is the only way in. ForgeRange cannot reach a guest over the
+     network, so there is no SSH and no network-side verification from the host.
+  2. **Every postcondition is checked in-guest** (e.g. `ss -ltn`), or observed by the
+     participant/sensor, never probed from ForgeRange.
+  3. Nothing can be installed at deploy time (no route out). Tools the transforms need must be
+     in the template.
+
 ## Mechanisms per transform (v1 PROPOSED)
 
 | Transform | How | Notes |
