@@ -1,0 +1,13 @@
+{
+  "schema_version": "1.0",
+  "object_type": "template_manifest",
+  "template_name": "ubuntu-ssh",
+  "description": "What this Proxmox template can do, so the transform planner can check a level against it before anything is cloned. Facts verified by a read-only probe of a clone on pve18, 2026-11-24 (Ubuntu 22.04.5, qemu-guest-agent 1:6.2+dfsg-2ubuntu6.27). Update this file when the template is rebuilt.",
+  "agent": true,
+  "service": {
+    "type": "ssh",
+    "default_port": 22,
+    "baseline": "masked"
+  },
+  "tools": []
+}

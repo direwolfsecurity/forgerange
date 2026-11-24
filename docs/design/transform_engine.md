@@ -102,6 +102,12 @@ and later be produced by a build recipe (infrastructure as code) instead of by h
 
 ## Build order within D
 
+**D1 built 2026-11-24:** `app/services/transform_plan.py` (pure) plus template manifests in
+`config/infra/templates/`. It collapses superseded transforms, orders phases, numbers
+distractors, and checks every step against the template's manifest, reporting all problems at
+once. Against today's real `ubuntu-ssh` manifest, levels 1-3 plan and levels 4-5 are refused
+(no nftables, no curl): that is pinned by a test and goes away when the template is rebuilt.
+
 D1 a pure planner: orders transforms into phases and checks each against the template's
 declared capabilities (no I/O). D2 an agent executor over a fake client (tests first).
 D3 the `ssh` adapter: port, banner text, firewall. D4 provisioner integration, session
