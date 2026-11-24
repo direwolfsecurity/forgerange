@@ -26,6 +26,7 @@ from app.services.session_framing import (
 )
 
 from runtime.allocate_session import DEFAULT_NODE_ID
+from runtime.transform_engine import check_feasible
 from runtime.evidence.sink import HttpEvidenceSink
 from runtime.proxmox_client import ProxmoxClient
 from runtime.session_allocator import AllocationConflictError
@@ -215,6 +216,16 @@ def _framing_for_start(
         raise HTTPException(status_code=422, detail=str(e))
 
     snap = choice.snapshot
+
+    # Refuse a level the infrastructure cannot build yet (needs a step the engine
+    # does not implement, or a tool the template lacks) BEFORE anything is queued.
+    problems = check_feasible(snap)
+    if problems:
+        raise HTTPException(
+            status_code=422,
+            detail="This level cannot be provisioned yet: " + "; ".join(problems),
+        )
+
     return {
         "dreyfus_level": choice.level,
         "instruction_level": snap["instruction_level"],

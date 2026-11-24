@@ -221,3 +221,16 @@ def test_run_once_respects_cap_leaves_session_queued():
 
     assert worker.run_once() is False
     assert uow.sessions.rows[queued.id].state == "queued"
+
+
+def test_the_default_provisioner_is_wired_with_the_transform_engine():
+    from uuid import uuid4
+
+    from runtime.session_worker import SessionWorker
+    from runtime.transform_engine import TransformEngine
+
+    worker = SessionWorker(
+        uow_factory=lambda: None, proxmox_client_factory=lambda: None, node_id=uuid4()
+    )
+    provisioner = worker.provisioner_factory(object(), object())
+    assert isinstance(provisioner.engine, TransformEngine)

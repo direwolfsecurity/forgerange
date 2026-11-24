@@ -67,13 +67,40 @@ class ConfigLoader:
     # Metadata Extraction
     # ----------------------------------------------------
 
+    @staticmethod
+    def _infrastructure_from_profile(key: str) -> Dict[str, object]:
+        from app.services.experience_profile import DescriptorError
+        from app.services.session_framing import load_descriptors
+
+        try:
+            profile, _scales = load_descriptors(key)
+        except DescriptorError as e:
+            raise InfrastructureConfigError(f"Experience profile '{key}': {e}") from e
+
+        base = profile["base"]
+        return {
+            "network_segment": base["network_segment"],
+            "participant_profile": base["participant_profile"],
+            "sensor_profile": base["sensor_profile"],
+            "targets": [t["profile"] for t in base["targets"]],
+        }
+
     def _extract_infrastructure(self) -> Dict[str, object]:
         metadata = self.experience.metadata_json or {}
 
-        infra = metadata.get("infrastructure")
+        # An experience with a difficulty profile takes its infrastructure from
+        # the profile's `base` block: one source of truth (docs/design/
+        # difficulty_and_perspective.md). The legacy `infrastructure` block is
+        # still honoured for experiences without a profile.
+        profile_key = metadata.get("profile")
+        if profile_key:
+            infra = self._infrastructure_from_profile(profile_key)
+        else:
+            infra = metadata.get("infrastructure")
         if not infra:
             raise InfrastructureConfigError(
-                "Experience metadata_json missing 'infrastructure' block"
+                "Experience metadata_json has neither a 'profile' nor an "
+                "'infrastructure' block"
             )
 
         required_keys = [

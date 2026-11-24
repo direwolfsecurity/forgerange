@@ -4,7 +4,7 @@ import logging
 import re
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol
+from typing import Any, Protocol
 from uuid import UUID
 import ipaddress
 
@@ -142,7 +142,16 @@ class ProxmoxVMRepository(Protocol):
         ...
 
 
+class SessionEventRepository(Protocol):
+    def record_event(self, session_id: UUID, event_type: str, *, actor_type=None, metadata=None) -> Any:
+        ...
+
+
 class SessionRepository(Protocol):
+    def get_framing(self, session_id: UUID) -> dict | None:
+        """The difficulty framing recorded when the session started (None if none)."""
+        ...
+
     def mark_running(self, session_id: UUID) -> None:
         ...
 
@@ -163,6 +172,7 @@ class ProvisioningUnitOfWork(Protocol):
     proxmox_vms: ProxmoxVMRepository
     sessions: SessionRepository
     network_bridges: NetworkBridgeRepository
+    session_events: SessionEventRepository
 
     def commit(self) -> None:
         ...
@@ -201,10 +211,14 @@ class SessionProvisioner:
         proxmox_client: ProxmoxClient,
         *,
         full_clone: bool = False,
+        transform_engine=None,
     ):
         self.uow = uow
         self.proxmox = proxmox_client
         self.full_clone = full_clone
+        # Applies a session's recorded difficulty transforms (runtime/
+        # transform_engine.py). None: sessions are provisioned exactly as before.
+        self.engine = transform_engine
 
     def provision(self, allocation: SessionAllocation) -> SessionProvisioningResult:
         node_hostname = self.proxmox.discover_node_hostname()
@@ -217,6 +231,13 @@ class SessionProvisioner:
         planned_vms = self._build_planned_vms(allocation)
 
         try:
+            # Plan and check the session's recorded framing BEFORE any VM exists:
+            # a level that cannot be built costs nothing and leaves nothing behind.
+            prepared = None
+            framing = self.uow.sessions.get_framing(allocation.session_id) if self.engine else None
+            if framing:
+                prepared = self.engine.prepare(framing)
+
             self._clone_and_configure_vms(
                 allocation=allocation,
                 node_hostname=node_hostname,
@@ -236,6 +257,14 @@ class SessionProvisioner:
                 specs=agent_ip_fallbacks,
                 node_hostname=node_hostname,
             )
+
+            if prepared is not None:
+                self._apply_transforms(
+                    prepared=prepared,
+                    allocation=allocation,
+                    node_hostname=node_hostname,
+                    results=results,
+                )
 
             results = self._bring_up_sensor_and_enable_capture(
                 allocation=allocation,
@@ -258,8 +287,9 @@ class SessionProvisioner:
                 vms=results,
             )
 
-        except Exception:
+        except Exception as exc:
             self.uow.rollback()
+            self._record_failure(allocation.session_id, exc)
             try:
                 SessionTeardownService(self.uow, self.proxmox).teardown_session(
                     allocation.session_id,
@@ -279,6 +309,59 @@ class SessionProvisioner:
                 except Exception:
                     self.uow.rollback()
             raise
+
+    def _apply_transforms(self, *, prepared, allocation, node_hostname, results) -> None:
+        """Run the transform engine against the started target VMs. Targets are
+        matched to the profile's ids (target-01, target-02, ...) by position."""
+        from runtime.transform_engine import HostInfo
+
+        targets = [r for r in results if r.role == "target"]
+        hosts = {
+            f"target-{i:02d}": HostInfo(vmid=r.vmid, ip=r.assigned_ip)
+            for i, r in enumerate(targets, start=1)
+        }
+        session_id = allocation.session_id
+
+        def record(event_type: str, metadata: dict) -> None:
+            # Committed at once: the failure path below rolls back, which would
+            # otherwise erase the evidence of what was built and why it failed.
+            self.uow.session_events.record_event(
+                session_id, event_type, actor_type="system", metadata=metadata
+            )
+            self.uow.commit()
+
+        self.engine.apply(
+            prepared,
+            client=self.proxmox,
+            node_hostname=node_hostname,
+            hosts=hosts,
+            record=record,
+        )
+
+    def _record_failure(self, session_id: UUID, exc: Exception) -> None:
+        """Best effort: note why provisioning failed on the session timeline.
+        Never raises; the original error is what the caller must see."""
+        try:
+            events = getattr(self.uow, "session_events", None)
+            if events is None:
+                return
+            events.record_event(
+                session_id,
+                "error",
+                actor_type="system",
+                metadata={
+                    "stage": "provisioning",
+                    "error": type(exc).__name__,
+                    "detail": str(exc)[:500],
+                },
+            )
+            self.uow.commit()
+        except Exception:
+            LOG.exception("Could not record the provisioning failure for session %s", session_id)
+            try:
+                self.uow.rollback()
+            except Exception:
+                pass
 
     def _build_planned_vms(self, allocation: SessionAllocation) -> list[dict]:
         planned_vms = [

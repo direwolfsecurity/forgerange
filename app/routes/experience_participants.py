@@ -21,6 +21,7 @@ from app.models.participant import Participant
 from app.models.enums import RoleType
 from app.services.experience_profile import DescriptorError
 from app.services.session_framing import choose_framing, load_descriptors
+from runtime.transform_engine import check_feasible
 from app.schemas.experience_participant import (
     ExperienceParticipantCreate,
     ExperienceParticipantUpdate,
@@ -175,9 +176,18 @@ def _validate_assignment(exp: Experience, perspective: Optional[str], level: Opt
         )
     try:
         profile, scales = load_descriptors(key)
-        choose_framing(profile, scales, assignment=None, perspective=perspective, level=level)
+        choice = choose_framing(profile, scales, assignment=None, perspective=perspective, level=level)
     except DescriptorError as e:
         raise HTTPException(status_code=422, detail=str(e))
+
+    # An instructor must not assign what cannot be built: the player would be
+    # unable to start, with no obvious reason.
+    problems = check_feasible(choice.snapshot)
+    if problems:
+        raise HTTPException(
+            status_code=422,
+            detail="This level cannot be provisioned yet: " + "; ".join(problems),
+        )
 
 
 @router.delete("/{enrollment_id}", status_code=status.HTTP_204_NO_CONTENT)

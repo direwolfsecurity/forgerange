@@ -1,6 +1,7 @@
 # The framing a session runs at is recorded when the session starts, frozen onto
 # every award it produces, and read by the skill evaluator. Needs migration 013.
 
+import re
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
@@ -84,13 +85,13 @@ def _start(client, exp, **body):
 
 def test_the_chosen_framing_is_recorded_on_the_session(client, db, auth_as, play):
     exp, _, _ = _setup(db, auth_as)
-    r = _start(client, exp, perspective="offensive", level="competent")
+    r = _start(client, exp, perspective="offensive", level="advanced_beginner")
     assert r.status_code == 201, r.text
 
     row = _session_row(db, r.json()["session_id"])
-    assert (row["dreyfus_level"], row["instruction_level"], row["environment_level"]) == ("competent", 3, 3)
+    assert (row["dreyfus_level"], row["instruction_level"], row["environment_level"]) == ("advanced_beginner", 2, 2)
     assert (row["perspective"], row["framing_source"], row["framing_assigned_by"]) == ("offensive", "chosen", None)
-    assert row["framing_hash"] and row["framing"]["level"] == "competent"
+    assert row["framing_hash"] and row["framing"]["level"] == "advanced_beginner"
     assert row["framing"]["transforms"], "the deployed transforms are stored, not just the label"
 
 
@@ -125,13 +126,13 @@ def test_an_instructor_assignment_wins_and_is_recorded(client, db, auth_as, play
     db.execute(
         text("INSERT INTO forgerange.experience_participants"
              " (experience_id, participant_id, assigned_level, assigned_by, assigned_at)"
-             " VALUES (:e, :p, 'expert', :t, now())"),
+             " VALUES (:e, :p, 'advanced_beginner', :t, now())"),
         {"e": exp.id, "p": participant.id, "t": teacher.id},
     )
     r = _start(client, exp)
     assert r.status_code == 201, r.text
     row = _session_row(db, r.json()["session_id"])
-    assert (row["dreyfus_level"], row["framing_source"]) == ("expert", "assigned")
+    assert (row["dreyfus_level"], row["framing_source"]) == ("advanced_beginner", "assigned")
     assert row["framing_assigned_by"] == teacher.id
 
 
@@ -141,7 +142,7 @@ def test_a_player_cannot_override_the_assignment(client, db, auth_as, play):
     db.execute(
         text("INSERT INTO forgerange.experience_participants"
              " (experience_id, participant_id, assigned_level, assigned_by, assigned_at)"
-             " VALUES (:e, :p, 'expert', :t, now())"),
+             " VALUES (:e, :p, 'advanced_beginner', :t, now())"),
         {"e": exp.id, "p": participant.id, "t": teacher.id},
     )
     assert _start(client, exp, level="novice").status_code == 409
@@ -149,7 +150,7 @@ def test_a_player_cannot_override_the_assignment(client, db, auth_as, play):
 
 def test_the_recorded_framing_cannot_be_changed_but_the_state_can(client, db, auth_as, play):
     exp, _, _ = _setup(db, auth_as)
-    sid = _start(client, exp, level="competent").json()["session_id"]
+    sid = _start(client, exp, level="advanced_beginner").json()["session_id"]
 
     db.execute(text("UPDATE forgerange.experience_sessions SET state = 'starting' WHERE id = :s"), {"s": sid})
     with pytest.raises(DBAPIError):
@@ -320,9 +321,9 @@ def _put(client, enrolment, **body):
 
 def test_an_instructor_can_assign_a_level_and_it_records_who(client, db, auth_as):
     teacher, _, eid = _teacher_and_enrolment(db, auth_as)
-    r = _put(client, eid, assigned_level="competent", assigned_perspective="offensive")
+    r = _put(client, eid, assigned_level="advanced_beginner", assigned_perspective="offensive")
     assert r.status_code == 200, r.text
-    assert (r.json()["assigned_level"], r.json()["assigned_perspective"]) == ("competent", "offensive")
+    assert (r.json()["assigned_level"], r.json()["assigned_perspective"]) == ("advanced_beginner", "offensive")
     row = db.execute(
         text("SELECT assigned_by, assigned_at FROM forgerange.experience_participants WHERE id = :i"),
         {"i": eid},
@@ -339,12 +340,12 @@ def test_assigning_something_the_experience_does_not_offer_is_422(client, db, au
 
 def test_nothing_can_be_assigned_on_an_experience_with_no_profile(client, db, auth_as):
     _, _, eid = _teacher_and_enrolment(db, auth_as, metadata={})
-    assert _put(client, eid, assigned_level="expert").status_code == 422
+    assert _put(client, eid, assigned_level="expert").status_code == 422  # not buildable yet
 
 
 def test_clearing_the_assignment_clears_who_set_it(client, db, auth_as):
     _, _, eid = _teacher_and_enrolment(db, auth_as)
-    _put(client, eid, assigned_level="expert")
+    _put(client, eid, assigned_level="advanced_beginner")
     r = _put(client, eid, assigned_level=None)
     assert r.status_code == 200 and r.json()["assigned_level"] is None
     row = db.execute(
@@ -356,7 +357,7 @@ def test_clearing_the_assignment_clears_who_set_it(client, db, auth_as):
 
 def test_an_unrelated_update_leaves_the_assignment_alone(client, db, auth_as):
     teacher, _, eid = _teacher_and_enrolment(db, auth_as)
-    _put(client, eid, assigned_level="expert")
+    _put(client, eid, assigned_level="advanced_beginner")
     assert _put(client, eid, role="player").status_code == 200
     assert db.execute(
         text("SELECT assigned_by FROM forgerange.experience_participants WHERE id = :i"), {"i": eid}
@@ -483,3 +484,115 @@ def test_a_requirement_is_just_a_skill_and_a_level(client, db, auth_as):
     body = r.json()
     assert body["dreyfus_level"] == "competent"
     assert "min_instruction_scaffolding" not in body and "min_environment_ambiguity" not in body
+
+
+
+# --- levels the infrastructure cannot build yet are refused up front ----------------------------------------
+
+def test_a_level_that_cannot_be_built_yet_is_refused_when_the_session_starts(client, db, auth_as, play):
+    exp, _, _ = _setup(db, auth_as)
+    r = _start(client, exp, level="competent")  # needs distractor hosts: not implemented
+    assert r.status_code == 422, r.text
+    assert "cannot be provisioned" in r.json()["detail"] and "add_host" in r.json()["detail"]
+    n = db.execute(text("SELECT count(*) FROM forgerange.experience_sessions WHERE experience_id = :e"),
+                   {"e": exp.id}).scalar_one()
+    assert n == 0  # nothing was queued
+
+
+def test_the_refusal_names_the_missing_template_capability(client, db, auth_as, play):
+    exp, _, _ = _setup(db, auth_as)
+    detail = _start(client, exp, level="expert").json()["detail"]
+    assert "nftables" in detail  # the real gap in today's ubuntu-ssh
+
+
+def test_novice_and_advanced_beginner_can_be_started(client, db, auth_as, play):
+    exp, participant, _ = _setup(db, auth_as)
+    assert _start(client, exp, level="novice").status_code == 201
+
+
+def test_an_instructor_cannot_assign_a_level_that_cannot_be_built(client, db, auth_as):
+    _, _, eid = _teacher_and_enrolment(db, auth_as)
+    r = _put(client, eid, assigned_level="proficient")
+    assert r.status_code == 422 and "cannot be provisioned" in r.json()["detail"]
+    assert _put(client, eid, assigned_level="novice").status_code == 200
+
+
+def test_the_recorded_snapshot_is_what_the_engine_will_read(client, db, auth_as, play):
+    from runtime.repositories.session_repository import SessionRepository
+
+    exp, _, _ = _setup(db, auth_as)
+    sid = _start(client, exp, level="advanced_beginner").json()["session_id"]
+    framing = SessionRepository(db).get_framing(sid)
+    assert framing["level"] == "advanced_beginner" and framing["transforms"]
+    legacy = _setup(db, auth_as, metadata={})[0]
+    sid2 = _start(client, legacy).json()["session_id"]
+    assert SessionRepository(db).get_framing(sid2) is None
+
+
+# --- engine events must not leak the answer to students --------------------------------------------------------
+
+ENGINE_EVENTS = [
+    ("guest_ready", {"host": "target-01"}),
+    ("transform_applied", {"kind": "ensure_service", "params": {"port": 64322}}),
+    ("framing_applied", {"hosts": {"target-01": {"port": 64322, "banner": "secret banner"}}}),
+    ("error", {"stage": "provisioning", "detail": "sshd is not listening on 64322"}),
+]
+
+
+def _with_engine_events(db, world):
+    import json
+
+    sid, _ = _recorded_session(db, world)
+    for etype, md in ENGINE_EVENTS + [("marked_done", {})]:
+        db.execute(
+            text("INSERT INTO forgerange.session_events (session_id, event_type, actor_type, metadata_json)"
+                 " VALUES (:s, :t, 'system', CAST(:m AS jsonb))"),
+            {"s": sid, "t": etype, "m": json.dumps(md)},
+        )
+    return sid
+
+
+def test_a_student_does_not_see_the_engines_events(client, db, auth_as):
+    from .play_helpers import build_world
+
+    world = build_world(db, sessions=False)
+    sid = _with_engine_events(db, world)
+    auth_as(world.a_user)
+
+    body = client.get(f"/api/read/sessions/{sid}/completion").json()
+    kinds = {e["event_type"] for e in body["events"]}
+    from runtime.transform_engine import ENGINE_EVENT_TYPES
+
+    assert "marked_done" in kinds                      # ordinary events are still shown
+    assert not kinds & ENGINE_EVENT_TYPES              # the build internals are not
+    err = next(e for e in body["events"] if e["event_type"] == "error")
+    assert err["metadata_json"] is None                # the error is shown, its detail is not
+    assert "64322" not in str(body) and "secret banner" not in str(body)
+
+
+def test_staff_do_see_the_engines_events(client, db, auth_as):
+    from .play_helpers import build_world
+
+    world = build_world(db, sessions=False)
+    sid = _with_engine_events(db, world)
+    auth_as(world.instructor)
+
+    kinds = {e["event_type"] for e in client.get(f"/api/read/sessions/{sid}/completion").json()["events"]}
+    assert {t for t, _ in ENGINE_EVENTS} <= kinds
+
+
+
+# --- the database's closed set of event types ----------------------------------------------------------------------------
+
+def test_every_event_type_the_code_writes_is_allowed_by_the_live_constraint(db):
+    """The fakes cannot see the database's CHECK on session_events.event_type, which is how
+    the engine's event types were once missing from it. This reads the real constraint."""
+    from runtime.tests.fakes import DB_EVENT_TYPES
+    from runtime.transform_engine import ENGINE_EVENT_TYPES
+
+    definition = db.execute(text(
+        "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'session_events_event_type_check'"
+    )).scalar_one()
+    in_db = {w for w in re.findall(r"'([a-z_]+)'::text", definition)}
+    assert ENGINE_EVENT_TYPES <= in_db, f"not allowed by the database: {ENGINE_EVENT_TYPES - in_db}"
+    assert in_db == set(DB_EVENT_TYPES), "the fake's list has drifted from the database's"

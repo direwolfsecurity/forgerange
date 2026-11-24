@@ -138,6 +138,15 @@ def validate_profile(profile: dict, scales: dict) -> None:
     if not target_ids:
         raise DescriptorError("profile base must list at least one target with an id")
 
+    # The runtime names target clones by index (...-target-01, -02), so the ids
+    # must be exactly target-01, target-02, ... in order.
+    for i, t in enumerate(targets, start=1):
+        if t.get("id") != f"target-{i:02d}":
+            raise DescriptorError(
+                f"base target #{i} must have id 'target-{i:02d}' (found {t.get('id')!r}); "
+                "ids are matched to the runtime's clones by position"
+            )
+
     levels = profile.get("levels") or []
     for lvl in levels:
         if lvl not in LEVELS:

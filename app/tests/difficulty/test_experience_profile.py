@@ -237,3 +237,19 @@ def test_a_target_with_no_firewall_is_always_reachable(scales, profile):
     ok["environment_steps"]["4"] = []  # no firewall at all
     ok["environment_steps"]["5"] = [{"op": "service_port", "target": "target-01", "port": 64322}]
     assert resolve(ok, scales, perspective="offensive", level="expert")["level"] == "expert"
+
+
+# --- conventions the runtime depends on ----------------------------------------------------------
+
+def test_base_target_ids_must_be_target_nn_in_order(scales, profile):
+    # The runtime names target clones by index (…-target-01, -02), so the ids must
+    # line up or the engine could apply a transform to the wrong VM.
+    bad = copy.deepcopy(profile)
+    bad["base"]["targets"][0]["id"] = "web"
+    with pytest.raises(DescriptorError, match="target-01"):
+        validate_profile(bad, scales)
+
+    gap = copy.deepcopy(profile)
+    gap["base"]["targets"].append({"id": "target-03", "profile": "ssh_2222"})
+    with pytest.raises(DescriptorError, match="target-02"):
+        validate_profile(gap, scales)

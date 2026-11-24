@@ -130,3 +130,21 @@ def test_playing_at_a_level_earns_that_level_and_those_below_it():
 def test_only_levels_the_anchor_declares_are_earnable():
     assert eligible_levels("expert", {"competent"}) == ["competent"]
     assert eligible_levels("novice", {"expert"}) == []  # played below the only declared level
+
+
+def test_a_profiles_experience_key_must_match_its_folder(tmp_path):
+    import json
+    import shutil
+
+    from app.services.session_framing import CONFIG_ROOT
+
+    root = tmp_path / "config"
+    (root / "difficulty").mkdir(parents=True)
+    shutil.copy(CONFIG_ROOT / "difficulty" / "scales.json", root / "difficulty" / "scales.json")
+    folder = root / "experiences" / "renamed_folder"
+    folder.mkdir(parents=True)
+    profile = json.loads((CONFIG_ROOT / "experiences" / KEY / "profile.json").read_text())
+    (folder / "profile.json").write_text(json.dumps(profile))  # still says experience_key = KEY
+
+    with pytest.raises(DescriptorError, match="experience_key"):
+        load_descriptors("renamed_folder", config_root=root)

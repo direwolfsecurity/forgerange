@@ -10,6 +10,7 @@ from uuid import UUID
 from runtime.proxmox_client import ProxmoxClient
 from runtime.session_allocator import SessionAllocation, SessionAllocator
 from runtime.session_provisioner import SessionProvisioner
+from runtime.transform_engine import TransformEngine
 from runtime.uow import RuntimeUnitOfWork
 
 LOG = logging.getLogger(__name__)
@@ -65,7 +66,12 @@ class SessionWorker:
         # past the clone/configure stage. Defaults to the real provisioner.
         self.provisioner_factory = provisioner_factory or (
             lambda uow, proxmox: SessionProvisioner(
-                uow=uow, proxmox_client=proxmox, full_clone=self.full_clone
+                uow=uow,
+                proxmox_client=proxmox,
+                full_clone=self.full_clone,
+                # Applies each session's recorded difficulty transforms; a session
+                # with no recorded framing is provisioned exactly as before.
+                transform_engine=TransformEngine(),
             )
         )
 

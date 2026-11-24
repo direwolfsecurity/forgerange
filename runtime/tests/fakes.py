@@ -343,6 +343,11 @@ class FakeSessionRepository:
         # tracked here so list_stale_claims has something to check.
         self.claimed_at: dict[UUID, datetime] = {}
         self.max_concurrent_by_node: dict[UUID, int] = {}
+        # session id -> the framing snapshot recorded at start (migration 013)
+        self.framing: dict[UUID, dict] = {}
+
+    def get_framing(self, session_id):
+        return self.framing.get(session_id)
 
     def seed(
         self,
@@ -492,11 +497,24 @@ class FakeNetworkBridgeRepository:
         return 1
 
 
+# Mirrors forgerange.session_events_event_type_check (migration 014). The real
+# table rejects any other value, so the fake must too, or code that writes an
+# unlisted event type passes every fake-backed test and fails in production.
+# A DB-backed test (app/tests/anchors) keeps this list in step with the database.
+DB_EVENT_TYPES = frozenset({
+    "started", "provisioned", "marked_done", "stopped", "error",
+    "guest_ready", "guest_not_ready", "transform_applied",
+    "transform_failed", "framing_applied",
+})
+
+
 class FakeSessionEventRepository:
     def __init__(self):
         self.events: list[dict] = []
 
     def record_event(self, session_id, event_type, *, actor_type=None, metadata=None):
+        if event_type not in DB_EVENT_TYPES:
+            raise ValueError(f"event_type {event_type!r} violates session_events_event_type_check")
         record = {
             "id": uuid4(),
             "session_id": session_id,

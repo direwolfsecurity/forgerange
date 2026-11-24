@@ -44,6 +44,7 @@ from app.schemas.read.session_completion import (
     TimelineMarkerOut,
 )
 
+from runtime.transform_engine import ENGINE_EVENT_TYPES
 from runtime.evidence.engine import (
     EXT_EVIDENCE_DATA,
     EXT_SESSION,
@@ -128,6 +129,15 @@ def get_session_completion(
         {"session_id": session_id},
     ).mappings().all()
     events = [SessionEventOut.model_validate(dict(row)) for row in events_rows]
+
+    # The engine's events record what was built (a moved port, a banner), which is
+    # the answer. Staff see them; a student sees neither those events nor the
+    # detail of a provisioning error (it can name the port).
+    if not is_staff:
+        events = [e for e in events if e.event_type not in ENGINE_EVENT_TYPES]
+        for e in events:
+            if e.event_type == "error":
+                e.metadata_json = None
 
     # All versions of the experience's anchors; which ones are shown is
     # decided below, once this session's awards are known.

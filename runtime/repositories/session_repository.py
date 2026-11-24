@@ -229,6 +229,15 @@ class SessionRepository:
 
         return self._row_to_record(row)
 
+    def get_framing(self, session_id: UUID) -> dict | None:
+        """The difficulty framing recorded when the session started (migration
+        013), or None for a session with none."""
+        row = self.db.execute(
+            text("SELECT framing FROM forgerange.experience_sessions WHERE id = :id"),
+            {"id": session_id},
+        ).one_or_none()
+        return row[0] if row else None
+
     def create_queued_session(
         self,
         *,

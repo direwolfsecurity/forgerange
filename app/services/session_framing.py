@@ -68,6 +68,11 @@ def load_descriptors(key: str, *, config_root: Path = CONFIG_ROOT) -> tuple[dict
     if not path.is_file():
         raise DescriptorError(f"no profile found for '{key}'")
     profile = load_json(path)
+    if profile.get("experience_key") != key:
+        raise DescriptorError(
+            f"profile folder '{key}' declares experience_key {profile.get('experience_key')!r}; "
+            "they must match (the session records the key and the engine reloads by it)"
+        )
     scales = load_json(config_root / "difficulty" / "scales.json")
     validate_profile(profile, scales)
     return profile, scales
