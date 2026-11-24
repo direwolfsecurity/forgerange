@@ -1,6 +1,6 @@
 # Transform engine (piece D)
 
-Status: **design, 2026-11-24. Nothing here is built.** Follows
+Status: **design, 2026-11-24. Nothing here is built.** Decisions 1-4 confirmed 2026-11-24; the spike (5) approved. Follows
 `difficulty_and_perspective.md` (pieces A-C). Decided items are marked DECIDED;
 PROPOSED items need a yes. Inputs from the real node (pve18, read-only, 2026-11-24)
 are called out as FACTS.
@@ -93,8 +93,9 @@ open item that `identified_service_port_2222.json` hard-codes its answer.
 ## Template contract (the hook for piece E and for automation)
 
 For a template to be usable with transforms it must provide: `qemu-guest-agent`
-installed and enabled; the service named by its profile's `service_type`, with a
-known adapter; a cloud-init drive (for IP configuration); and be a Proxmox
+installed (the option is set on the clone by the engine); **nftables installed**; the
+service named by its profile's `service_type` **enabled and listening in the baseline**,
+with a known adapter; a cloud-init drive (for IP configuration); and be a Proxmox
 template (protected, linked-clone capable). A **template manifest** declaring this,
 and which transforms it supports, is what lets a template be validated before use
 and later be produced by a build recipe (infrastructure as code) instead of by hand.
@@ -106,12 +107,38 @@ declared capabilities (no I/O). D2 an agent executor over a fake client (tests f
 D3 the `ssh` adapter: port, banner text, firewall. D4 provisioner integration, session
 events and deployed facts. D5 `add_hosts`. D6 `noise`.
 
-## Decisions needed
+## Decisions (2026-11-24)
 
-1. Agent-based engine (as already decided) over cloud-init snippets: confirm.
-2. Distractors as full VM clones for v1, optimizing later: acceptable?
-3. `firewall` in-guest for v1, not the Proxmox firewall: acceptable?
-4. The ssh `service_banner` becomes pre-auth banner text; the version-string request in the
-   expert profile is dropped or moved to a hand-built image: which?
-5. `ubuntu-ssh` needs `qemu-guest-agent` verified (and installed if missing) before D4.
-   One cheap spike: clone it, set `agent=1`, start, see whether the agent answers, destroy it.
+1. **CONFIRMED** agent-based engine over cloud-init snippets.
+2. **CONFIRMED** distractors are full VM clones for v1; optimise later.
+3. **CONFIRMED** `firewall` is in-guest (nftables on the target) for v1. **Planned upgrade:**
+   a dedicated layer-3 device (pfSense or another open-source router/firewall) between
+   the participant and the targets, giving real segmentation. The `firewall` transform
+   is the stable contract; only its implementation changes, so descriptors do not.
+4. **CONFIRMED** the ssh `service_banner` is pre-auth banner text. The version-string request
+   is dropped from the expert level (profile now `2026-11-24.3`). Faking a version string
+   remains a hand-built-image concern.
+5. **APPROVED** the agent spike (see below).
+
+## Spike result (2026-11-24, run on pve18, VM destroyed afterwards)
+
+A linked clone of `ubuntu-ssh`, `agent=enabled=1` set on the clone, NIC on the isolated
+bridge `vmbr1_p05`, started, probed read-only, destroyed. Template 107 untouched.
+
+- **The agent works.** `qemu-guest-agent` is installed in `ubuntu-ssh` (Ubuntu 22.04.5,
+  package `1:6.2+dfsg-2ubuntu6.27`); setting `agent=enabled=1` on the clone is enough. It answered
+  **133 s** after start. That is slow because the bridge had no DHCP and cloud-init waited on the
+  network; on a real session bridge with a static cloud-init IP it should be faster, but the
+  engine must use a generous agent wait (>= 180 s) and **measure** it, not assume.
+- **The agent runs as root** and can `exec` and **`file-write` then `file-read`** (round trip
+  verified). The client has `file-read` but **no `file-write` method yet**; D2 adds one.
+- **`ssh` was inactive in the clone and nothing listened except the local resolver.** No `Port`
+  is configured (only `50-cloud-init.conf` in `sshd_config.d`). So the template does *not* start
+  sshd by itself in this configuration, yet the target profile says ssh on 2222 and the March
+  run identified it. **How ubuntu-ssh exposes its service is unexplained** (a custom unit, a
+  boot script, or something the spike's isolated network prevented). Understand this before
+  writing the ssh adapter.
+- **Neither `nft` nor `iptables` is installed.** The in-guest `firewall` transform has nothing
+  to drive. The template contract must require one (nftables), baked into the template, because
+  installing it at deploy time would need internet access on an isolated segment.
+

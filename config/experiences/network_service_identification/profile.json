@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "object_type": "experience_profile",
-  "version": "2026-11-24.2",
+  "version": "2026-11-24.3",
   "experience_key": "network_service_identification",
   "skill": "attack.enterprise.t1046.network_service_discovery",
   "description": "One experience for every level and (later) perspective. The level selects an environment transform set and an instruction set; nothing is authored per level beyond the steps below. DESIGN ONLY: the transform engine that applies these after cloning is not built, and runtime/config_loader.py still reads experience.json.",
@@ -43,7 +43,7 @@
         {"action": "drop", "proto": "icmp"},
         {"action": "drop", "proto": "tcp", "except_ports": [64322]}
       ]},
-      {"op": "service_banner", "target": "target-01", "banner": "SSH-2.0-OpenSSH_6.6.1"},
+      {"op": "service_banner", "target": "target-01", "banner": "Authorized users only. Activity on this system is monitored."},
       {"op": "noise", "kind": "background_traffic", "rate": 20}
     ]
   },
