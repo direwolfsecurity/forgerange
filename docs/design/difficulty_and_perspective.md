@@ -107,7 +107,8 @@ red. Until it exists an experience simply does not list those perspectives.
   `app/tests/difficulty/`.
 - Transform vocabulary (the contract the engine will implement): `service_port`,
   `service_banner`, `add_hosts`, `firewall`, `noise`. Later ops on the same target
-  override earlier ones.
+  override earlier ones, and a later `firewall` replaces any earlier one. Resolving
+  refuses a level whose final firewall would block its own target's service port.
 - `runtime/config_loader.py` does **not** read these yet and `experience.json` is
   unchanged: nothing here is deployed until the transform engine (piece D) exists.
 

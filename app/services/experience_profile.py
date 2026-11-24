@@ -122,6 +122,9 @@ def _validate_transform(t: Any, target_ids: set[str]) -> None:
                 raise DescriptorError("each firewall rule needs an action of 'allow' or 'drop'")
             if not isinstance(rule.get("proto"), str) or not rule["proto"]:
                 raise DescriptorError("each firewall rule needs a proto")
+            ports = rule.get("except_ports", [])
+            if not isinstance(ports, list) or not all(_is_int(x) for x in ports):
+                raise DescriptorError("firewall 'except_ports' must be a list of integers")
 
 
 def validate_profile(profile: dict, scales: dict) -> None:
@@ -217,6 +220,8 @@ def resolve(profile: dict, scales: dict, *, perspective: str, level: str) -> dic
     for s in range(1, e_step + 1):
         transforms.extend(copy.deepcopy(profile["environment_steps"][str(s)]))
 
+    _check_reachable(transforms, level)
+
     instruction = copy.deepcopy(profile["instructions"][perspective][str(i_step)])
     instruction.setdefault("hints", False)
 
@@ -237,6 +242,35 @@ def resolve(profile: dict, scales: dict, *, perspective: str, level: str) -> dic
     canonical = json.dumps(snapshot, sort_keys=True, separators=(",", ":"))
     snapshot["descriptor_hash"] = hashlib.sha256(canonical.encode()).hexdigest()
     return snapshot
+
+
+def _check_reachable(transforms: list[dict], level: str) -> None:
+    """The final firewall must still let the final service port through.
+
+    Transforms apply in order: a later service_port for a target replaces an
+    earlier one, and a later firewall replaces any earlier firewall. A level
+    whose firewall would block its own target is a broken descriptor, not a hard
+    level, so it is refused when resolved.
+    """
+    ports: dict[str, int] = {}
+    rules: list[dict] | None = None
+    for t in transforms:
+        if t["op"] == "service_port":
+            ports[t["target"]] = t["port"]
+        elif t["op"] == "firewall":
+            rules = t["rules"]
+    for target, port in ports.items():
+        for rule in rules or []:
+            if (
+                rule["action"] == "drop"
+                and rule["proto"] == "tcp"
+                and port not in rule.get("except_ports", [])
+            ):
+                raise DescriptorError(
+                    f"at level '{level}' the firewall would block {target}'s service on "
+                    f"port {port}; a later 'firewall' transform replaces an earlier one, "
+                    "so add one that allows it"
+                )
 
 
 def render_instruction(instruction: dict, variables: dict[str, str]) -> str:

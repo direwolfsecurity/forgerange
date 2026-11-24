@@ -204,3 +204,36 @@ def test_firewall_transforms_are_validated_like_the_rest(scales, profile, op, ma
     bad["environment_steps"]["4"].append(op)
     with pytest.raises(DescriptorError, match=match):
         validate_profile(bad, scales)
+
+
+# --- the target must stay reachable at every level -------------------------------------------
+
+def test_every_shipped_level_keeps_the_target_reachable(scales, profile):
+    # Resolving validates reachability: a firewall must not block the final service port.
+    for lvl in LEVELS:
+        resolve(profile, scales, perspective="offensive", level=lvl)
+
+
+def test_a_firewall_that_blocks_the_final_service_port_is_refused(scales, profile):
+    bad = copy.deepcopy(profile)
+    bad["environment_steps"]["5"] = [
+        {"op": "service_port", "target": "target-01", "port": 64322},  # firewall (step 4) allows only 2222
+    ]
+    with pytest.raises(DescriptorError, match="64322"):
+        resolve(bad, scales, perspective="offensive", level="expert")
+
+
+def test_a_later_firewall_replaces_an_earlier_one(scales, profile):
+    ok = copy.deepcopy(profile)
+    ok["environment_steps"]["5"] = [
+        {"op": "service_port", "target": "target-01", "port": 64322},
+        {"op": "firewall", "rules": [{"action": "drop", "proto": "tcp", "except_ports": [64322]}]},
+    ]
+    assert resolve(ok, scales, perspective="offensive", level="expert")["level"] == "expert"
+
+
+def test_a_target_with_no_firewall_is_always_reachable(scales, profile):
+    ok = copy.deepcopy(profile)
+    ok["environment_steps"]["4"] = []  # no firewall at all
+    ok["environment_steps"]["5"] = [{"op": "service_port", "target": "target-01", "port": 64322}]
+    assert resolve(ok, scales, perspective="offensive", level="expert")["level"] == "expert"
