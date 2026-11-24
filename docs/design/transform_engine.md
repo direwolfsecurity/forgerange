@@ -135,9 +135,24 @@ then verify the effective config AND the listening sockets) and `apply_firewall`
 table, never `flush ruleset`, checked with `nft -c` before loading, refuses rules that would block
 the service port). Both are tested only against a fake executor.
 
-**Only a real guest can confirm:** the exact output of `cloud-init status --wait`, that unmasking and
-restarting sshd behaves as modelled, and the real `ss` / `sshd -T` / `nft list` formats. The firewall
-cannot be exercised on `ubuntu-ssh` until nftables is in the template.
+**Third spike, 2026-11-24 (real executor + real adapter on a throwaway clone of `ubuntu-ssh`, destroyed after):**
+
+- `wait_for_agent`: 133 s, the same as both earlier spikes, so that timing is reproducible.
+- `wait_until_settled`: returned `error` after 18 s. Real `cloud-init status --wait` output is a row of
+  progress dots followed by `status: error`; the parser handled it. The error recurs on the
+  isolated, DHCP-less bridge; whether it is network-related is still unconfirmed.
+- `ensure_service(2222, banner)`: sshd came up from the masked baseline; only sshd on 2222 (v4 and
+  v6) plus the local resolver listened; `active` and `enabled`; a real ssh client saw the banner text.
+- Idempotent: a re-run returned identical facts.
+- Moving to 64322 with no banner: only 64322 listened (new pid), nothing on 22 or 2222; effective config
+  `port 64322`, `banner none`.
+- A deliberately bad drop-in was rejected by `sshd -t` and the adapter refused **before** restarting;
+  sshd stayed up on 64322.
+- `apply_firewall` refused with the real message "nftables is not installed in this template".
+
+**Not yet exercised on a real guest:** the firewall itself (no nftables in the template), noise,
+add_hosts, and boot on a real session bridge with a static cloud-init IP (so the settle behaviour
+with a working network is unseen). A moved-away banner file stays on disk but is no longer referenced.
 
 ## Decisions (2026-11-24)
 
