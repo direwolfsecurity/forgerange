@@ -154,6 +154,34 @@ the service port). Both are tested only against a fake executor.
 add_hosts, and boot on a real session bridge with a static cloud-init IP (so the settle behaviour
 with a working network is unseen). A moved-away banner file stays on disk but is no longer referenced.
 
+**D4 built 2026-11-24 (migration 014 unapplied):** `runtime/transform_engine.py` and its wiring.
+
+- `SessionProvisioner(transform_engine=...)`: `prepare()` runs **before any VM is cloned** (an impossible
+  level costs nothing); `apply()` runs after the VMs start and before the sensor. The default worker
+  provisioner is wired with the engine; a session with no recorded framing is provisioned as before.
+- Driven by the session's **recorded** framing snapshot (immutable), not the profile files.
+- The agent and boot are gated per guest (`guest_ready` records the cloud-init state); each step records
+  an event; a final `framing_applied` event carries the **deployed facts** (per target: VM, IP, port,
+  banner, listening sockets). Every event is **committed as written**: the provisioner's failure path
+  rolls back, which would erase the evidence of why a build failed. Failures use the existing `error`
+  event type.
+- **Levels buildable today: 1 and 2 only.** 3 needs distractor hosts (D5); 4 also needs nftables in the
+  template; 5 also needs `noise` (D6) and curl. `POST /api/sessions/` and the instructor assignment
+  refuse a level the infrastructure cannot build yet, with the reasons, before anything is queued.
+- `ConfigLoader` takes an experience's infrastructure from its profile's `base` block (one source of
+  truth); base target ids must be `target-01..` in order, and a profile's `experience_key` must match
+  its folder.
+- **Spoiler rule:** engine events contain the answer (a moved port, a banner). The completion report
+  hides them from students and blanks an `error` event's detail; staff see everything.
+- **Found by a database-backed test, invisible to every fake-backed one:** `session_events.event_type`
+  is a closed CHECK set, so the engine's event types would all have been rejected in production.
+  Migration 014 widens it; the test fakes now enforce the same set, and a live-constraint test keeps
+  them in step.
+- Cost: provisioning now waits for the agent and boot (about 2-3 minutes measured, up to 8 in the worst
+  case) per target.
+- Not yet run end to end: the worker is not enabled, and a full session (sensor, mirrors, three VMs)
+  has not been provisioned with the engine in the loop.
+
 ## Decisions (2026-11-24)
 
 1. **CONFIRMED** agent-based engine over cloud-init snippets.
