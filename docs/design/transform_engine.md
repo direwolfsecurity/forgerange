@@ -132,12 +132,18 @@ bridge `vmbr1_p05`, started, probed read-only, destroyed. Template 107 untouched
   engine must use a generous agent wait (>= 180 s) and **measure** it, not assume.
 - **The agent runs as root** and can `exec` and **`file-write` then `file-read`** (round trip
   verified). The client has `file-read` but **no `file-write` method yet**; D2 adds one.
-- **`ssh` was inactive in the clone and nothing listened except the local resolver.** No `Port`
-  is configured (only `50-cloud-init.conf` in `sshd_config.d`). So the template does *not* start
-  sshd by itself in this configuration, yet the target profile says ssh on 2222 and the March
-  run identified it. **How ubuntu-ssh exposes its service is unexplained** (a custom unit, a
-  boot script, or something the spike's isolated network prevented). Understand this before
-  writing the ssh adapter.
+- **sshd is deliberately off in the baseline** (second spike). `ssh.service` is **masked** and
+  `ssh.socket` disabled; host keys exist (regenerated at first boot); `sshd -t` only complains
+  about the missing `/run/sshd`, which is normal for a never-started service. No `Port` is
+  configured and nothing in the template mentions 2222. So the baseline ships its service
+  switched off, and **the engine's service step must unmask, configure and start it**, never
+  assume it is running. (How the March run had ssh on 2222 is not explained by this
+  template; it may have been rebuilt since. Ask the template's author.)
+- **The agent answers before boot has finished.** It answered at ~128 s uptime while
+  `cloud-init` was still `running`, and cloud-init later reported `error` (possibly just the
+  isolated, DHCP-less bridge; unconfirmed). The engine needs a **readiness gate** after the
+  agent answers (bounded wait for boot to settle), and must not treat a cloud-init `error` as
+  fatal on its own: the per-transform postconditions are what decide.
 - **Neither `nft` nor `iptables` is installed.** The in-guest `firewall` transform has nothing
   to drive. The template contract must require one (nftables), baked into the template, because
   installing it at deploy time would need internet access on an isolated segment.
