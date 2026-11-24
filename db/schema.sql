@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 3igvcfOzC6keZSj8rM1NgMBmaOCNrhLdTwl2kbTfLR1NepmFhMykLcSb5BP2I4d
+\restrict 6xS8LxT56y0TFsfhrpHmX3QU8zrXnrAhvY165aNqeJeaBeXWbpi6KFGAvi94vCi
 
 -- Dumped from database version 16.14 (Ubuntu 16.14-0ubuntu0.24.04.1)
 -- Dumped by pg_dump version 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
@@ -1071,7 +1071,7 @@ CREATE TABLE forgerange.session_events (
     occurred_at timestamp with time zone DEFAULT now() NOT NULL,
     metadata_json jsonb,
     CONSTRAINT session_events_actor_type_check CHECK (((actor_type IS NULL) OR (actor_type = ANY (ARRAY['participant'::text, 'instructor'::text, 'timeout'::text, 'system'::text])))),
-    CONSTRAINT session_events_event_type_check CHECK ((event_type = ANY (ARRAY['started'::text, 'provisioned'::text, 'marked_done'::text, 'stopped'::text, 'error'::text])))
+    CONSTRAINT session_events_event_type_check CHECK ((event_type = ANY (ARRAY['started'::text, 'provisioned'::text, 'marked_done'::text, 'stopped'::text, 'error'::text, 'guest_ready'::text, 'guest_not_ready'::text, 'transform_applied'::text, 'transform_failed'::text, 'framing_applied'::text])))
 );
 
 
@@ -4166,5 +4166,5 @@ ALTER TABLE ONLY purser.xapi_mapping_event
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 3igvcfOzC6keZSj8rM1NgMBmaOCNrhLdTwl2kbTfLR1NepmFhMykLcSb5BP2I4d
+\unrestrict 6xS8LxT56y0TFsfhrpHmX3QU8zrXnrAhvY165aNqeJeaBeXWbpi6KFGAvi94vCi
 
