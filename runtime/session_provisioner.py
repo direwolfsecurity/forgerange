@@ -14,6 +14,27 @@ from runtime.session_teardown import SessionTeardownService
 from runtime.traffic_mirror import TrafficMirrorManager
 from runtime.zeek_provisioner import ZeekProvisioner, ZeekSSHConfig
 
+
+def _sensor_ssh_password() -> str:
+    """Password for the Zeek sensor template's SSH user.
+
+    Read from FORGERANGE_SENSOR_SSH_PASSWORD (set it in .env), so the
+    password is never in the code.
+    """
+    import os
+
+    from dotenv import load_dotenv
+
+    load_dotenv()
+    password = os.environ.get("FORGERANGE_SENSOR_SSH_PASSWORD", "")
+    if not password:
+        raise RuntimeError(
+            "FORGERANGE_SENSOR_SSH_PASSWORD is not set. Add the Zeek sensor "
+            "template's SSH password to .env (see .env.example)."
+        )
+    return password
+
+
 LOG = logging.getLogger(__name__)
 
 
@@ -639,7 +660,7 @@ class SessionProvisioner:
             ssh_config=ZeekSSHConfig(
                 host="",
                 username="sadmin",
-                password="REMOVED",
+                password=_sensor_ssh_password(),
             ),
         )
 
@@ -666,7 +687,7 @@ class SessionProvisioner:
             ssh_config=ZeekSSHConfig(
                 host=sensor_management_ip,
                 username="sadmin",
-                password="REMOVED",
+                password=_sensor_ssh_password(),
             ),
         )
 

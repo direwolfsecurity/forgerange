@@ -52,3 +52,13 @@ Maintained by Tim Rosenberg — Dire Wolf Security / ForgeRange Project.
 
 Use it, change it, even in something you sell. Two conditions: credit "Dire Wolf Security / Tim Rosenberg",
 and release your changed version under the same license so it stays free for the next person.
+
+## About Dire Wolf Security
+
+Dire Wolf Security is a **fictional company**, made up for teaching. It is not a registered business.
+It sells nothing, offers no services and is not tied to any school, employer or real company.
+Any resemblance to a real organization is a coincidence.
+
+The content is real, though: written by Tim Rosenberg, free to use, copy and change.
+
+Views are my own (Tim Rosenberg), not those of any school, employer or other organization.
