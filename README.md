@@ -43,4 +43,12 @@ database-first schema workflow.
 
 ---
 
-Maintained by Tim Rosenberg — Dire Wolf Security / ForgeRange Project. MIT License.
+Maintained by Tim Rosenberg — Dire Wolf Security / ForgeRange Project.
+
+## License
+
+- **Code:** [AGPL-3.0](LICENSE-CODE). If you run a changed ForgeRange as a service for other people, you must offer them your changed source too.
+- **Docs and design specs:** [CC BY-SA 4.0](LICENSE).
+
+Use it, change it, even in something you sell. Two conditions: credit "Dire Wolf Security / Tim Rosenberg",
+and release your changed version under the same license so it stays free for the next person.
