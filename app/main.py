@@ -50,6 +50,7 @@ from app.routes.anchor_context_requirements import router as anchor_context_requ
 from app.routes.read import sensors
 from app.routes.sensors import router as sensors_write_router
 from app.routes.read.dimensions import router as read_dimensions_router
+from app.routes.range_assets import router as range_assets_router
 
 
 
@@ -128,6 +129,7 @@ app.include_router(experience_validation_router)
 app.include_router(experiences_lifecycle_router)
 app.include_router(authoring_frameworks_router)
 app.include_router(read_frameworks.router)
+app.include_router(range_assets_router)
 
 # ----------------------------------------
 # HEALTH

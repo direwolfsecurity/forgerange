@@ -146,6 +146,32 @@ Clear the `session` cookie.
 
 ---
 
+## 5a. Range Assets (inventory)
+
+**Base route:** `/api/range/assets`
+
+The devices the range is built from (core switch, edge routers, seat
+firewalls, grey and white cell servers, Proxmox hosts) and how to reach them.
+Descriptive only: nothing here logs in to or changes a device. There is no
+password field; unknown fields are refused, and free text that looks like a
+password or hash is refused. Migration `015_range_assets.sql`.
+
+**Authorization**
+
+* `platform:admin` (the range belongs to no org)
+
+**Endpoints**
+
+* GET `/api/range/assets` — list, filters `zone`, `kind`, `status`, `q`
+* POST `/api/range/assets` — create
+* GET `/api/range/assets/{asset_id}` — one asset
+* PUT `/api/range/assets/{asset_id}` — partial update (send only changed fields)
+* DELETE `/api/range/assets/{asset_id}` — remove the record (never touches the device)
+* POST `/api/range/assets/import` — `{csv, apply}`; upsert by name, preview unless `apply`, all-or-nothing
+* GET `/api/range/assets/export.csv` — the whole inventory in the import format
+
+---
+
 ## 6. Events / Experiences
 
 **Base route:** `/api/events`

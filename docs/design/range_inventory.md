@@ -1,0 +1,71 @@
+# Range inventory (range management, step 1)
+
+Status 2026-11-30: built (branch `claude/project-thread-vn7zs7`), migration
+015 not applied anywhere yet.
+
+## What it is
+
+The first range-management piece of ForgeRange: one table,
+`forgerange.range_assets`, that lists every device the range is built from
+and how to reach it. The core switch, the edge routers, the seat firewalls,
+the grey and white cell servers, the Proxmox hosts.
+
+- Page: `/admin/range` ("Range Inventory" in the admin sidebar).
+- API: `/api/range/assets` (see the API spec, section 5a).
+- Who: platform admin only. The range belongs to no org.
+- It describes devices. It never logs in to one, changes one, or probes one.
+
+It is separate from `proxmox_nodes` / `proxmox_vms`, which are what the
+runtime provisions. A Proxmox host can be in both: here as a described
+device, there as a node ForgeRange controls.
+
+## No passwords, by design
+
+- The table has no password column.
+- Every request schema forbids unknown fields, so `"password": ...` is a 422,
+  not silently dropped. A CSV with a `password` column is refused.
+- Free text (role, notes, labels, ...) is refused when it looks like
+  `password: x`, `secret=x`, `token: x`, `enable secret 5 ...` or a crypt
+  hash (`$1$...`). Plain sentences that mention passwords are fine.
+- Login *usernames* are kept (`login_user`), because the SSH config and the
+  build guides need them.
+
+## Real addresses stay out of git
+
+The repo will be public (AGPL). Real addresses (especially the school
+networks the Firepower management interfaces sit on) live only in the
+database and in a private CSV. `config/range_assets.example.csv` is the
+committed format, with documentation addresses (192.0.2.x) for anything
+that is not already in the public range plan. `*.local.csv` is gitignored.
+
+## CSV import and export
+
+- Import is by name: new names are added, known names are replaced with
+  the file's values, names not in the file are left alone (no deletes).
+- The page always previews first (`apply: false`). Any bad row blocks the
+  whole import, and errors name the file line.
+- `addresses` is one cell: `ADDRESS [vlan N] [LABEL]; ...`.
+- Export writes the same format, so export, edit, import round-trips.
+
+## Next: live status (not built)
+
+Each asset has three "how other tools name it" columns, so status can be
+joined by name instead of guessed by IP:
+
+| Column | Source | What it would show |
+|---|---|---|
+| `oxidized_name` | Oxidized facade `GET /v1/status` (range `assets/white/oxidized/docs/api.md`), token scope `config` | Last backup result and time, "late", a link to the newest diff |
+| `check_name` | core-check (range `assets/white/core-check/`) | OK / DEGRADED / DOWN / PENDING per asset |
+| `greyctl_name` | greyctl API (range `assets/white/control/`), token scope `exercise` | Overlay/team ownership, snapshot state |
+
+Rules for that step, from the range design:
+
+- URLs and tokens come from `.env` settings (for example
+  `FORGERANGE_OXIDIZED_URL`, `FORGERANGE_OXIDIZED_TOKEN`), never hardcoded,
+  because production ForgeRange is multi-NIC and its address is not fixed.
+- The backend polls and caches; the browser never talks to those tools.
+  This follows the console proxy and the frontend audit's real-time rule.
+- core-check is a CLI board today. It needs a `--json` output (or a small
+  HTTP wrapper) before ForgeRange can read it.
+- A status read must never fail the inventory page: an unreachable tool
+  shows "unknown", not an error.
