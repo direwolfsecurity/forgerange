@@ -14,6 +14,7 @@ Where the project stands is recorded in the living record at the bottom of `docs
 - `runtime/` — the provisioning/orchestration stack (Proxmox cloning, network bridges, Zeek sensor bring-up, traffic mirroring, session allocation, the session queue worker, reconciler, teardown, completion) and `runtime/evidence/` (evidence engine). Standalone Python, invoked by scripts and by `app/routes/provision.py` / `app/routes/sessions.py`. Tests in `runtime/tests/` (run from the repo root: `python -m pytest runtime/tests`).
 - `frontend/` — Next.js 16 (App Router, React 19, Tailwind v4, shadcn/ui). The only frontend. A structural restart is planned — see `docs/frontend_audit_2026-11.md` before doing frontend work.
 - `config/` — JSON descriptors for infra (targets, sensors, networks, participants), experiences, anchors, evidence schemas. Loaded by `runtime/config_loader.py`.
+- Lab renderer — `app/services/lab_render.py`, `lab_seed.py`, `pcap_writer.py`, `pcap_generators.py`; example labs in `config/labs/`; `scripts/render_lab.py` renders without a server. Per-student copies, flags and PCAPs from a keyed seed; no Scapy (GPL-2.0). Design: `docs/design/lab_renderer.md`.
 - `docs/` — the authoritative design specs. `forge_range_authoring_contract.md` (lifecycle law), `ForgeRange_v2_API_spec.md`, `capability_resolution_policy_adapter_reference_forge_range.md` are the ones worth reading before non-trivial work.
 - `scripts/` — the assertion harness (see below).
 - `db/` — schema management: `db/schema.sql`, numbered SQL in `db/migrations/`, `db/apply.sh` (see "Database").

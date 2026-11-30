@@ -112,3 +112,7 @@ backend/.pytest_cache/
 
 # Private range inventory files (real addresses). Only *.example.csv is committed.
 *.local.csv
+
+# Lab renderer: per-student answer keys and class lists never go in git
+answer-key.json
+class-list*.csv
