@@ -109,3 +109,6 @@ backend/.pytest_cache/
 
 # previous frontend build kept by scripts/deploy_0c.sh
 /.frontend-pre0c/
+
+# Private range inventory files (real addresses). Only *.example.csv is committed.
+*.local.csv

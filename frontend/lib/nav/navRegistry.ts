@@ -492,6 +492,17 @@ const ALL_NAV_ITEMS: NavItem[] = [
   route: () => "/admin/proxmox",
 },
 {
+  id: "admin.range",
+  label: "Range Inventory",
+  icon: "network",
+  group: "admin",
+  placement: "sidebar",
+  order: 55,
+  scope: "global",
+  requiredCapabilities: ["platform:admin"],
+  route: () => "/admin/range",
+},
+{
   id: "admin.events",
     planned: true,
   label: "Events",

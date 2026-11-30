@@ -74,6 +74,9 @@ from .skills_progress_state import SkillProgressState
 # Event <-> Team enrollment (depends on Event + Team, imported above)
 from .event_team import EventTeam
 
+# Range asset inventory (standalone, no relationships)
+from .range_asset import RangeAsset  # noqa: F401
+
 
 
 __all__ = [
@@ -104,4 +107,3 @@ __all__ = [
     "ExperienceAssignment",
     "Dimension",
 ]
-

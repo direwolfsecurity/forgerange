@@ -1,0 +1,23 @@
+# Example range inventory for the ForgeRange Range Inventory page (Import CSV).
+# Copy it to a name ending in .local.csv (git ignores those), put in your
+# own devices, then import it. NEVER put passwords in this file: the import
+# refuses anything that looks like a password or a password hash.
+#
+# Columns (only name, kind and zone are required):
+#   kind:   switch router firewall hypervisor vm container pi appliance other
+#   zone:   core grey white red seat targets city infrastructure
+#   status: planned building built verified not_deployed retired
+#   addresses: every address, separated by ";": address, then "vlan N", then a label
+#   oxidized_name / check_name / greyctl_name: the device's name in those tools
+#
+# The addresses below follow the Dire Wolf range plan (direwolfsecurity/range).
+# The seat firewall management addresses are documentation addresses
+# (192.0.2.x): use your own.
+name,kind,zone,role,platform,mgmt_address,addresses,seat_network,host,login_user,ssh_alias,build_guide,status,oxidized_name,check_name,greyctl_name,notes
+core,switch,core,"L3 core switch: gateway for every shared VLAN",Catalyst 3750v2-48PS,172.16.12.254,172.16.11.254 vlan 110 GREY; 172.16.12.254 vlan 120 WHITECELL; 172.16.13.254 vlan 130 REDCELL,,physical,dwadmin,core,network/devices/core/,built,core,,,SSH only from WHITECELL. Needs the old-crypto SSH options.
+edge-1,router,core,Edge router for seat firewalls 201-207,Cisco 2811 + NM-16ESW,192.168.31.1,192.168.31.1 vlan 310 TRANSIT-1,,physical,dwadmin,edge-1,network/devices/edge-1/,built,edge-1,,,
+edge-2,router,core,Edge router for seat firewalls 101-109,Cisco 2811 + NM-16ESW,192.168.32.1,192.168.32.1 vlan 320 TRANSIT-2,,physical,dwadmin,edge-2,network/devices/edge-2/,built,edge-2,,,
+resolver,container,grey,"Public resolver, the range's 8.8.8.8",Ubuntu 24.04 LXC,172.16.11.10,172.16.11.10 vlan 110 GREY,,pve5,root,resolver,assets/grey/root-dns/,verified,,resolver,,
+control,vm,white,greyctl range control + API for ForgeRange,Ubuntu 24.04,172.16.12.40,172.16.12.40 vlan 120 WHITECELL,,pve5,,control,assets/white/control/,planned,,,control,
+fp-101,firewall,seat,Seat firewall for 192.168.101.0/24,Cisco Firepower (ASA code),192.0.2.101,,192.168.101.0/24,physical,,,,built,fp-101,,,Outside gateway 192.168.101.254 on edge-2.
+fp-111,firewall,seat,Spare seat firewall,Cisco Firepower (ASA code),192.0.2.111,,192.168.111.0/24,physical,,,,not_deployed,fp-111,,,Not deployed: its seat network is off the game network.
