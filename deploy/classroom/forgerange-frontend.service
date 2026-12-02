@@ -1,0 +1,23 @@
+# ForgeRange web pages (Next.js, built into frontend/.next). Listens on this
+# box only; nginx is the door. Installed by deploy/classroom/install.sh.
+[Unit]
+Description=ForgeRange web pages (Next.js)
+After=network.target forgerange.service
+
+[Service]
+User=forgerange
+Group=forgerange
+WorkingDirectory=/opt/forgerange/frontend
+Environment="PATH=/opt/node/bin:/usr/bin:/bin"
+Environment="NODE_ENV=production"
+Environment="NEXT_TELEMETRY_DISABLED=1"
+ExecStart=/opt/node/bin/node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3000
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

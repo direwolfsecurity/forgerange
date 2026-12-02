@@ -35,5 +35,10 @@ pg_dump "$POSTGRES_URL" --schema-only --no-owner --no-privileges \
   -n public -n purser -n forgerange > db/schema.sql
 ```
 
+Then write the name of the newest migration that schema.sql now contains into
+`db/BASELINE`. `db/fresh_install.sh` (used for brand-new databases, e.g. by
+`deploy/classroom/install.sh`) loads schema.sql and marks every migration up to
+BASELINE as applied, so a stale BASELINE would replay a migration twice.
+
 Do **not** regenerate `app/models/` — those models are hand-written and
 conform to the DB. `sqlacodegen` is a drift-checker only, never a source.

@@ -1,0 +1,167 @@
+# ForgeRange on one classroom server
+
+Everything ForgeRange needs on **one** Ubuntu 24.04 server: PostgreSQL, the backend, the web pages, and nginx as the
+only way in (ports 80 and 443). No Docker. Analytics (the Yet Analytics LRS and Grafana) is not installed; it is an
+option for later.
+
+A development or research setup can still split these over three servers. This guide is the small version for a
+classroom.
+
+License: CC BY-SA 4.0 for this guide, AGPL-3.0 for the code. Dire Wolf Security.
+
+## What you get
+
+| Piece | Where | Who can reach it |
+|---|---|---|
+| nginx | ports 80 and 443 on every card | everyone allowed by your firewalls |
+| Web pages (Next.js) | 127.0.0.1:3000, `forgerange-frontend.service` | nginx only |
+| Backend (FastAPI) | 127.0.0.1:8000, `forgerange.service` | nginx only (`/api/`, `/uploads/`) |
+| PostgreSQL 16 | 127.0.0.1:5432, database and role `forgerange` | this server only |
+
+The pages and the API are **one site**, so logins work on whichever address a person uses.
+
+## 1. The server
+
+| What | Value |
+|---|---|
+| VM | Ubuntu Server 24.04 on pve5. 2 cores, 4 GB RAM (building the web pages needs it), 24 GB disk |
+| 1st card (`ens18`) | Infrastructure network, **10.10.35.7**. Default route. Reaches Proxmox (10.10.35.x) and the Firepower management addresses (10.12.12.x) |
+| 2nd card (`ens19`) | WHITECELL, VLAN 120 on `vmbr1`, **172.16.12.20**. Reaches greyctl (.40), the Oxidized API (.50) and the core-check targets, which only answer WHITECELL |
+| Internet on the 1st card | For `apt`, `pip`, `npm` and the Node.js download |
+
+Same layout as the Oxidized server (`range` repo, `assets/white/oxidized/`). In `/etc/netplan/50-cloud-init.yaml`:
+
+```yaml
+network:
+  version: 2
+  ethernets:
+    ens18:                          # 1st card: infrastructure network
+      addresses: [10.10.35.7/24]
+      routes:
+        - to: default
+          via: <INFRA_GATEWAY>
+      nameservers:
+        addresses: [<INFRA_DNS>]
+    ens19:                          # 2nd card: WHITECELL, VLAN 120
+      addresses: [172.16.12.20/24]
+      routes:                       # only the range goes this way
+        - to: 172.16.0.0/12
+          via: 172.16.12.254
+        - to: 192.168.31.0/24
+          via: 172.16.12.254
+        - to: 192.168.32.0/24
+          via: 172.16.12.254
+```
+
+```bash
+sudo chmod 600 /etc/netplan/50-cloud-init.yaml
+sudo netplan apply
+ip route get 172.16.12.40      # should say "dev ens19"
+```
+
+**Never turn on IP forwarding on this server.** It must not become a path between the range and the building network.
+
+**The firewall hole for players:** let 10.12.12.0/24 reach **10.10.35.7 on TCP 80 and 443 only**. Players then open
+`https://10.10.35.7/` to see their profile and their team.
+
+## 2. A certificate from ca.lab
+
+On the CA server (`range` repo, `assets/grey/ca/`):
+
+```bash
+sudo bash install.sh --issue forgerange --san 10.10.35.7 --san 172.16.12.20 --days 365 --go
+```
+
+Copy `/root/direwolf-ca-issued/forgerange/forgerange.crt` and `forgerange.key` to the ForgeRange server (for example
+into `/root/`), then delete them from the CA. Write the end date down: a hand-made certificate does not renew itself.
+
+Every browser that opens ForgeRange must trust the range root once. Students download it from `http://ca.lab/` (or
+you hand it out) and import it into "Trusted Root Certification Authorities" (Current User) on Windows.
+
+## 3. Install
+
+```bash
+sudo apt install -y git
+sudo git clone https://github.com/direwolfsecurity/forgerange.git /opt/forgerange
+cd /opt/forgerange
+
+# Dry run: shows every step, changes nothing.
+sudo bash deploy/classroom/install.sh --single-org "Dire Wolf Security" \
+     --cert /root/forgerange.crt --key /root/forgerange.key
+
+# Do it.
+sudo bash deploy/classroom/install.sh --go --single-org "Dire Wolf Security" \
+     --cert /root/forgerange.crt --key /root/forgerange.key
+```
+
+It takes a few minutes (most of it is building the web pages). It:
+
+1. installs PostgreSQL, nginx and Python from Ubuntu, and Node.js 22 into `/opt/node` (checksum checked)
+2. makes the `forgerange` service user and gives it `/opt/forgerange`
+3. writes `/opt/forgerange/.env` with a new database password, JWT secret and encryption key. They are made on this
+   server, are readable only by `forgerange`, and are never printed. **Never copy `.env` into git or to another server.**
+4. creates the database and loads the schema (`db/fresh_install.sh`), or, on an existing database, applies only new
+   migrations (`db/apply.sh`)
+5. creates the one organization (single-org) and records it in `.env`
+6. builds the web pages and starts both services
+7. sets up nginx: HTTPS on 443, and port 80 redirects to it
+
+Without `--cert`/`--key` it serves plain HTTP on port 80. Logins then cross the network readable, so use that only
+for a first test.
+
+`--firewall` also turns on ufw: 80/443 open, SSH only from 10.10.35.0/24 and 172.16.12.0/24 (change with
+`--ssh-from "NETS"`). Check that your own SSH comes from one of those before you use it.
+
+### Your first login
+
+```bash
+cd /opt/forgerange
+sudo -u forgerange venv/bin/python scripts/create_user.py tim
+```
+
+It asks for the password twice, at least 12 characters, and never takes it on the command line. The first login is
+a `super_admin`. Add `--role instructor` for another teacher.
+
+## Single-org or multi-org
+
+ForgeRange is built for many organizations on one server (a hosted range, a datacenter). A classroom has one.
+
+| | `--single-org "NAME"` | (default) multi-org |
+|---|---|---|
+| Organizations | One, made by the installer | As many as you create |
+| `.env` | `FORGERANGE_ORG_MODE=single`, `FORGERANGE_ORG_ID=<its id>` | `FORGERANGE_ORG_MODE` unset (multi) |
+| New logins | Go into the one organization | You choose the organization |
+
+Changing the mode later is an `.env` edit plus a restart. Going from single to multi is safe; going from multi to
+single is only sensible while there is one organization.
+
+## Updating
+
+```bash
+cd /opt/forgerange
+sudo -u forgerange git pull
+sudo bash deploy/classroom/install.sh --go --cert /root/forgerange.crt --key /root/forgerange.key
+```
+
+The installer is safe to run again: it keeps `.env` and the data, applies new migrations, rebuilds the pages and
+restarts the services. (`--single-org` is remembered in `.env`; you do not have to give it again.)
+
+## Check it
+
+```bash
+systemctl status forgerange forgerange-frontend nginx postgresql
+curl -s http://127.0.0.1:8000/health          # {"status":"ok","db":"reachable"}
+journalctl -u forgerange -n 50                 # backend log
+journalctl -u forgerange-frontend -n 50        # web pages log
+sudo nginx -t
+```
+
+## If something is wrong
+
+| Symptom | Check |
+|---|---|
+| Browser says the connection is not private | The browser does not trust the range root yet (step 2), or you opened a name the certificate does not list. It lists only 10.10.35.7 and 172.16.12.20. |
+| Login works, then every page says "unauthorized" | Over plain HTTP with `FORGERANGE_COOKIE_SECURE=true` the browser drops the cookie. Install with a certificate, or set it to `false` in `.env` and restart `forgerange`. |
+| `502 Bad Gateway` | A service is down: `systemctl status forgerange forgerange-frontend`. |
+| Players time out | The firewall hole (10.12.12.0/24 to 10.10.35.7 TCP 80/443), or ufw on this server. |
+| Install stops at the web pages with `SELF_SIGNED_CERT_IN_CHAIN` | The school's web proxy inspects HTTPS. Run it as `sudo NODE_EXTRA_CA_CERTS=/path/proxy-ca.pem PIP_CERT=/path/proxy-ca.pem bash deploy/classroom/install.sh ...` (proxy settings such as `https_proxy=` go the same way). The file must be readable by the `forgerange` user. |

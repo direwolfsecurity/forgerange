@@ -3,6 +3,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.db import get_db
 from app.models import User
 from app.schemas.auth import LoginRequest, Token
@@ -38,18 +39,14 @@ def login(
 
     token = create_access_token({"sub": str(user.id)})
 
-    # DEV SETTINGS (HTTP):
-    #  - secure=False so cookies work over http://
-    #  - samesite="lax" is fine for form-based login + same-site navigation
-    #
-    # For production behind HTTPS:
-    #  - secure=True
-    #  - samesite="none"
+    # One site serves both the pages and /api (nginx in the classroom), so
+    # SameSite=Lax is enough. Secure is on when FORGERANGE_COOKIE_SECURE=true
+    # (the site is served over HTTPS); off, the cookie also works over http://.
     response.set_cookie(
         key="session",
         value=token,
         httponly=True,
-        secure=False,        # True only behind HTTPS
+        secure=settings.COOKIE_SECURE,  # FORGERANGE_COOKIE_SECURE
         samesite="lax",
         max_age=60 * 60 * 24,
         path="/",
@@ -92,7 +89,7 @@ def logout_route(response: Response):
     response.delete_cookie(
         key="session",
         httponly=True,
-        secure=False,   # Mirror login flags
+        secure=settings.COOKIE_SECURE,  # mirror login flags
         samesite="lax",
         path="/",
     )
