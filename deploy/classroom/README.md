@@ -25,7 +25,7 @@ The pages and the API are **one site**, so logins work on whichever address a pe
 | What | Value |
 |---|---|
 | VM | Ubuntu Server 24.04 on pve5. 2 cores, 4 GB RAM (building the web pages needs it), 24 GB disk |
-| 1st card (`ens18`) | Infrastructure network, **10.10.35.7**. Default route. Reaches Proxmox (10.10.35.x) and the Firepower management addresses (10.12.12.x) |
+| 1st card (`ens18`) | Infrastructure network, **10.10.35.8**. Default route. Reaches Proxmox (10.10.35.x) and the Firepower management addresses (10.12.12.x) |
 | 2nd card (`ens19`) | WHITECELL, VLAN 120 on `vmbr1`, **172.16.12.20**. Reaches greyctl (.40), the Oxidized API (.50) and the core-check targets, which only answer WHITECELL |
 | Internet on the 1st card | For `apt`, `pip`, `npm` and the Node.js download |
 
@@ -36,7 +36,7 @@ network:
   version: 2
   ethernets:
     ens18:                          # 1st card: infrastructure network
-      addresses: [10.10.35.7/24]
+      addresses: [10.10.35.8/24]
       routes:
         - to: default
           via: <INFRA_GATEWAY>
@@ -61,15 +61,15 @@ ip route get 172.16.12.40      # should say "dev ens19"
 
 **Never turn on IP forwarding on this server.** It must not become a path between the range and the building network.
 
-**The firewall hole for players:** let 10.12.12.0/24 reach **10.10.35.7 on TCP 80 and 443 only**. Players then open
-`https://10.10.35.7/` to see their profile and their team.
+**The firewall hole for players:** let 10.12.12.0/24 reach **10.10.35.8 on TCP 80 and 443 only**. Players then open
+`https://10.10.35.8/` to see their profile and their team.
 
 ## 2. A certificate from ca.lab
 
 On the CA server (`range` repo, `assets/grey/ca/`):
 
 ```bash
-sudo bash install.sh --issue forgerange --san 10.10.35.7 --san 172.16.12.20 --days 365 --go
+sudo bash install.sh --issue forgerange --san 10.10.35.8 --san 172.16.12.20 --days 365 --go
 ```
 
 Copy `/root/direwolf-ca-issued/forgerange/forgerange.crt` and `forgerange.key` to the ForgeRange server (for example
@@ -126,7 +126,7 @@ a `super_admin`. Add `--role instructor` for another teacher.
 
 1. **Users, Import roster**: a CSV with `alias,team,role` (aliases only, no real names). It shows what it will do
    first. "Make N logins" then shows each player's **setup code once**: download or write them down.
-2. A player opens `https://10.10.35.7/`, logs in with their alias and setup code, and must choose their own
+2. A player opens `https://10.10.35.8/`, logs in with their alias and setup code, and must choose their own
    password before anything else. A lost code: the key button next to the player makes a new one.
 3. **Teams, a team, Choose equipment**: tick the seat firewalls the team uses. A device belongs to one team.
 4. **Teams, teams.csv for rangeplay**: copy it to `/etc/direwolf-ansible/teams.csv` on the Oxidized server
@@ -171,8 +171,8 @@ sudo nginx -t
 
 | Symptom | Check |
 |---|---|
-| Browser says the connection is not private | The browser does not trust the range root yet (step 2), or you opened a name the certificate does not list. It lists only 10.10.35.7 and 172.16.12.20. |
+| Browser says the connection is not private | The browser does not trust the range root yet (step 2), or you opened a name the certificate does not list. It lists only 10.10.35.8 and 172.16.12.20. |
 | Login works, then every page says "unauthorized" | Over plain HTTP with `FORGERANGE_COOKIE_SECURE=true` the browser drops the cookie. Install with a certificate, or set it to `false` in `.env` and restart `forgerange`. |
 | `502 Bad Gateway` | A service is down: `systemctl status forgerange forgerange-frontend`. |
-| Players time out | The firewall hole (10.12.12.0/24 to 10.10.35.7 TCP 80/443), or ufw on this server. |
+| Players time out | The firewall hole (10.12.12.0/24 to 10.10.35.8 TCP 80/443), or ufw on this server. |
 | Install stops at the web pages with `SELF_SIGNED_CERT_IN_CHAIN` | The school's web proxy inspects HTTPS. Run it as `sudo NODE_EXTRA_CA_CERTS=/path/proxy-ca.pem PIP_CERT=/path/proxy-ca.pem bash deploy/classroom/install.sh ...` (proxy settings such as `https_proxy=` go the same way). The file must be readable by the `forgerange` user. |
