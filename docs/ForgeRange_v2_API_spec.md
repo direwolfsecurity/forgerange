@@ -170,6 +170,36 @@ password or hash is refused. Migration `015_range_assets.sql`.
 * POST `/api/range/assets/import` — `{csv, apply}`; upsert by name, preview unless `apply`, all-or-nothing
 * GET `/api/range/assets/export.csv` — the whole inventory in the import format
 
+## 5b. Team equipment, roster and first login
+
+Range devices are given to teams; ForgeRange then writes rangeplay's
+`teams.csv` (one `team,seat` per line, team names lowercased with anything
+outside `a-z0-9_` turned into `_`). A device belongs to at most one team.
+Players are aliases only: a roster import makes logins with a one-time
+setup code, and the player must choose a password before anything else
+works (`users.must_change_password`). Migration `016_team_equipment_first_login.sql`.
+
+**Authorization**
+
+* team equipment: `teams:read` / `teams:write` in the team's org (platform admin: any)
+* roster and setup codes: `directory:write` in the org (platform admin: any)
+* `/api/me/*`: the signed-in user
+
+**Endpoints**
+
+* GET `/api/teams/{team_id}/equipment` — the team's devices
+* PUT `/api/teams/{team_id}/equipment` — `{asset_ids}`; replaces the set, moves devices off other teams of the same org, 409 if another org holds one
+* GET `/api/range/equipment` — every device that can be given out (not retired), with its team; another org's team shows as "(taken)"
+* GET `/api/range/teams.csv` — rangeplay's teams.csv for the org (platform admin: all)
+* POST `/api/users/roster` — `{csv, apply, org_id?}`, columns `alias,team,role`; preview unless `apply`; any error row blocks the apply; missing teams are created; each new login's setup code is returned once
+* POST `/api/users/{user_id}/setup-code` — a new one-time code (sets `must_change_password`)
+* GET `/api/me/teams` — my teams, their members and equipment
+* PUT `/api/me/password` — `{current_password, new_password}`; clears `must_change_password`
+
+While `must_change_password` is set, every other authenticated request gets
+403 except GET `/api/me`, GET `/api/me/capabilities`, PUT `/api/me/password`
+and DELETE `/api/logout`.
+
 ---
 
 ## 6. Events / Experiences
