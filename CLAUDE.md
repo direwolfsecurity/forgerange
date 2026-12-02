@@ -51,6 +51,8 @@ Separating the dev checkout from the served release is planned (Phase 0d) but no
 
 `deploy/classroom/install.sh` puts Postgres, the backend, the built frontend and nginx (the only door, 80/443) on one Ubuntu 24.04 box at `/opt/forgerange`, no Docker, analytics off. Dry run unless `--go`. Pages and API are one site (`NEXT_PUBLIC_API_BASE_URL` empty), so the cookie needs no CORS; `FORGERANGE_COOKIE_SECURE=true` under HTTPS. `--single-org NAME` sets `FORGERANGE_ORG_MODE=single` + `FORGERANGE_ORG_ID` (a classroom); the default is multi-org. New databases are created by `db/fresh_install.sh` (schema.sql + `db/BASELINE`); keep `db/BASELINE` in step whenever schema.sql is re-dumped. First login: `scripts/create_user.py`. Guide: `deploy/classroom/README.md`.
 
+Players are aliases only. `POST /api/users/roster` makes logins with a one-time setup code and sets `users.must_change_password`; while it is set, `get_current_user` refuses everything except `FIRST_LOGIN_ALLOWED` (me, capabilities, password, logout), and the frontend `(authed)/layout.tsx` shows only the password form. Range devices go to teams through `team_assets` (one team per device); `GET /api/range/teams.csv` is rangeplay's `/etc/direwolf-ansible/teams.csv` (range repo, `assets/white/ansible/`), so keep its format (`team,seat`, normalized team names) in step with `inventory.py`'s `read_teams`.
+
 Full check harness (run before considering backend+frontend work done):
 ```bash
 bash scripts/check_all.sh

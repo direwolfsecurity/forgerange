@@ -112,7 +112,25 @@ def get_current_user(
     if not user:
         raise HTTPException(status_code=401, detail="User not found")
 
+    # A player who logged in with a setup code must pick a password first.
+    # Until then, only these calls answer.
+    if getattr(user, "must_change_password", False):
+        if (request.method, request.url.path) not in FIRST_LOGIN_ALLOWED:
+            raise HTTPException(
+                status_code=403,
+                detail="Choose your own password first (My account).",
+            )
+
     return user
+
+
+# The only calls a player may make before choosing their own password.
+FIRST_LOGIN_ALLOWED = {
+    ("GET", "/api/me"),
+    ("GET", "/api/me/capabilities"),
+    ("PUT", "/api/me/password"),
+    ("DELETE", "/api/logout"),
+}
 
 
 def get_current_admin(user: User = Depends(get_current_user)) -> User:

@@ -140,6 +140,18 @@ const ALL_NAV_ITEMS: NavItem[] = [
   },
 
   {
+    id: "play.myTeam",
+    label: "My team",
+    icon: "users",
+    group: "play",
+    placement: "sidebar",
+    order: 15,
+    scope: "self",
+    requiredCapabilities: [],
+    route: () => "/account/profile",
+  },
+
+  {
     id: "play.team",
     planned: true,
     label: "Team Activity",
@@ -558,8 +570,7 @@ const ALL_NAV_ITEMS: NavItem[] = [
 
   {
     id: "account.profile",
-    planned: true,
-    label: "Profile",
+    label: "My account",
     icon: "user",
     group: "account",
     placement: "topbar",

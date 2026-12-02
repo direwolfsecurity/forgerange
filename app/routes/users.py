@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session, joinedload
 
 from app.db import get_db
+from app.core.orgs import single_org_id
 from app.core.security import get_current_user, hash_password
 from app.core.policies import (
     assert_platform_admin,
@@ -100,12 +101,12 @@ def create_user(
     try:
         # Platform admin: must specify org
         assert_platform_admin(user)
-        if not data.org_id:
+        target_org_id = data.org_id or single_org_id()
+        if not target_org_id:
             raise HTTPException(
                 status_code=400,
                 detail="Organization is required for platform admin",
             )
-        target_org_id = data.org_id
     except HTTPException:
         # Org-scoped directory write
         assert_can_write_directory(user=user, org_id=user.org_id)

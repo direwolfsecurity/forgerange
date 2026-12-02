@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Optional, List
 import uuid
 
-from sqlalchemy import Text, DateTime, ForeignKey, ARRAY
+from sqlalchemy import Boolean, Text, DateTime, ForeignKey, ARRAY
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy import Enum as SQLEnum
@@ -47,6 +47,13 @@ class User(Base):
         UUID(as_uuid=True),
         ForeignKey("forgerange.organizations.id", ondelete="SET NULL"),
         nullable=True,
+    )
+
+    # Set for a player made from a roster (first login with a setup code) or
+    # after an instructor reset. The API refuses almost everything until the
+    # player picks a password (app/core/security.py). Migration 016.
+    must_change_password: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
     )
 
     avatar_variant: Mapped[Optional[str]] = mapped_column(Text)

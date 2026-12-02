@@ -19,7 +19,8 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectTrigger, SelectContent, SelectItem } from "@/components/ui/select";
 
 import type { User } from "@/lib/types";
-import { Plus, Edit2, Trash2, KeyRound } from "lucide-react";
+import { Plus, Edit2, Trash2, KeyRound, Upload } from "lucide-react";
+import { RosterDialog } from "./_components/RosterDialog";
 
 /* ======================================================
  * Page
@@ -47,14 +48,18 @@ export default function AdminUsersPage() {
   const [orgId, setOrgId] = useState<string>("");
   const [password, setPassword] = useState("");
 
+  const [rosterOpen, setRosterOpen] = useState(false);
+  const [setupCode, setSetupCode] = useState<{ username: string; setup_code: string } | null>(null);
+
   /* --------------------------------------------------
    * Load users
    * -------------------------------------------------- */
 
+  // Only the first load shows "Loading users…". Later reloads are quiet, so
+  // an open dialog (the roster's one-time setup codes) is not thrown away.
   async function load() {
     if (!canRead) return;
 
-    setLoading(true);
     setError(null);
 
     try {
@@ -152,15 +157,22 @@ export default function AdminUsersPage() {
     }
   }
 
-  async function handleResetPassword(user: User) {
-    const pw = prompt(`Enter new password for ${user.username}`);
-    if (!pw) return;
-
+  // Forgotten password: a new one-time setup code. The player's old
+  // password stops working and they choose a new one at next login.
+  async function handleNewSetupCode(user: User) {
+    if (
+      !confirm(
+        `Give ${user.username} a new setup code? Their current password stops working until they log in with the code and choose a new one.`
+      )
+    ) {
+      return;
+    }
+    setError(null);
     try {
-      await api.resetUserPassword(user.id, pw);
-      alert("Password updated");
+      const out = await api.newSetupCode(user.id);
+      setSetupCode(out);
     } catch (err) {
-      alert("Password reset failed");
+      setError(err instanceof Error ? err.message : "Could not make a setup code");
     }
   }
 
@@ -189,11 +201,30 @@ export default function AdminUsersPage() {
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-semibold">Users</h1>
 
-        <Button disabled={!canWrite} onClick={openCreate}>
-          <Plus className="w-4 h-4 mr-1" />
-          Create User
-        </Button>
+        <div className="flex gap-2">
+          <Button variant="outline" disabled={!canWrite} onClick={() => setRosterOpen(true)}>
+            <Upload className="w-4 h-4 mr-1" />
+            Import roster
+          </Button>
+          <Button disabled={!canWrite} onClick={openCreate}>
+            <Plus className="w-4 h-4 mr-1" />
+            Create User
+          </Button>
+        </div>
       </div>
+
+      {setupCode && (
+        <div className="rounded-md border px-3 py-2 text-sm flex items-center justify-between gap-4">
+          <span>
+            New setup code for <strong>{setupCode.username}</strong>:{" "}
+            <span className="font-mono text-base">{setupCode.setup_code}</span>{" "}
+            <span className="text-muted-foreground">(shown once)</span>
+          </span>
+          <Button size="sm" variant="ghost" onClick={() => setSetupCode(null)}>
+            Hide
+          </Button>
+        </div>
+      )}
 
       {error && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">
@@ -228,7 +259,10 @@ export default function AdminUsersPage() {
                     <Button
                       size="icon"
                       variant="ghost"
-                      onClick={() => handleResetPassword(u)}
+                      title="New setup code"
+                      aria-label={`New setup code for ${u.username}`}
+                      disabled={!canWrite}
+                      onClick={() => void handleNewSetupCode(u)}
                     >
                       <KeyRound className="w-4 h-4" />
                     </Button>
@@ -315,6 +349,11 @@ export default function AdminUsersPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <RosterDialog
+        open={rosterOpen}
+        onOpenChange={setRosterOpen}
+        onImported={() => void load()}
+      />
     </div>
   );
 }

@@ -9,6 +9,7 @@ import { api } from "@/lib/api";
 import { AppShell } from "@/components/shell/AppShell";
 import type { ScopeContext, Capability } from "@/lib/nav/navRegistry";
 import type { RoleType } from "@/types/auth";
+import { PasswordForm } from "@/components/account/PasswordForm";
 
 type Me = {
   id: string;
@@ -16,6 +17,9 @@ type Me = {
   email: string;
   role: RoleType;
   org_id: string;
+  // First login with a setup code: the API answers almost nothing until the
+  // player chooses their own password.
+  must_change_password?: boolean;
   teams: Array<{
     id: string;
     name?: string;
@@ -100,6 +104,23 @@ export default function AuthedLayout({
     return (
       <div className="flex h-screen items-center justify-center">
         <div className="text-sm text-muted-foreground">Loading session…</div>
+      </div>
+    );
+  }
+
+  if (me.must_change_password) {
+    return (
+      <div className="flex min-h-screen items-center justify-center p-6">
+        <div className="w-full max-w-sm space-y-4">
+          <div>
+            <h1 className="text-2xl font-semibold">Welcome, {me.username}</h1>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Choose your own password. Type the setup code from your teacher
+              first. Nobody else, not even your teacher, will know the new one.
+            </p>
+          </div>
+          <PasswordForm firstLogin onDone={() => window.location.assign("/account/profile")} />
+        </div>
       </div>
     );
   }

@@ -17,7 +17,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { Team, Organization } from "@/lib/types";
-import { Plus, Edit2, Trash2 } from "lucide-react";
+import { Plus, Edit2, Trash2, Download } from "lucide-react";
+import { saveTextFile } from "@/lib/api/teamEquipment";
 import Link from "next/link";
 
 /* ======================================================
@@ -198,6 +199,17 @@ export default function AdminTeamsPage() {
     );
   }
 
+  // rangeplay's /etc/direwolf-ansible/teams.csv (team,seat), built from
+  // the equipment on each team. Copy it to the Oxidized server.
+  async function downloadTeamsCsv() {
+    setError(null);
+    try {
+      saveTextFile((await api.downloadTeamsCsv()) ?? "", "teams.csv");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Download failed");
+    }
+  }
+
   return (
     <div className="p-6 space-y-6">
       {/* Header */}
@@ -209,10 +221,16 @@ export default function AdminTeamsPage() {
           </p>
         </div>
 
-        <Button disabled={!canWrite} onClick={openCreate}>
-          <Plus className="w-4 h-4 mr-1" />
-          Create Team
-        </Button>
+        <div className="flex gap-2">
+          <Button variant="outline" disabled={!canWrite} onClick={() => void downloadTeamsCsv()}>
+            <Download className="w-4 h-4 mr-1" />
+            teams.csv for rangeplay
+          </Button>
+          <Button disabled={!canWrite} onClick={openCreate}>
+            <Plus className="w-4 h-4 mr-1" />
+            Create Team
+          </Button>
+        </div>
       </div>
 
       {error && (

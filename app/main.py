@@ -51,6 +51,9 @@ from app.routes.read import sensors
 from app.routes.sensors import router as sensors_write_router
 from app.routes.read.dimensions import router as read_dimensions_router
 from app.routes.range_assets import router as range_assets_router
+from app.routes.team_equipment import router as team_equipment_router
+from app.routes.me import router as me_router
+from app.routes.roster import router as roster_router
 
 
 
@@ -130,6 +133,9 @@ app.include_router(experiences_lifecycle_router)
 app.include_router(authoring_frameworks_router)
 app.include_router(read_frameworks.router)
 app.include_router(range_assets_router)
+app.include_router(team_equipment_router)
+app.include_router(me_router)
+app.include_router(roster_router)
 
 # ----------------------------------------
 # HEALTH

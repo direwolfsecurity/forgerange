@@ -89,6 +89,9 @@ class UserOut(BaseModel):
     avatar_variant: Optional[str] = None
     avatar_color: Optional[str] = None
 
+    # True until the player picks their own password (first login).
+    must_change_password: bool = False
+
     # NEW — multiple teams via join table
     teams: list[UserTeamMini] = []
 

@@ -122,6 +122,17 @@ sudo -u forgerange venv/bin/python scripts/create_user.py tim
 It asks for the password twice, at least 12 characters, and never takes it on the command line. The first login is
 a `super_admin`. Add `--role instructor` for another teacher.
 
+### Players, teams and equipment
+
+1. **Users, Import roster**: a CSV with `alias,team,role` (aliases only, no real names). It shows what it will do
+   first. "Make N logins" then shows each player's **setup code once**: download or write them down.
+2. A player opens `https://10.10.35.7/`, logs in with their alias and setup code, and must choose their own
+   password before anything else. A lost code: the key button next to the player makes a new one.
+3. **Teams, a team, Choose equipment**: tick the seat firewalls the team uses. A device belongs to one team.
+4. **Teams, teams.csv for rangeplay**: copy it to `/etc/direwolf-ansible/teams.csv` on the Oxidized server
+   (`range` repo, `assets/white/ansible/`). Then `sudo rangeplay hosts` shows the `team_` groups.
+5. Players see their team, teammates and devices under **My team**.
+
 ## Single-org or multi-org
 
 ForgeRange is built for many organizations on one server (a hosted range, a datacenter). A classroom has one.
