@@ -29,4 +29,18 @@ class Settings:
     # error, not a reason to guess a host.
     LRS_BASE_URL = os.getenv("FORGERANGE_LRS_BASE_URL")
 
+    # "single": one organization owns everything on this server (a
+    # classroom); FORGERANGE_ORG_ID is that organization, and new logins go
+    # into it. "multi" (the default): several organizations, as on a hosted
+    # range. Set by deploy/classroom/install.sh --single-org.
+    ORG_MODE = os.getenv("FORGERANGE_ORG_MODE", "multi").strip().lower()
+    ORG_ID = os.getenv("FORGERANGE_ORG_ID") or None
+
+    # Send the session cookie only over HTTPS. Set to "true" when the site is
+    # served over HTTPS (the classroom installer does this when given a
+    # certificate). Left false, the cookie also works over plain HTTP.
+    COOKIE_SECURE = os.getenv("FORGERANGE_COOKIE_SECURE", "false").strip().lower() in (
+        "1", "true", "yes",
+    )
+
 settings = Settings()
