@@ -375,11 +375,17 @@ fi
 # ---------------------------------------------------------------- done
 say "Done"
 if [ "$GO" = 1 ]; then
-  sleep 2
-  if curl -fsS http://127.0.0.1:8000/health >/dev/null; then
-    note "backend answers: $(curl -fsS http://127.0.0.1:8000/health)"
+  # The first start can take a while (Python loads everything once): wait up to 30 s.
+  health=""
+  for _ in $(seq 1 30); do
+    health="$(curl -fsS http://127.0.0.1:8000/health 2>/dev/null)" && break
+    health=""
+    sleep 1
+  done
+  if [ -n "$health" ]; then
+    note "backend answers: $health"
   else
-    note "backend does not answer yet: journalctl -u forgerange -n 50"
+    note "backend did not answer within 30 s: journalctl -u forgerange -n 50 --no-pager"
   fi
   note "Make your first admin login (asks for the password):"
   note "  cd $APP_DIR && sudo -u $APP_USER venv/bin/python scripts/create_user.py YOURNAME"

@@ -43,4 +43,10 @@ class Settings:
         "1", "true", "yes",
     )
 
+    # Log every SQL statement (and its values) to the backend log. Off by
+    # default: the values can include password hashes. Turn on to debug.
+    SQL_ECHO = os.getenv("FORGERANGE_SQL_ECHO", "false").strip().lower() in (
+        "1", "true", "yes",
+    )
+
 settings = Settings()

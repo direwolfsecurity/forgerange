@@ -11,7 +11,7 @@ from app.models.base import Base  # <- import Base, DO NOT re-declare
 engine = create_engine(
     settings.POSTGRES_URL,
     pool_pre_ping=True,
-    echo=True,
+    echo=settings.SQL_ECHO,
 )
 
 # -------------------------------------------------------------------
