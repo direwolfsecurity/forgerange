@@ -43,7 +43,6 @@ export default function AdminUsersPage() {
   const [editing, setEditing] = useState<User | null>(null);
 
   const [username, setUsername] = useState("");
-  const [email, setEmail] = useState("");
   const [role, setRole] = useState("player");
   const [orgId, setOrgId] = useState<string>("");
   const [password, setPassword] = useState("");
@@ -83,7 +82,6 @@ export default function AdminUsersPage() {
   function openCreate() {
     setEditing(null);
     setUsername("");
-    setEmail("");
     setRole("player");
     setOrgId(me.org_id); // default to current org
     setPassword("");
@@ -93,7 +91,6 @@ export default function AdminUsersPage() {
   function openEdit(user: User) {
     setEditing(user);
     setUsername(user.username);
-    setEmail(user.email ?? "");
     setRole(user.role);
     setOrgId(user.org_id);
     setPassword("");
@@ -114,7 +111,6 @@ export default function AdminUsersPage() {
       if (!editing) {
         await api.createUser({
           username: username.trim(),
-          email: email.trim() || null,
           password,
           role,
           org_id: orgId,
@@ -122,7 +118,6 @@ export default function AdminUsersPage() {
       } else {
         await api.updateUser(editing.id, {
           username: username.trim(),
-          email: email.trim() || null,
           role,
           org_id: orgId,
         });
@@ -236,8 +231,7 @@ export default function AdminUsersPage() {
         <table className="w-full text-sm">
           <thead className="bg-muted/40">
             <tr>
-              <th className="px-3 py-2 text-left">Username</th>
-              <th className="px-3 py-2 text-left">Email</th>
+              <th className="px-3 py-2 text-left">Username (handle)</th>
               <th className="px-3 py-2 text-left">Role</th>
               <th className="px-3 py-2 text-right">Actions</th>
             </tr>
@@ -246,9 +240,6 @@ export default function AdminUsersPage() {
             {users.map((u) => (
               <tr key={u.id} className="border-t hover:bg-muted/30">
                 <td className="px-3 py-2">{u.username}</td>
-                <td className="px-3 py-2 text-muted-foreground">
-                  {u.email ?? "—"}
-                </td>
                 <td className="px-3 py-2">{u.role}</td>
                 <td className="px-3 py-2 text-right">
                   <div className="flex justify-end gap-2">
@@ -302,13 +293,11 @@ export default function AdminUsersPage() {
 
           <div className="space-y-3 py-2">
             <div className="space-y-1">
-              <Label>Username</Label>
+              <Label>Username (handle)</Label>
               <Input value={username} onChange={(e) => setUsername(e.target.value)} />
-            </div>
-
-            <div className="space-y-1">
-              <Label>Email</Label>
-              <Input value={email} onChange={(e) => setEmail(e.target.value)} />
+              <p className="text-xs text-muted-foreground">
+                The player&apos;s hacker handle. No real names: keep who-is-who off this server.
+              </p>
             </div>
 
             <div className="space-y-1">
