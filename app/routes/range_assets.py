@@ -3,8 +3,10 @@
 # The range asset inventory: the devices the range is built from and how to
 # reach them. Platform admin only; no org owns the range.
 #
-# Descriptive records only. Nothing here logs in to, changes or probes a
-# device, and there is no password field anywhere (see migration 015).
+# Descriptive records only. Nothing here logs in to or changes a device, and
+# there is no password field anywhere (see migration 015). Live status (is it
+# answering, is it backed up) is a separate, read-only call: range_status.py.
+# One address belongs to one device: a second device with it is refused.
 
 import re
 from datetime import datetime, timezone
@@ -68,6 +70,35 @@ def _column_values(data: dict) -> dict:
     return out
 
 
+def _addresses_of(mgmt_address, addresses) -> set[str]:
+    """Every address a device answers on: its management address plus the rest."""
+    out = {str(x.get("address")) for x in (addresses or []) if x.get("address")}
+    if mgmt_address:
+        out.add(str(mgmt_address))
+    return out
+
+
+def _check_address_clash(db: Session, me: Optional[RangeAsset], values: dict) -> None:
+    """Refuse an address that another device already uses (409).
+
+    Two devices on one address is always a typo in this inventory, and it
+    breaks status checks and the Ansible inventory, so it is caught here."""
+    mgmt = values["mgmt_address"] if "mgmt_address" in values else (me.mgmt_address if me else None)
+    addresses = values["addresses"] if "addresses" in values else (me.addresses if me else [])
+    mine = _addresses_of(mgmt, addresses)
+    if not mine:
+        return
+    for other in db.query(RangeAsset).all():
+        if me is not None and other.id == me.id:
+            continue
+        shared = sorted(mine & _addresses_of(other.mgmt_address, other.addresses))
+        if shared:
+            raise HTTPException(
+                status_code=409,
+                detail=f"{shared[0]} is already used by {other.name}. Each address can belong to one device",
+            )
+
+
 def _flush_or_409(db: Session, name: Optional[str]) -> None:
     try:
         db.flush()
@@ -121,6 +152,39 @@ def export_csv(db: Session = Depends(get_db), _user=Depends(_platform_admin)):
     )
 
 
+def _import_address_clashes(rows, existing: dict) -> list[ImportRowError]:
+    """After the import, would two devices share an address? One error per row.
+
+    Devices in the file replace the saved device of the same name, so only
+    saved devices that are NOT in the file count as already there."""
+    in_file = {r.asset.name for r in rows if r.asset is not None}
+    owner: dict[str, str] = {}
+    for name, asset in existing.items():
+        if name in in_file:
+            continue
+        for address in _addresses_of(asset.mgmt_address, asset.addresses):
+            owner[address] = name
+    errors: list[ImportRowError] = []
+    for r in rows:
+        if r.asset is None:
+            continue
+        values = _column_values(r.asset.model_dump())
+        clash = None
+        for address in sorted(_addresses_of(values.get("mgmt_address"), values.get("addresses"))):
+            other = owner.get(address)
+            if other is not None and other != r.asset.name:
+                clash = clash or (address, other)
+            else:
+                owner[address] = r.asset.name
+        if clash:
+            errors.append(ImportRowError(
+                line=r.line,
+                name=r.asset.name,
+                message=f"{clash[0]} is already used by {clash[1]}. Each address can belong to one device",
+            ))
+    return errors
+
+
 @router.post("/import", response_model=RangeAssetImportOut)
 def import_csv(
     body: RangeAssetImportIn,
@@ -142,6 +206,7 @@ def import_csv(
         if r.error
     ]
     existing = {a.name: a for a in db.query(RangeAsset).all()}
+    errors += _import_address_clashes(rows, existing)
     created: list[str] = []
     updated: list[str] = []
     unchanged: list[str] = []
@@ -192,7 +257,9 @@ def create_asset(
     db: Session = Depends(get_db),
     _user=Depends(_platform_admin),
 ):
-    asset = RangeAsset(**_column_values(body.model_dump()))
+    values = _column_values(body.model_dump())
+    _check_address_clash(db, None, values)
+    asset = RangeAsset(**values)
     db.add(asset)
     _flush_or_409(db, body.name)
     db.commit()
@@ -219,6 +286,7 @@ def update_asset(
     for required in ("name", "kind", "zone", "status", "role", "notes", "addresses"):
         if required in changes and changes[required] is None:
             raise HTTPException(status_code=422, detail=f"{required} cannot be empty")
+    _check_address_clash(db, asset, changes)
     for k, v in changes.items():
         setattr(asset, k, v)
     asset.updated_at = datetime.now(timezone.utc)

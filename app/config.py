@@ -52,4 +52,10 @@ class Settings:
     # Uploaded files (team logos, player pictures), served at /uploads/.
     UPLOAD_DIR = os.getenv("FORGERANGE_UPLOAD_DIR", "/opt/forgerange/uploads")
 
+    # Config backup server (Oxidized's /v1/ API, range repo). Both unset =
+    # the Range Inventory page shows no backup column. The token only needs
+    # the "read" scope.
+    OXIDIZED_URL = os.getenv("FORGERANGE_OXIDIZED_URL") or None
+    OXIDIZED_TOKEN = os.getenv("FORGERANGE_OXIDIZED_TOKEN") or None
+
 settings = Settings()

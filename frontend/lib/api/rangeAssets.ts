@@ -73,3 +73,34 @@ export const rangeAssetsApi = {
   // Returned as text: apiFetch hands back non-JSON bodies unparsed.
   exportRangeAssetsCsv: () => get<string>(`${BASE}/export.csv`),
 };
+
+// Live status (/api/range/status). Mirrors RangeStatusOut.
+export interface AssetLive {
+  reach: "up" | "down" | "not_checked" | "no_address";
+  how: string | null;
+  ms: number | null;
+  backup: {
+    status: "success" | "no_connection" | "fail" | "never" | "not_in_oxidized" | string;
+    last_end: string | null;
+    late: boolean;
+  } | null;
+}
+
+export interface RangeStatus {
+  checked_at: string;
+  oxidized: {
+    configured: boolean;
+    error: string | null;
+    healthy: boolean | null;
+    devices: number | null;
+    ok: number | null;
+    failing: string[];
+    late: string[];
+  };
+  assets: Record<string, AssetLive>;
+}
+
+export const rangeStatusApi = {
+  getRangeStatus: (refresh = false) =>
+    get<RangeStatus>(`/api/range/status${refresh ? "?refresh=true" : ""}`),
+};

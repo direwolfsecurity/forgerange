@@ -1,8 +1,9 @@
 "use client";
 
 // Range inventory: every device the range is built from and how to reach it.
-// Records only. Nothing on this page logs in to or changes a device, and
-// there is nowhere to type a password.
+// Nothing on this page logs in to or changes a device, and there is nowhere
+// to type a password. The live column (answering? backed up?) comes from the
+// backend's read-only check, /api/range/status.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -13,6 +14,7 @@ import {
   type AssetStatus,
   type AssetZone,
   type RangeAsset,
+  type RangeStatus,
 } from "@/lib/api/rangeAssets";
 import { useAppShell } from "@/components/shell/AppShellContext";
 import { canManageInfrastructure } from "@/lib/capabilities/infrastructure";
@@ -25,6 +27,7 @@ import { Download, Edit2, Plus, Trash2, Upload } from "lucide-react";
 
 import { AssetFormDialog } from "./_components/AssetFormDialog";
 import { ImportDialog } from "./_components/ImportDialog";
+import { LiveCell, LiveSummary } from "./_components/LiveStatus";
 import { KIND_LABEL, STATUS_CLASS, STATUS_LABEL, ZONE_LABEL } from "./_components/labels";
 
 const SELECT_CLASS =
@@ -77,6 +80,40 @@ export default function RangeInventoryPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Live status loads on its own, so a slow check never holds up the list.
+  const [live, setLive] = useState<RangeStatus | null>(null);
+  const [liveLoading, setLiveLoading] = useState(false);
+  const [liveError, setLiveError] = useState<string | null>(null);
+
+  const loadLive = useCallback(
+    async (refresh = false) => {
+      if (!allowed) return;
+      setLiveLoading(true);
+      setLiveError(null);
+      try {
+        setLive(await api.getRangeStatus(refresh));
+      } catch (err) {
+        setLiveError(err instanceof Error ? err.message : "Live status failed");
+      } finally {
+        setLiveLoading(false);
+      }
+    },
+    [allowed]
+  );
+
+  useEffect(() => {
+    void loadLive();
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") void loadLive();
+    }, 60_000);
+    return () => clearInterval(timer);
+  }, [loadLive]);
+
+  const reloadAll = useCallback(() => {
+    void load();
+    void loadLive();
+  }, [load, loadLive]);
 
   const shown = useMemo(
     () =>
@@ -223,6 +260,15 @@ export default function RangeInventoryPage() {
         </span>
       </div>
 
+      {assets.length > 0 && (
+        <LiveSummary
+          status={live}
+          loading={liveLoading}
+          error={liveError}
+          onRefresh={() => void loadLive(true)}
+        />
+      )}
+
       {loading && <p className="text-sm text-muted-foreground">Loading the inventory…</p>}
 
       {!loading && assets.length === 0 && (
@@ -258,6 +304,7 @@ export default function RangeInventoryPage() {
                       <th className="px-3 py-2">Runs on</th>
                       <th className="px-3 py-2">Login</th>
                       <th className="px-3 py-2">Status</th>
+                      <th className="px-3 py-2">Live</th>
                       <th className="px-3 py-2 text-right" aria-label="Actions" />
                     </tr>
                   </thead>
@@ -304,6 +351,13 @@ export default function RangeInventoryPage() {
                         <td className={`px-3 py-2 whitespace-nowrap ${STATUS_CLASS[a.status]}`}>
                           {STATUS_LABEL[a.status]}
                         </td>
+                        <td className="px-3 py-2">
+                          <LiveCell
+                            live={live?.assets[a.id]}
+                            loading={liveLoading}
+                            planned={a.status === "planned"}
+                          />
+                        </td>
                         <td className="px-3 py-2 text-right whitespace-nowrap">
                           <Button
                             size="icon"
@@ -339,12 +393,12 @@ export default function RangeInventoryPage() {
         open={formOpen}
         onOpenChange={setFormOpen}
         editing={editing}
-        onSaved={() => void load()}
+        onSaved={reloadAll}
       />
       <ImportDialog
         open={importOpen}
         onOpenChange={setImportOpen}
-        onImported={() => void load()}
+        onImported={reloadAll}
       />
     </div>
   );
