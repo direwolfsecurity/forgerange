@@ -270,8 +270,7 @@ export default function TeamMembersPage() {
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Username</TableHead>
-              <TableHead>Email</TableHead>
+              <TableHead>Username (handle)</TableHead>
               <TableHead>Role</TableHead>
               {canWrite && <TableHead className="w-[40px]" />}
             </TableRow>
@@ -281,9 +280,6 @@ export default function TeamMembersPage() {
               <TableRow key={m.id}>
                 <TableCell className="font-medium">
                   {m.user.username}
-                </TableCell>
-                <TableCell className="text-muted-foreground">
-                  {m.user.email ?? "—"}
                 </TableCell>
                 <TableCell>{m.team_role?.name ?? "—"}</TableCell>
                 {canWrite && (
