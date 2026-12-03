@@ -180,6 +180,37 @@ password or hash is refused. Migration `015_range_assets.sql`.
 One address belongs to one device: create, update and import refuse an address that another
 device already has (409, or an import row error naming the other device).
 
+## 5d. Framework catalogs (MITRE) and the Sync button
+
+The MITRE catalogs, by MITRE's own IDs: ATT&CK (Enterprise, Mobile, ICS:
+techniques, tactics, mitigations, detection strategies, analytics, data
+components, groups, software, campaigns), D3FEND, CAR, Engage, ATLAS,
+CAPEC and CWE. A reference is `<key>:<id>`, like `attack:T1046` or
+`cwe:CWE-79` (the same form learning packs use). Migration
+`019_framework_catalogs.sql`; one `frameworks` row per catalog.
+
+A sync is two steps: check (fetch online, or read uploaded files) logs
+what would change and keeps the parsed catalog in a work file; apply loads
+it. Items are never deleted: one that leaves the catalog stays with
+`in_latest = false`. Links (mitigates, detects, uses = procedure examples,
+maps-to another catalog ...) are rebuilt on every apply.
+
+**Authorization**
+
+* browse, look up, history: `content:read`
+* check and apply: `frameworks:sync` (admin, super admin). The catalogs are server-wide.
+
+**Endpoints**
+
+* GET `/api/frameworks/catalogs` — each catalog: loaded version, counts by kind, open check, last failure; `can_sync`
+* POST `/api/frameworks/catalogs/{key}/check` — fetch the newest release from MITRE; returns the check and its summary
+* POST `/api/frameworks/catalogs/{key}/upload` — multipart `files` (or one zip): the same check, offline
+* POST `/api/frameworks/syncs/{sync_id}/apply` — load a check (409 if it was replaced or already applied)
+* GET `/api/frameworks/syncs` — history (`?key=` for one catalog)
+* GET `/api/frameworks/catalogs/{key}/items` — search (`q`, `kind`, `include_retired`, `limit`, `offset`)
+* GET `/api/frameworks/catalogs/{key}/items/{external_id}` — one item with its links both ways
+* GET `/api/frameworks/lookup` — which references are loaded (`refs=attack:T1046,cwe:CWE-79`)
+
 ## 5c. Classes
 
 School (org) -> class -> team -> player. A class has a name, start and end
@@ -197,12 +228,12 @@ notes. A student may be in several classes; a team is in at most one
 
 * GET `/api/classes` — the school's classes, current first
 * POST `/api/classes` — `{name, start_date, end_date, notes, org_id?}`
-* GET `/api/classes/{id}` — with instructors, students and teams
-* PUT `/api/classes/{id}` — partial update
-* DELETE `/api/classes/{id}` — the class only; its teams leave it
-* GET `/api/classes/{id}/candidates` — the school's people and teams, for pickers
-* PUT `/api/classes/{id}/members` — `{students, instructors}`, the whole membership (an instructor can't remove themselves)
-* PUT `/api/classes/{id}/teams` — `{team_ids}`, the whole set; taking a team from another class needs the right to change that class
+* GET `/api/classes/{class_id}` — with instructors, students and teams
+* PUT `/api/classes/{class_id}` — partial update
+* DELETE `/api/classes/{class_id}` — the class only; its teams leave it
+* GET `/api/classes/{class_id}/candidates` — the school's people and teams, for pickers
+* PUT `/api/classes/{class_id}/members` — `{students, instructors}`, the whole membership (an instructor can't remove themselves)
+* PUT `/api/classes/{class_id}/teams` — `{team_ids}`, the whole set; taking a team from another class needs the right to change that class
 * GET `/api/me/classes` — the caller's own classes
 * Roster import (`POST /api/users/roster`) takes an optional `class` column naming an existing class.
 

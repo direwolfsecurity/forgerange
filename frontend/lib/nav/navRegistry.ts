@@ -243,6 +243,18 @@ const ALL_NAV_ITEMS: NavItem[] = [
   },
 
   {
+    id: "content.frameworks",
+    label: "Frameworks",
+    icon: "library",
+    group: "content",
+    placement: "sidebar",
+    order: 19,
+    scope: "org",
+    requiredCapabilities: ["content:read"],
+    route: () => "/admin/frameworks",
+  },
+
+  {
     id: "content.assigned",
     planned: true,
     label: "Assigned Content",
