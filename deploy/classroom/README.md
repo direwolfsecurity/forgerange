@@ -83,8 +83,14 @@ sudo bash install.sh --issue forgerange --san 10.10.35.8 --san 172.16.12.20 --da
 Copy `/root/direwolf-ca-issued/forgerange/forgerange.crt` and `forgerange.key` to the ForgeRange server (for example
 into `/root/`), then delete them from the CA. Write the end date down: a hand-made certificate does not renew itself.
 
-Every browser that opens ForgeRange must trust the range root once. Students download it from `http://ca.lab/` (or
-you hand it out) and import it into "Trusted Root Certification Authorities" (Current User) on Windows.
+Copy the range root too, `/etc/step-ca/certs/root_ca.crt` on the CA, to `/root/root_ca.crt` on the ForgeRange
+server. It is public (no key in it), so it can stay there.
+
+Every browser that opens ForgeRange must trust the range root once. With `--ca-root`, ForgeRange hands it out
+itself: the login page links to `http://10.10.35.8/trust/`, which has the file, its SHA-256 fingerprint and the
+steps for Windows, Firefox, macOS and Linux. That page is plain HTTP on purpose, so it works before the root is
+trusted. Show the class the fingerprint from `sudo bash install.sh --check` on the CA, so they can check that the
+file they got is the real one.
 
 ## 3. Install
 
@@ -95,11 +101,11 @@ cd /opt/forgerange
 
 # Dry run: shows every step, changes nothing.
 sudo bash deploy/classroom/install.sh --single-org "Dire Wolf Security" \
-     --cert /root/forgerange.crt --key /root/forgerange.key
+     --cert /root/forgerange.crt --key /root/forgerange.key --ca-root /root/root_ca.crt
 
 # Do it.
 sudo bash deploy/classroom/install.sh --go --single-org "Dire Wolf Security" \
-     --cert /root/forgerange.crt --key /root/forgerange.key
+     --cert /root/forgerange.crt --key /root/forgerange.key --ca-root /root/root_ca.crt
 ```
 
 It takes a few minutes (most of it is building the web pages). It:
@@ -112,7 +118,7 @@ It takes a few minutes (most of it is building the web pages). It:
    migrations (`db/apply.sh`)
 5. creates the one organization (single-org) and records it in `.env`
 6. builds the web pages and starts both services
-7. sets up nginx: HTTPS on 443, and port 80 redirects to it
+7. sets up nginx: HTTPS on 443, and port 80 redirects to it (except `/trust/`, the range root and its install steps)
 
 Without `--cert`/`--key` it serves plain HTTP on port 80. Logins then cross the network readable, so use that only
 for a first test.
@@ -159,7 +165,7 @@ single is only sensible while there is one organization.
 ```bash
 cd /opt/forgerange
 sudo -u forgerange git pull
-sudo bash deploy/classroom/install.sh --go --cert /root/forgerange.crt --key /root/forgerange.key
+sudo bash deploy/classroom/install.sh --go --cert /root/forgerange.crt --key /root/forgerange.key --ca-root /root/root_ca.crt
 ```
 
 The installer is safe to run again: it keeps `.env` and the data, applies new migrations, rebuilds the pages and

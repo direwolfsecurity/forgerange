@@ -34,6 +34,7 @@ DB_USER=forgerange
 GO=0
 CERT=""
 KEY=""
+CA_ROOT=""
 FIREWALL=0
 ORG_NAME=""
 SSH_FROM="10.10.35.0/24 172.16.12.0/24"
@@ -45,6 +46,9 @@ Options:
   --go              really do it (without it: dry run)
   --cert FILE       HTTPS certificate (PEM, full chain)
   --key FILE        its private key (PEM)
+  --ca-root FILE    the range root certificate (root_ca.crt from ca.lab).
+                    Published at http://THIS-SERVER/trust/ with install steps,
+                    and linked from the login page. Kept on later runs.
   --single-org NAME one organization owns everything on this server (a
                     classroom). Without it: multi-org, as on a hosted range.
   --firewall        also turn on ufw: 80/443 from anywhere, SSH only from
@@ -58,6 +62,7 @@ while [ $# -gt 0 ]; do
     --go) GO=1 ;;
     --cert) CERT="${2:?--cert needs a file}"; shift ;;
     --key) KEY="${2:?--key needs a file}"; shift ;;
+    --ca-root) CA_ROOT="${2:?--ca-root needs a file}"; shift ;;
     --firewall) FIREWALL=1 ;;
     --single-org) ORG_NAME="${2:?--single-org needs a name}"; shift ;;
     --ssh-from) SSH_FROM="${2:?--ssh-from needs networks}"; shift ;;
@@ -111,6 +116,13 @@ if [ -n "$CERT$KEY" ]; then
 else
   HTTPS=0
   note "no certificate given: plain HTTP on port 80 (logins cross the network unencrypted)"
+fi
+if [ -n "$CA_ROOT" ]; then
+  [ -r "$CA_ROOT" ] || fail "cannot read $CA_ROOT"
+  openssl x509 -in "$CA_ROOT" -noout 2>/dev/null || fail "$CA_ROOT is not a PEM certificate"
+  if [ "$HTTPS" = 1 ] && ! openssl verify -CAfile "$CA_ROOT" -untrusted "$CERT" "$CERT" >/dev/null 2>&1; then
+    fail "$CERT was not issued under $CA_ROOT (is it the ca.lab root?)"
+  fi
 fi
 case "$(dpkg --print-architecture)" in
   amd64) NODE_ARCH=x64 ;;
@@ -304,6 +316,42 @@ run systemctl daemon-reload
 run systemctl enable forgerange.service forgerange-frontend.service
 run systemctl restart forgerange.service forgerange-frontend.service
 
+# ---------------------------------------------------------------- trust page
+# The range root and a page on how to install it, at /trust/ (plain HTTP too,
+# so a browser that does not trust the root yet can still get it).
+say "Range root certificate (/trust/)"
+TRUST_DIR=/etc/forgerange/trust
+if [ -n "$CA_ROOT" ]; then
+  FP="$(openssl x509 -in "$CA_ROOT" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d ':' | tr 'A-F' 'a-f')"
+  if [ "$GO" = 1 ]; then
+    install -d -m 755 "$TRUST_DIR"
+    openssl x509 -in "$CA_ROOT" -out "$TRUST_DIR/root_ca.crt"
+    openssl x509 -in "$CA_ROOT" -outform der -out "$TRUST_DIR/root_ca.der"
+    echo "$FP" > "$TRUST_DIR/fingerprint.txt"
+    sed "s/@FINGERPRINT@/$FP/" "$APP_DIR/deploy/classroom/trust/index.html" > "$TRUST_DIR/index.html"
+    chmod 644 "$TRUST_DIR"/*
+    note "published: http://THIS-SERVER/trust/ (SHA-256 $FP)"
+  else
+    note "would publish $CA_ROOT at /trust/ (SHA-256 $FP)"
+  fi
+elif [ -r "$TRUST_DIR/root_ca.crt" ]; then
+  FP="$(cat "$TRUST_DIR/fingerprint.txt" 2>/dev/null)"
+  [ "$GO" = 1 ] && sed "s/@FINGERPRINT@/$FP/" "$APP_DIR/deploy/classroom/trust/index.html" > "$TRUST_DIR/index.html"
+  note "keeping the root published earlier (SHA-256 $FP)"
+else
+  if [ "$GO" = 1 ]; then
+    install -d -m 755 "$TRUST_DIR"
+    printf '%s\n' '<!doctype html><meta charset="utf-8"><title>Not set up yet</title>' \
+      '<body style="font:16px system-ui;max-width:640px;margin:40px auto;padding:0 16px">' \
+      '<h1>The range certificate is not published here yet</h1>' \
+      '<p>Ask your teacher for the range root certificate (root_ca.crt from ca.lab).</p>' \
+      > "$TRUST_DIR/index.html"
+    chmod 644 "$TRUST_DIR/index.html"
+  fi
+  note "none given: /trust/ says it is not set up yet."
+  note "Add --ca-root /root/root_ca.crt (copied from ca.lab) to publish it."
+fi
+
 # ---------------------------------------------------------------- nginx
 say "nginx (the only door: 80, and 443 with a certificate)"
 SITE=/etc/nginx/sites-available/forgerange
@@ -326,7 +374,18 @@ EOF
 server {
     listen 80 default_server;
     server_name _;
-    return 301 https://\$host\$request_uri;
+    # The range root and its install page stay on plain HTTP: a browser that
+    # does not trust the root yet must still be able to fetch it.
+    location = /trust {
+        return 301 /trust/;
+    }
+    location ^~ /trust/ {
+        alias /etc/forgerange/trust/;
+        index index.html;
+    }
+    location / {
+        return 301 https://\$host\$request_uri;
+    }
 }
 server {
     # nginx 1.24 (Ubuntu 24.04) spells http2 on the listen line.
