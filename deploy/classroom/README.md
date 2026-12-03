@@ -177,6 +177,17 @@ sudo systemctl restart forgerange
 A device's backup is found by its **Oxidized name** in the inventory. The Oxidized server only lets WHITECELL
 addresses in (`API_ALLOW`), which is why this server has its second address there.
 
+### MITRE frameworks
+
+**Frameworks** (under Content) loads the MITRE catalogs that learning content and labs map to: ATT&CK
+(Enterprise, Mobile, ICS, with mitigations, detections and procedure examples), D3FEND, CAR, Engage, ATLAS,
+CAPEC and CWE. **Check for update** (or **Check all**) fetches the newest release and shows what would change;
+**Load it** applies it. Do this once after the install, then whenever you like. Nothing is ever deleted: an
+item MITRE retires stays, marked.
+
+The server needs to reach `raw.githubusercontent.com`, `d3fend.mitre.org` and `cwe.mitre.org` for this. On the
+air gap, download the files on another computer (the page says which, per catalog) and use **Upload files**.
+
 ## Single-org or multi-org
 
 ForgeRange is built for many organizations on one server (a hosted range, a datacenter). A classroom has one.

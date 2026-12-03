@@ -65,6 +65,7 @@ ROLE_CAPABILITIES: dict[RoleType, set[Capability]] = {
         "analytics:read",
         "analytics:export",
         "experience:write",
+        "frameworks:sync",   # load and update the MITRE catalogs (server-wide)
     },
 
     # Platform-level authority

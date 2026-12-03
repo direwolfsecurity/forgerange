@@ -78,6 +78,7 @@ from .event_team import EventTeam
 from .range_asset import RangeAsset  # noqa: F401
 from .team_asset import TeamAsset  # noqa: F401
 from .school_class import SchoolClass, ClassMember  # noqa: F401
+from .framework_catalog import FrameworkItem, FrameworkLink, FrameworkSync  # noqa: F401
 
 
 

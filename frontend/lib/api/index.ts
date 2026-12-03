@@ -11,6 +11,7 @@ import { infrastructureApi } from "./infrastructure";
 import { rangeAssetsApi, rangeStatusApi } from "./rangeAssets";
 import { teamEquipmentApi } from "./teamEquipment";
 import { classesApi } from "./classes";
+import { frameworkCatalogsApi } from "./frameworkCatalogs";
 import { targetInstancesApi } from "./targetInstances";
 import { readAnchorsApi } from "./readAnchors";
 import { experiencesApi } from "./experiences";
@@ -41,6 +42,7 @@ export const api = {
   ...rangeStatusApi,
   ...teamEquipmentApi,
   ...classesApi,
+  ...frameworkCatalogsApi,
   ...targetInstancesApi,
   ...readAnchorsApi,
   ...experiencesApi,
