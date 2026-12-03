@@ -180,6 +180,32 @@ password or hash is refused. Migration `015_range_assets.sql`.
 One address belongs to one device: create, update and import refuse an address that another
 device already has (409, or an import row error naming the other device).
 
+## 5c. Classes
+
+School (org) -> class -> team -> player. A class has a name, start and end
+dates (for reports and current/past lists; they never lock anyone out) and
+notes. A student may be in several classes; a team is in at most one
+(`teams.class_id`). Migration `018_classes.sql`.
+
+**Authorization**
+
+* list and read: `teams:read` in the class's school (platform admin: any)
+* create: `teams:write` in the school; the maker becomes its instructor
+* change, members, teams, delete: platform admin, or an instructor assigned to the class (`can_manage` in every response)
+
+**Endpoints**
+
+* GET `/api/classes` — the school's classes, current first
+* POST `/api/classes` — `{name, start_date, end_date, notes, org_id?}`
+* GET `/api/classes/{id}` — with instructors, students and teams
+* PUT `/api/classes/{id}` — partial update
+* DELETE `/api/classes/{id}` — the class only; its teams leave it
+* GET `/api/classes/{id}/candidates` — the school's people and teams, for pickers
+* PUT `/api/classes/{id}/members` — `{students, instructors}`, the whole membership (an instructor can't remove themselves)
+* PUT `/api/classes/{id}/teams` — `{team_ids}`, the whole set; taking a team from another class needs the right to change that class
+* GET `/api/me/classes` — the caller's own classes
+* Roster import (`POST /api/users/roster`) takes an optional `class` column naming an existing class.
+
 ## 5b. Team equipment, roster and first login
 
 Range devices are given to teams; ForgeRange then writes rangeplay's

@@ -13,7 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 
-const EXAMPLE = "alias,team,role\nwolf01,Red,player\nwolf02,Red,\nwolf03,Blue,";
+const EXAMPLE = "alias,team,role,class\nwolf01,Red,player,Period 3\nwolf02,Red,,Period 3\nwolf03,Blue,,Period 3";
 
 // Make player logins from a class roster. Aliases only. Each new player gets
 // a one-time setup code, shown ONCE here: hand it out, and the player
@@ -86,8 +86,10 @@ export function RosterDialog({
             <>
               <p className="text-muted-foreground">
                 A CSV with an <code>alias</code> column, and optionally <code>team</code> and{" "}
-                <code>role</code> (player, observer or instructor). Aliases only: no real names
-                or emails. Missing teams are created. Aliases that already exist are left alone.
+                <code>role</code> (player, observer or instructor) and <code>class</code> (a class
+                that already exists, from the Classes page). Aliases only: no real names or emails.
+                Missing teams are created. Aliases that already exist are left alone, but are
+                added to the class.
               </p>
               <pre className="rounded-md border bg-muted/30 px-3 py-2 text-xs">{EXAMPLE}</pre>
               <input

@@ -36,6 +36,13 @@ class Team(Base):
         DateTime, default=datetime.utcnow, nullable=False
     )
 
+    # The class this team belongs to (migration 018). At most one.
+    class_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("forgerange.classes.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
     organization: Mapped["Organization"] = relationship(
         "Organization", back_populates="teams", lazy="joined"
     )

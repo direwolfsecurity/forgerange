@@ -27,6 +27,7 @@ class TeamOut(TeamBase):
     org_id: Optional[UUID] = None
     created_at: datetime
     logo_url: Optional[str] = None   # ← NEW FIELD
+    class_id: Optional[UUID] = None  # the team's class (migration 018)
 
     # NEW: team membership list (populated from team.members relationship)
     # members: List[dict] = []
