@@ -128,8 +128,20 @@ const ALL_NAV_ITEMS: NavItem[] = [
   /* ---------------- PLAY ---------------- */
 
   {
+    id: "play.learn",
+    label: "Learn",
+    icon: "graduation-cap",
+    group: "play",
+    placement: "sidebar",
+    order: 5,
+    scope: "self",
+    requiredCapabilities: [],
+    route: () => "/learn",
+  },
+
+  {
     id: "play.assignments",
-    label: "Play",
+    label: "Practice",
     icon: "play",
     group: "play",
     placement: "sidebar",
@@ -166,12 +178,12 @@ const ALL_NAV_ITEMS: NavItem[] = [
 
   {
     id: "play.liveEvent",
-    label: "Live Event",
-    icon: "calendar",
+    label: "Compete",
+    icon: "trophy",
     group: "play",
     placement: "sidebar",
-    order: 30,
-    scope: "event",
+    order: 12,
+    scope: "self",
     requiredCapabilities: ["event:read"],
     route: (ctx) => (ctx.eventId ? `/events/${ctx.eventId}` : "/events"),
   },
@@ -283,15 +295,14 @@ const ALL_NAV_ITEMS: NavItem[] = [
 
   {
     id: "content.library",
-    planned: true,
-    label: "Content Library",
+    label: "Content library",
     icon: "archive",
     group: "content",
     placement: "sidebar",
-    order: 40,
+    order: 8,
     scope: "org",
-    requiredCapabilities: ["content:write"],
-    route: () => "/content/library",
+    requiredCapabilities: ["content:read"],
+    route: () => "/admin/library",
   },
 
   /* ---------------- TEAMS ---------------- */
@@ -306,6 +317,18 @@ const ALL_NAV_ITEMS: NavItem[] = [
     scope: "org",
     requiredCapabilities: ["teams:read"],
     route: () => "/admin/classes",
+  },
+
+  {
+    id: "teams.learnProgress",
+    label: "Learning progress",
+    icon: "chart-no-axes-column",
+    group: "teams",
+    placement: "sidebar",
+    order: 7,
+    scope: "org",
+    requiredCapabilities: ["teams:read"],
+    route: () => "/admin/learn-progress",
   },
 
   {

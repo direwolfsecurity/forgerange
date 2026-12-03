@@ -180,6 +180,38 @@ password or hash is refused. Migration `015_range_assets.sql`.
 One address belongs to one device: create, update and import refuse an address that another
 device already has (409, or an import row error naming the other device).
 
+## 5e. Learn: Content library, flash cards, progress
+
+Browser activities from the learn repo (`FORGERANGE_LEARN_REPO`, default
+`direwolfsecurity/learn`), flash cards first. Packs are server-wide. A
+teacher previews a release (or an uploaded release zip) and loads chosen
+packs; loading a newer version replaces the pack in place, hiding it keeps
+progress. Students redo a pack as often as they like: every try is kept,
+score = cards known out of all cards, done = every card answered.
+Pictures are saved under `uploads/learn/<pack>/<version>/` (PNG, JPEG and
+WebP only). Migration `020_learn_content.sql`.
+
+**Authorization**
+
+* library: `content:read` to see it, `content:write` to check, upload, load, hide (instructors, admins)
+* packs and attempts: anyone signed in; an attempt is only its owner's
+* progress: `teams:read` in the school (a class from another school is 404)
+
+**Endpoints**
+
+* GET `/api/learn/library` — every loaded pack (hidden ones too) with students and tries; `can_manage`
+* GET `/api/learn/library/releases` — the learn repo's tags, plus main
+* POST `/api/learn/library/check` — `{ref}` (`tags/v0.1.0` or `heads/main`): download and preview
+* POST `/api/learn/library/upload` — multipart `file` (a release zip): the same preview, offline
+* POST `/api/learn/library/load` — `{token, source, source_ref, keys}`: load the chosen packs from a preview
+* PUT `/api/learn/library/{pack_id}` — `{active}`: hide from students or show again
+* GET `/api/learn/packs` — active packs with my tries, best, latest, done and open try
+* GET `/api/learn/packs/{pack_id}` — one pack with its cards
+* POST `/api/learn/packs/{pack_id}/attempts` — start a new try
+* GET `/api/learn/attempts/{attempt_id}` — my try
+* PUT `/api/learn/attempts/{attempt_id}` — `{answers: {card_id: "known" | "again"}}`, merged; 409 once done
+* GET `/api/learn/progress` — students (of `class_id`, or the school's players) x active packs
+
 ## 5d. Framework catalogs (MITRE) and the Sync button
 
 The MITRE catalogs, by MITRE's own IDs: ATT&CK (Enterprise, Mobile, ICS:
