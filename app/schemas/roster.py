@@ -10,7 +10,8 @@ class RosterIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     # CSV with a header row: alias (required), team, role (player/observer/
-    # instructor; default player). Aliases only: no real names.
+    # instructor; default player), class (an existing class's name).
+    # Aliases only: no real names.
     csv: str = Field(max_length=200_000)
     # False = preview only (nothing is saved).
     apply: bool = False
@@ -23,6 +24,7 @@ class RosterRowOut(BaseModel):
     alias: str
     team: Optional[str]
     role: str
+    class_name: Optional[str] = None
     # new: will be / was created. exists: already a login, left alone.
     # error: see message.
     result: Literal["new", "exists", "error"]

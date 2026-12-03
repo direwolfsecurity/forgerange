@@ -77,6 +77,7 @@ from .event_team import EventTeam
 # Range asset inventory (standalone, no relationships)
 from .range_asset import RangeAsset  # noqa: F401
 from .team_asset import TeamAsset  # noqa: F401
+from .school_class import SchoolClass, ClassMember  # noqa: F401
 
 
 

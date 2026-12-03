@@ -26,6 +26,8 @@ from app.models import Organization, RoleType, Team, TeamMember, User
 from app.schemas.roster import RosterIn, RosterOut, RosterRowOut, SetupCodeOut
 from app.services.team_equipment import is_platform_admin
 from app.services.avatars import clear_avatar
+from app.models.school_class import ClassMember, SchoolClass
+from app.routes.classes import can_manage_class
 
 router = APIRouter(prefix="/api/users", tags=["Users"])
 
@@ -65,7 +67,7 @@ def _parse(text: str) -> list[tuple[int, dict]]:
     header = [h.strip().lower() for h in (reader.fieldnames or [])]
     if "alias" not in header:
         raise HTTPException(status_code=422, detail="the header row needs an alias column")
-    unknown = [h for h in header if h and h not in ("alias", "team", "role")]
+    unknown = [h for h in header if h and h not in ("alias", "team", "role", "class")]
     if unknown:
         raise HTTPException(
             status_code=422,
@@ -80,6 +82,15 @@ def _parse(text: str) -> list[tuple[int, dict]]:
     return rows
 
 
+def _add_to_class(db: Session, klass: SchoolClass, person: User, role: str) -> None:
+    """Add a roster row's person to its class (instructors teach it)."""
+    if db.get(ClassMember, (klass.id, person.id)) is not None:
+        return
+    as_role = "instructor" if role == "instructor" else "student"
+    db.add(ClassMember(class_id=klass.id, user_id=person.id, role=as_role))
+    db.flush()
+
+
 @router.post("/roster", response_model=RosterOut)
 def import_roster(
     body: RosterIn, db: Session = Depends(get_db), user=Depends(get_current_user)
@@ -92,13 +103,25 @@ def import_roster(
         raise HTTPException(status_code=422, detail="the file has no rows")
 
     org_teams = {t.name.lower(): t for t in db.query(Team).filter(Team.org_id == org_id).all()}
+    org_classes = {
+        c.name.lower(): c for c in db.query(SchoolClass).filter(SchoolClass.org_id == org_id).all()
+    }
+    class_names = {c.id: c.name for c in org_classes.values()}
+    # A new team named in the file goes into the class of its first row.
+    team_class: dict[str, str] = {}
     out: list[RosterRowOut] = []
     seen: set[str] = set()
     for line, values in parsed:
         alias = values.get("alias", "").lower()
         team = values.get("team") or None
         role = (values.get("role") or "player").lower()
-        row = RosterRowOut(line=line, alias=alias, team=team, role=role, result="new")
+        class_name = values.get("class") or None
+        klass = org_classes.get(class_name.lower()) if class_name else None
+        row = RosterRowOut(
+            line=line, alias=alias, team=team, role=role,
+            class_name=klass.name if klass else class_name, result="new",
+        )
+        existing_team = org_teams.get(team.lower()) if team else None
         if not ALIAS_RE.match(alias):
             row.result, row.message = "error", "alias: 2-32 lowercase letters, numbers, dot, dash, underscore"
         elif alias in seen:
@@ -107,8 +130,25 @@ def import_roster(
             row.result, row.message = "error", "role must be player, observer or instructor"
         elif team and len(team) > 60:
             row.result, row.message = "error", "team name is too long"
+        elif class_name and klass is None:
+            row.result, row.message = "error", f"no class named {class_name!r} in this school: make it on the Classes page first"
+        elif klass is not None and not can_manage_class(db, user, klass):
+            row.result, row.message = "error", f"only {klass.name}'s instructors or a super admin can add people to it"
+        elif (
+            klass is not None and existing_team is not None
+            and existing_team.class_id not in (None, klass.id)
+        ):
+            row.result, row.message = "error", (
+                f"team {existing_team.name} is in class {class_names.get(existing_team.class_id, '?')}"
+            )
+        elif klass is not None and team and existing_team is None and team_class.get(team.lower(), klass.name) != klass.name:
+            row.result, row.message = "error", f"team {team} is put in two different classes in this file"
         elif db.query(User).filter(User.username == alias).first():
-            row.result, row.message = "exists", "already a login: left alone"
+            row.result, row.message = "exists", (
+                f"already a login: left alone, added to {klass.name}" if klass else "already a login: left alone"
+            )
+        if klass is not None and team and existing_team is None and row.result != "error":
+            team_class.setdefault(team.lower(), klass.name)
         seen.add(alias)
         out.append(row)
 
@@ -119,11 +159,15 @@ def import_roster(
     apply = body.apply and not has_errors
     if apply:
         for name in new_teams:
-            team = Team(name=name, org_id=org_id)
+            owner = org_classes.get(team_class.get(name.lower(), "").lower())
+            team = Team(name=name, org_id=org_id, class_id=owner.id if owner else None)
             db.add(team)
             db.flush()
             org_teams[name.lower()] = team
         for r in out:
+            if r.result == "exists" and r.class_name:
+                existing = db.query(User).filter(User.username == r.alias).first()
+                _add_to_class(db, org_classes[r.class_name.lower()], existing, r.role)
             if r.result != "new":
                 continue
             code = new_setup_code()
@@ -139,6 +183,12 @@ def import_roster(
             db.flush()
             if r.team:
                 db.add(TeamMember(team_id=org_teams[r.team.lower()].id, user_id=player.id))
+            if r.class_name:
+                klass = org_classes[r.class_name.lower()]
+                _add_to_class(db, klass, player, r.role)
+                team = org_teams.get(r.team.lower()) if r.team else None
+                if team is not None and team.class_id is None:
+                    team.class_id = klass.id
             r.setup_code = code
         db.commit()
     return RosterOut(applied=apply, rows=out, teams_created=new_teams)

@@ -8,6 +8,7 @@ import { ManageLink, SshLinksHelp } from "@/components/range/ManageLink";
 
 import { api } from "@/lib/api";
 import type { MyTeam } from "@/lib/api/teamEquipment";
+import { WHEN_LABEL, classDates, type MyClass } from "@/lib/api/classes";
 import { useAppShell } from "@/components/shell/AppShellContext";
 import { Panel, PanelBody } from "@/components/competition/Panel";
 import { SectionHead } from "@/components/competition/SectionHead";
@@ -17,6 +18,7 @@ import { AvatarPicker, PersonPicture } from "@/components/account/AvatarPicker";
 export default function MyAccountPage() {
   const { me } = useAppShell();
   const [teams, setTeams] = useState<MyTeam[] | null>(null);
+  const [classes, setClasses] = useState<MyClass[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -30,6 +32,13 @@ export default function MyAccountPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    api
+      .listMyClasses()
+      .then((c) => setClasses(c ?? []))
+      .catch(() => setClasses([]));
+  }, []);
 
   // A new picture: reload the team list so my own entry shows it too.
   useEffect(() => {
@@ -123,6 +132,24 @@ export default function MyAccountPage() {
           </Panel>
         ))}
       </section>
+
+      {classes.length > 0 && (
+        <section className="space-y-3">
+          <SectionHead label="My classes" count={classes.length} />
+          <ul className="space-y-1 text-sm">
+            {classes.map((c) => (
+              <li key={c.id} className={c.when === "past" ? "text-comp-text-dim" : ""}>
+                <span className="font-medium">{c.name}</span>
+                <span className="text-comp-text-dim">
+                  {" "}
+                  · {classDates(c)} · {WHEN_LABEL[c.when]}
+                  {c.my_role === "instructor" ? " · you teach it" : c.instructors.length ? ` · ${c.instructors.join(", ")}` : ""}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className="space-y-3">
         <SectionHead label="Password" />

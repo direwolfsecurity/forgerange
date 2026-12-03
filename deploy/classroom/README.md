@@ -138,7 +138,10 @@ a `super_admin`. Add `--role instructor` for another teacher.
 
 ### Players, teams and equipment
 
-1. **Users, Import roster**: a CSV with `alias,team,role` (aliases only, no real names). It shows what it will do
+0. **Classes, New class**: a name and start and end dates (Period 3, Networking 1). You become its instructor.
+   Only a class's own instructors or a super admin can change it.
+1. **Users, Import roster**: a CSV with `alias,team,role,class` (aliases only, no real names; `class` names a class
+   from step 0 and is optional). It shows what it will do
    first. "Make N logins" then shows each player's **setup code once**: download or write them down.
 2. A player opens `https://10.10.35.8/`, logs in with their alias and setup code, and must choose their own
    password before anything else. A lost code: the key button next to the player makes a new one.

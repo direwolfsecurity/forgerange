@@ -285,6 +285,18 @@ const ALL_NAV_ITEMS: NavItem[] = [
   /* ---------------- TEAMS ---------------- */
 
   {
+    id: "teams.classes",
+    label: "Classes",
+    icon: "book",
+    group: "teams",
+    placement: "sidebar",
+    order: 5,
+    scope: "org",
+    requiredCapabilities: ["teams:read"],
+    route: () => "/admin/classes",
+  },
+
+  {
     id: "teams.list",
     label: "Teams",
     icon: "users",
