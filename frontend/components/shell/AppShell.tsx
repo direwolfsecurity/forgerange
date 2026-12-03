@@ -26,6 +26,7 @@ export type Me = {
   org_id: string;
   avatar_variant?: string;
   avatar_color?: string;
+  avatar_url?: string | null;
   teams: Array<{
     id: string;
     name?: string;

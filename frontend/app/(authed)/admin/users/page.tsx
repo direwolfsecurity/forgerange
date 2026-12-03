@@ -19,7 +19,8 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectTrigger, SelectContent, SelectItem } from "@/components/ui/select";
 
 import type { User } from "@/lib/types";
-import { Plus, Edit2, Trash2, KeyRound, Upload } from "lucide-react";
+import { Plus, Edit2, Trash2, KeyRound, Upload, ImageOff } from "lucide-react";
+import { PersonPicture } from "@/components/account/AvatarPicker";
 import { RosterDialog } from "./_components/RosterDialog";
 
 /* ======================================================
@@ -171,6 +172,18 @@ export default function AdminUsersPage() {
     }
   }
 
+  // Take down a player's picture (anything not school-appropriate).
+  async function handleRemovePicture(user: User) {
+    if (!confirm(`Remove ${user.username}'s picture?`)) return;
+    setError(null);
+    try {
+      await api.removeUserAvatar(user.id);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not remove the picture");
+    }
+  }
+
   /* --------------------------------------------------
    * Render
    * -------------------------------------------------- */
@@ -239,7 +252,12 @@ export default function AdminUsersPage() {
           <tbody>
             {users.map((u) => (
               <tr key={u.id} className="border-t hover:bg-muted/30">
-                <td className="px-3 py-2">{u.username}</td>
+                <td className="px-3 py-2">
+                  <span className="flex items-center gap-2">
+                    <PersonPicture username={u.username} avatarUrl={u.avatar_url} size={24} />
+                    {u.username}
+                  </span>
+                </td>
                 <td className="px-3 py-2">{u.role}</td>
                 <td className="px-3 py-2 text-right">
                   <div className="flex justify-end gap-2">
@@ -257,6 +275,18 @@ export default function AdminUsersPage() {
                     >
                       <KeyRound className="w-4 h-4" />
                     </Button>
+
+                    {u.avatar_url && (
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        title="Remove picture"
+                        aria-label={`Remove ${u.username}'s picture`}
+                        onClick={() => void handleRemovePicture(u)}
+                      >
+                        <ImageOff className="w-4 h-4" />
+                      </Button>
+                    )}
 
                     <Button
                       size="icon"

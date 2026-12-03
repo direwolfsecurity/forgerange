@@ -34,9 +34,15 @@ class TeamEquipmentIn(BaseModel):
     asset_ids: list[UUID] = Field(default_factory=list, max_length=500)
 
 
+class MemberOut(BaseModel):
+    username: str
+    avatar_url: Optional[str] = None
+
+
 class MyTeamOut(BaseModel):
     team_id: UUID
     name: str
     color: Optional[str]
     members: list[str]  # usernames (aliases)
+    people: list[MemberOut] = []  # the same members, with their pictures
     equipment: list[EquipmentOut]

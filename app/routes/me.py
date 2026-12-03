@@ -5,7 +5,7 @@
 # the student network, so nothing here shows anyone else's details beyond
 # teammates' usernames.
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.core.security import get_current_user, hash_password, verify_password
@@ -13,7 +13,8 @@ from app.db import get_db
 from app.models import Team, TeamMember, User
 from app.routes.team_equipment import team_equipment
 from app.schemas.me import PasswordChangeIn
-from app.schemas.team_equipment import MyTeamOut
+from app.schemas.team_equipment import MemberOut, MyTeamOut
+from app.services.avatars import MAX_UPLOAD_BYTES, clear_avatar, save_avatar
 
 router = APIRouter(prefix="/api/me", tags=["Me"])
 
@@ -30,7 +31,7 @@ def my_teams(db: Session = Depends(get_db), user: User = Depends(get_current_use
     out = []
     for team in teams:
         members = (
-            db.query(User.username)
+            db.query(User)
             .join(TeamMember, TeamMember.user_id == User.id)
             .filter(TeamMember.team_id == team.id)
             .order_by(User.username.asc())
@@ -41,7 +42,8 @@ def my_teams(db: Session = Depends(get_db), user: User = Depends(get_current_use
                 team_id=team.id,
                 name=team.name,
                 color=team.color,
-                members=[m[0] for m in members],
+                members=[m.username for m in members],
+                people=[MemberOut(username=m.username, avatar_url=m.avatar_url) for m in members],
                 equipment=team_equipment(db, team),
             )
         )
@@ -66,3 +68,23 @@ def change_my_password(
     user.must_change_password = False
     db.commit()
     return None
+
+
+@router.put("/avatar")
+async def set_my_avatar(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Your own picture (avatar, logo, any image). Re-drawn as a 256x256 PNG.
+    The username is NOT changeable here or anywhere a player can reach."""
+    data = await file.read(MAX_UPLOAD_BYTES + 1)
+    save_avatar(user, data)
+    db.commit()
+    return {"avatar_url": user.avatar_url}
+
+
+@router.delete("/avatar", status_code=status.HTTP_204_NO_CONTENT)
+def remove_my_avatar(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    clear_avatar(user)
+    db.commit()

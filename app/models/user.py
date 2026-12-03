@@ -59,6 +59,13 @@ class User(Base):
     avatar_variant: Mapped[Optional[str]] = mapped_column(Text)
     avatar_color: Mapped[Optional[str]] = mapped_column(Text)
 
+    # File name of the player's picture in uploads/avatars/ (migration 017).
+    avatar_image: Mapped[Optional[str]] = mapped_column(Text)
+
+    @property
+    def avatar_url(self) -> Optional[str]:
+        return f"/uploads/avatars/{self.avatar_image}" if self.avatar_image else None
+
     organization: Mapped["Organization"] = relationship(
         "Organization", back_populates="users", lazy="joined"
     )

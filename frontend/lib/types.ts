@@ -39,6 +39,7 @@ export interface User {
   // Optional visual fields
   avatar_variant?: "hexcell" | "packetstorm" | null;
   avatar_color?: string | null;
+  avatar_url?: string | null;
 }
 
 // -------------------------

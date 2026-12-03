@@ -15,16 +15,17 @@ import re
 import secrets
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.core.orgs import single_org_id
-from app.core.policies import assert_can_write_directory
+from app.core.policies import assert_can_write_directory, assert_can_write_teams
 from app.core.security import get_current_user, hash_password
 from app.db import get_db
 from app.models import Organization, RoleType, Team, TeamMember, User
 from app.schemas.roster import RosterIn, RosterOut, RosterRowOut, SetupCodeOut
 from app.services.team_equipment import is_platform_admin
+from app.services.avatars import clear_avatar
 
 router = APIRouter(prefix="/api/users", tags=["Users"])
 
@@ -163,3 +164,20 @@ def reset_setup_code(
     target.must_change_password = True
     db.commit()
     return SetupCodeOut(username=target.username, setup_code=code)
+
+
+@router.delete("/{user_id}/avatar", status_code=status.HTTP_204_NO_CONTENT)
+def remove_user_avatar(
+    user_id: UUID, db: Session = Depends(get_db), user=Depends(get_current_user)
+):
+    """Take down a player's picture (a moderation button). Instructors can, as
+    well as admins: anyone who manages teams (teams:write) in the same org."""
+    target = db.get(User, user_id)
+    if target is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    if not is_platform_admin(user):
+        if target.org_id is None or target.org_id != getattr(user, "org_id", None):
+            raise HTTPException(status_code=403, detail="Insufficient privileges")
+        assert_can_write_teams(user=user, org_id=target.org_id)
+    clear_avatar(target)
+    db.commit()
