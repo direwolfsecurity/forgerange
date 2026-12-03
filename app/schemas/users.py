@@ -88,6 +88,8 @@ class UserOut(BaseModel):
 
     avatar_variant: Optional[str] = None
     avatar_color: Optional[str] = None
+    # The player's own picture, if any (a /uploads/avatars/... path).
+    avatar_url: Optional[str] = None
 
     # True until the player picks their own password (first login).
     must_change_password: bool = False

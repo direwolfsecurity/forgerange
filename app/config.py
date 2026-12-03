@@ -49,4 +49,7 @@ class Settings:
         "1", "true", "yes",
     )
 
+    # Uploaded files (team logos, player pictures), served at /uploads/.
+    UPLOAD_DIR = os.getenv("FORGERANGE_UPLOAD_DIR", "/opt/forgerange/uploads")
+
 settings = Settings()

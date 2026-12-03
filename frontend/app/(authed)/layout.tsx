@@ -20,6 +20,7 @@ type Me = {
   // First login with a setup code: the API answers almost nothing until the
   // player chooses their own password.
   must_change_password?: boolean;
+  avatar_url?: string | null;
   teams: Array<{
     id: string;
     name?: string;
@@ -74,6 +75,15 @@ export default function AuthedLayout({
       cancelled = true;
     };
   }, [router]);
+
+  // My account changed (a new picture): fetch /api/me again for the top bar.
+  useEffect(() => {
+    const refresh = () => {
+      api.me().then((user) => setMe(user as Me)).catch(() => undefined);
+    };
+    window.addEventListener("forgerange:me-changed", refresh);
+    return () => window.removeEventListener("forgerange:me-changed", refresh);
+  }, []);
 
   // ------------------------------------------------------------------
   // Scope Context (Org now, Event later)

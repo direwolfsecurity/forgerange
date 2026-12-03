@@ -90,7 +90,7 @@ app.add_middleware(
 # ---------------------------------------
 app.mount(
     "/uploads",
-    StaticFiles(directory="/opt/forgerange/uploads"),
+    StaticFiles(directory=settings.UPLOAD_DIR),
     name="uploads",
 )
 

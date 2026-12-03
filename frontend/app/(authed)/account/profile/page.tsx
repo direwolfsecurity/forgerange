@@ -11,6 +11,7 @@ import { useAppShell } from "@/components/shell/AppShellContext";
 import { Panel, PanelBody } from "@/components/competition/Panel";
 import { SectionHead } from "@/components/competition/SectionHead";
 import { PasswordForm } from "@/components/account/PasswordForm";
+import { AvatarPicker, PersonPicture } from "@/components/account/AvatarPicker";
 
 export default function MyAccountPage() {
   const { me } = useAppShell();
@@ -29,6 +30,13 @@ export default function MyAccountPage() {
     void load();
   }, [load]);
 
+  // A new picture: reload the team list so my own entry shows it too.
+  useEffect(() => {
+    const reload = () => void load();
+    window.addEventListener("forgerange:me-changed", reload);
+    return () => window.removeEventListener("forgerange:me-changed", reload);
+  }, [load]);
+
   return (
     <div className="p-6 space-y-8 max-w-4xl">
       <div>
@@ -37,6 +45,19 @@ export default function MyAccountPage() {
           Signed in as <span className="font-comp-mono">{me.username}</span>
         </p>
       </div>
+
+      <section className="space-y-3">
+        <SectionHead label="Profile" />
+        <div className="space-y-1">
+          <p className="text-xs uppercase tracking-wide text-comp-text-dim">Handle</p>
+          <p className="font-comp-mono text-lg">{me.username}</p>
+          <p className="text-xs text-comp-text-dim">
+            Your handle is fixed: your scores and history are kept under it. Ask your teacher if
+            it has to change.
+          </p>
+        </div>
+        <AvatarPicker username={me.username} avatarUrl={me.avatar_url} />
+      </section>
 
       <section className="space-y-3">
         <SectionHead label="My team" count={teams?.length} />
@@ -51,9 +72,20 @@ export default function MyAccountPage() {
             <PanelBody className="space-y-4">
               <div>
                 <h2 className="text-lg font-semibold">{t.name}</h2>
-                <p className="text-sm text-comp-text-dim">
-                  Members: {t.members.join(", ") || "—"}
-                </p>
+                {t.people && t.people.length > 0 ? (
+                  <ul className="mt-2 flex flex-wrap gap-3">
+                    {t.people.map((p) => (
+                      <li key={p.username} className="flex items-center gap-2 text-sm">
+                        <PersonPicture username={p.username} avatarUrl={p.avatar_url} size={28} />
+                        <span className="font-comp-mono">{p.username}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-sm text-comp-text-dim">
+                    Members: {t.members.join(", ") || "—"}
+                  </p>
+                )}
               </div>
               {t.equipment.length === 0 ? (
                 <p className="text-sm text-comp-text-dim">No equipment on this team yet.</p>
