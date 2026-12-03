@@ -5,6 +5,38 @@ import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { api } from "@/lib/api";
 
+// First visit: the browser does not trust the range root yet. /trust/ is
+// served by nginx over plain HTTP (install.sh --ca-root), so this link works
+// even before the root is installed.
+function TrustRootHint() {
+  return (
+    <div
+      className="mt-6 pt-4 border-t border-[var(--fr-border)] text-left text-sm"
+      style={{ color: "var(--fr-text-muted)" }}
+    >
+      <p className="font-medium" style={{ color: "var(--fr-text)" }}>
+        First time on this computer?
+      </p>
+      <p className="mt-1">
+        If your browser said this site is &ldquo;not secure&rdquo;, install the range certificate
+        once, then reopen the browser.
+      </p>
+      <a
+        href="/trust/"
+        onClick={(e) => {
+          // Plain HTTP on purpose: it works before the root is trusted.
+          e.preventDefault();
+          window.location.href = `http://${window.location.hostname}/trust/`;
+        }}
+        className="mt-2 inline-block underline"
+        style={{ color: "var(--fr-blue)" }}
+      >
+        Download the certificate and the steps
+      </a>
+    </div>
+  );
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const [username, setUsername] = useState("");
@@ -134,6 +166,8 @@ export default function LoginPage() {
             Login
           </button>
         </form>
+
+        <TrustRootHint />
       </div>
     </div>
   );
