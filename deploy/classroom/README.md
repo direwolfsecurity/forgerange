@@ -177,6 +177,17 @@ sudo systemctl restart forgerange
 A device's backup is found by its **Oxidized name** in the inventory. The Oxidized server only lets WHITECELL
 addresses in (`API_ALLOW`), which is why this server has its second address there.
 
+### Learn, Practice, Compete
+
+Players see three menus: **Learn** (flash cards and other short activities in the browser), **Practice**
+(hands-on labs) and **Compete** (events).
+
+Learn's activities come from the public `learn` repo. **Content library** (under Content) lists its releases:
+pick one, **Check this release**, tick the packs and **Load**. On the air gap, download the release zip on
+another computer and use **Upload a release zip**. Packs are for every class. **Hide** takes one away from
+students without losing their progress. Students can redo an activity as often as they like; **Learning
+progress** (under Teams) shows each student's best and latest score and tries, for the school or one class.
+
 ### MITRE frameworks
 
 **Frameworks** (under Content) loads the MITRE catalogs that learning content and labs map to: ATT&CK

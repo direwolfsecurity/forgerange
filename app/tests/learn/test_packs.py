@@ -1,0 +1,64 @@
+"""Reading a learn repo zip."""
+
+import pytest
+
+from app.services.learn.attempts import score
+from app.services.learn.packs import ArchiveError, read_archive
+
+from .helpers import PNG, cards, pack_meta, repo_zip
+
+
+def test_good_pack_from_a_github_zip():
+    data = repo_zip({"test-ports": (pack_meta(), cards(image=True))},
+                    extra={"packs/test-ports/images/net.png": PNG})
+    [pack] = read_archive(data)
+    assert pack.errors == []
+    assert pack.key == "test-ports" and len(pack.items) == 3
+    assert pack.images == {"images/net.png": PNG}
+
+
+def test_zip_without_a_top_folder():
+    [pack] = read_archive(repo_zip({"test-ports": (pack_meta(), cards())}, prefix=""))
+    assert pack.errors == []
+
+
+def test_problems_are_listed():
+    bad_cards = {"cards": [{"id": "x", "front": "<script>", "back": "b"}, {"id": "x", "front": "f", "back": "b"},
+                           {"id": "y", "front": "f", "back": "b", "image": "images/a.svg", "image_alt": "a"}]}
+    data = repo_zip({
+        "wrong-folder": (pack_meta("other"), cards()),
+        "bad-cards": (pack_meta("bad-cards", frameworks=["attack:T46"]), bad_cards),
+        "fake-picture": (pack_meta("fake-picture"), cards(image=True)),
+    }, extra={"packs/fake-picture/images/net.png": b"<html>not a png</html>"})
+    packs = {p.key: p for p in read_archive(data)}
+    assert any("does not match the folder" in e for e in packs["wrong-folder"].errors)
+    assert any("framework ID" in e for e in packs["bad-cards"].errors)
+    errors = packs["bad-cards"].errors
+    # The framework ID error stops the cards being read; fix it and see the rest.
+    data = repo_zip({"bad-cards": (pack_meta("bad-cards"), bad_cards)})
+    errors = read_archive(data)[0].errors
+    assert any("HTML tag" in e for e in errors)
+    assert any("used twice" in e for e in errors)
+    assert any(".png, .jpg or .webp" in e for e in errors)
+    assert any("not a real png" in e for e in packs["fake-picture"].errors)
+
+
+def test_not_a_learn_zip():
+    with pytest.raises(ArchiveError):
+        read_archive(b"not a zip")
+    import io
+    import zipfile
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("hello.txt", "hi")
+    with pytest.raises(ArchiveError):
+        read_archive(buffer.getvalue())
+
+
+def test_score():
+    ids = ["a", "b", "c", "d"]
+    partial = score({"a": "known", "b": "again", "zzz": "known", "c": "maybe"}, ids)
+    assert partial["answers"] == {"a": "known", "b": "again"}
+    assert (partial["seen"], partial["known"], partial["score"], partial["done"]) == (2, 1, 25, False)
+    full = score({"a": "known", "b": "known", "c": "known", "d": "again"}, ids)
+    assert (full["score"], full["done"]) == (75, True)
