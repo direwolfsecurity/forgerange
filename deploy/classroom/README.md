@@ -51,12 +51,21 @@ network:
           via: 172.16.12.254
         - to: 192.168.32.0/24
           via: 172.16.12.254
+        - to: 192.168.96.0/19       # team/seat networks 192.168.101-115
+          via: 172.16.12.254
+        - to: 192.168.192.0/19      # team/seat networks 192.168.201-215, TARGETS 200 and 220
+          via: 172.16.12.254
 ```
+
+The two `/19` routes send the team (seat) networks through the range too. ForgeRange does not need them yet, but
+it will when it checks services on the teams' networks. Leave them out if anything on the school side of the first
+card uses 192.168.96-127 or 192.168.192-223.
 
 ```bash
 sudo chmod 600 /etc/netplan/50-cloud-init.yaml
 sudo netplan apply
 ip route get 172.16.12.40      # should say "dev ens19"
+ip route get 192.168.105.1     # also "dev ens19"
 ```
 
 **Never turn on IP forwarding on this server.** It must not become a path between the range and the building network.
