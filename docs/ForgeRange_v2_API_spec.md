@@ -169,6 +169,16 @@ password or hash is refused. Migration `015_range_assets.sql`.
 * DELETE `/api/range/assets/{asset_id}` — remove the record (never touches the device)
 * POST `/api/range/assets/import` — `{csv, apply}`; upsert by name, preview unless `apply`, all-or-nothing
 * GET `/api/range/assets/export.csv` — the whole inventory in the import format
+* GET `/api/range/status` — live status, `?refresh=true` to check now (else cached 60 s):
+  per asset id `reach` (`up` / `down` / `not_checked` for not-deployed and retired / `no_address`),
+  `how` (`ping` or `tcp/PORT`), `ms`, and `backup` (Oxidized `/v1/status` matched by
+  `oxidized_name`: `success`, `no_connection`, `fail`, `never`, `not_in_oxidized`, plus `late`).
+  `oxidized` summarises the backup server (`configured`, `error`, `healthy`, `failing`, `late`).
+  Read-only: a ping or a TCP connect, never a login. Settings `FORGERANGE_OXIDIZED_URL` and
+  `FORGERANGE_OXIDIZED_TOKEN` (scope `read`); unset means no backup column.
+
+One address belongs to one device: create, update and import refuse an address that another
+device already has (409, or an import row error naming the other device).
 
 ## 5b. Team equipment, roster and first login
 

@@ -47,7 +47,19 @@ that is not already in the public range plan. `*.local.csv` is gitignored.
 - `addresses` is one cell: `ADDRESS [vlan N] [LABEL]; ...`.
 - Export writes the same format, so export, edit, import round-trips.
 
-## Next: live status (not built)
+## Live status (built 2026-12-03)
+
+`GET /api/range/status`, shown as the Live column. Each device with a
+management address is pinged (unprivileged ICMP socket), or if that fails,
+TCP-connected on 22, 443, 8006, 80. A refused connection counts as "there".
+Not-deployed and retired devices are skipped. Backups come from Oxidized's
+`/v1/status` by `oxidized_name`. Answers are cached 60 s. core-check (needs a
+`--json` output first) and greyctl are still to come.
+
+One address, one device: create, update and import refuse a second device
+on an address that is already used.
+
+## The original plan for live status
 
 Each asset has three "how other tools name it" columns, so status can be
 joined by name instead of guessed by IP:

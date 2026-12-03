@@ -147,6 +147,33 @@ a `super_admin`. Add `--role instructor` for another teacher.
    (`range` repo, `assets/white/ansible/`). Then `sudo rangeplay hosts` shows the `team_` groups.
 5. Players see their team, teammates and devices under **My team**.
 
+### Live status on Range Inventory
+
+The **Live** column shows whether each device answers (a ping, or a connect to SSH, HTTPS, 8006 or 80 when ping
+is blocked) and, for network gear, its last config backup. The server checks at most once a minute; **Check now**
+checks again. Devices marked *not deployed* or *retired* are skipped. The inventory also refuses a second device on
+an address another device already has.
+
+Backups come from the Oxidized server's API (`range` repo, `assets/white/oxidized/docs/api.md`). On the Oxidized
+server, make a read-only token:
+
+```bash
+sudo bash install.sh --token forgerange read     # shown once
+```
+
+Then on this server add two lines to `/opt/forgerange/.env` and restart the backend:
+
+```bash
+FORGERANGE_OXIDIZED_URL=http://172.16.12.50
+FORGERANGE_OXIDIZED_TOKEN=oxi_...
+```
+```bash
+sudo systemctl restart forgerange
+```
+
+A device's backup is found by its **Oxidized name** in the inventory. The Oxidized server only lets WHITECELL
+addresses in (`API_ALLOW`), which is why this server has its second address there.
+
 ## Single-org or multi-org
 
 ForgeRange is built for many organizations on one server (a hosted range, a datacenter). A classroom has one.

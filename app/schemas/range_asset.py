@@ -227,3 +227,37 @@ class RangeAssetImportOut(BaseModel):
     updated: list[str]
     unchanged: list[str]
     errors: list[ImportRowError]
+
+
+# ---------------------------------------------------------------- live status
+
+class AssetBackupOut(BaseModel):
+    # success | no_connection | fail | never | not_in_oxidized
+    status: str
+    last_end: Optional[str]
+    late: bool
+
+
+class AssetLiveOut(BaseModel):
+    # up | down | not_checked (not deployed, retired) | no_address
+    reach: str
+    how: Optional[str]  # "ping" or "tcp/PORT"
+    ms: Optional[float]
+    backup: Optional[AssetBackupOut]
+
+
+class OxidizedSummaryOut(BaseModel):
+    configured: bool
+    error: Optional[str]
+    healthy: Optional[bool]
+    devices: Optional[int]
+    ok: Optional[int]
+    failing: list[str]
+    late: list[str]
+
+
+class RangeStatusOut(BaseModel):
+    checked_at: datetime
+    oxidized: OxidizedSummaryOut
+    # Keyed by asset id.
+    assets: dict[str, AssetLiveOut]
