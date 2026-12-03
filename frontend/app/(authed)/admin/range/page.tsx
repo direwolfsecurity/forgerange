@@ -6,6 +6,7 @@
 // backend's read-only check, /api/range/status.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { ManageLink, SshLinksHelp } from "@/components/range/ManageLink";
 
 import { api } from "@/lib/api";
 import {
@@ -268,6 +269,7 @@ export default function RangeInventoryPage() {
           onRefresh={() => void loadLive(true)}
         />
       )}
+      {assets.length > 0 && <SshLinksHelp />}
 
       {loading && <p className="text-sm text-muted-foreground">Loading the inventory…</p>}
 
@@ -325,7 +327,7 @@ export default function RangeInventoryPage() {
                         </td>
                         <td className="px-3 py-2 max-w-xs">{a.role || "—"}</td>
                         <td className="px-3 py-2 font-comp-mono whitespace-nowrap">
-                          {a.mgmt_address ?? "—"}
+                          <ManageLink kind={a.kind} address={a.mgmt_address} user={a.login_user} />
                         </td>
                         <td className="px-3 py-2 font-comp-mono text-xs">
                           {isSeat ? (
