@@ -4,6 +4,7 @@
 // to one team at a time: choosing one that another team has moves it here.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { ManageLink, SshLinksHelp } from "@/components/range/ManageLink";
 
 import { api } from "@/lib/api";
 import type { Equipment } from "@/lib/api/teamEquipment";
@@ -108,7 +109,7 @@ export function TeamEquipment({ teamId, canWrite }: { teamId: string; canWrite: 
             <tr>
               <th className="px-3 py-2 text-left">Device</th>
               <th className="px-3 py-2 text-left">Seat network</th>
-              <th className="px-3 py-2 text-left">Management IP</th>
+              <th className="px-3 py-2 text-left">Manage it at</th>
               <th className="px-3 py-2 text-left">Status</th>
             </tr>
           </thead>
@@ -117,7 +118,9 @@ export function TeamEquipment({ teamId, canWrite }: { teamId: string; canWrite: 
               <tr key={e.id} className="border-t">
                 <td className="px-3 py-2 font-medium">{e.name}</td>
                 <td className="px-3 py-2 font-mono">{e.seat_network ?? "—"}</td>
-                <td className="px-3 py-2 font-mono">{e.mgmt_address ?? "—"}</td>
+                <td className="px-3 py-2 font-mono">
+                  <ManageLink kind={e.kind} address={e.mgmt_address} />
+                </td>
                 <td className="px-3 py-2 text-muted-foreground">{e.status.replace("_", " ")}</td>
               </tr>
             ))}
@@ -131,6 +134,7 @@ export function TeamEquipment({ teamId, canWrite }: { teamId: string; canWrite: 
           </tbody>
         </table>
       </div>
+      {items.length > 0 && <SshLinksHelp />}
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">

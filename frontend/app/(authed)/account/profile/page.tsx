@@ -4,6 +4,7 @@
 // changing my own password. Every logged-in person can open it.
 
 import { useCallback, useEffect, useState } from "react";
+import { ManageLink, SshLinksHelp } from "@/components/range/ManageLink";
 
 import { api } from "@/lib/api";
 import type { MyTeam } from "@/lib/api/teamEquipment";
@@ -108,11 +109,14 @@ export default function MyAccountPage() {
                             {e.platform ?? e.kind}
                           </td>
                           <td className="py-2 pr-4 font-comp-mono">{e.seat_network ?? "—"}</td>
-                          <td className="py-2 pr-4 font-comp-mono">{e.mgmt_address ?? "—"}</td>
+                          <td className="py-2 pr-4 font-comp-mono">
+                            <ManageLink kind={e.kind} address={e.mgmt_address} />
+                          </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
+                  <SshLinksHelp className="mt-2 text-comp-text-dim" />
                 </div>
               )}
             </PanelBody>
