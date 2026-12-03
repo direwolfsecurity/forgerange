@@ -84,6 +84,10 @@ Thumbs.db
 *.o
 # database dumps
 *.sql
+# ...but the schema files the installer loads are code, not dumps
+!db/schema.sql
+!db/migrations/*.sql
+!db/fresh/*.sql
 *.dump
 # uploaded files
 uploads/

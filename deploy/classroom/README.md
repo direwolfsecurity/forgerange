@@ -58,8 +58,7 @@ network:
 ```
 
 The two `/19` routes send the team (seat) networks through the range too. ForgeRange does not need them yet, but
-it will when it checks services on the teams' networks. Leave them out if anything on the school side of the first
-card uses 192.168.96-127 or 192.168.192-223.
+it will when it checks services on the teams' networks.
 
 ```bash
 sudo chmod 600 /etc/netplan/50-cloud-init.yaml
@@ -184,4 +183,4 @@ sudo nginx -t
 | Login works, then every page says "unauthorized" | Over plain HTTP with `FORGERANGE_COOKIE_SECURE=true` the browser drops the cookie. Install with a certificate, or set it to `false` in `.env` and restart `forgerange`. |
 | `502 Bad Gateway` | A service is down: `systemctl status forgerange forgerange-frontend`. |
 | Players time out | The firewall hole (10.12.12.0/24 to 10.10.35.8 TCP 80/443), or ufw on this server. |
-| Install stops at the web pages with `SELF_SIGNED_CERT_IN_CHAIN` | The school's web proxy inspects HTTPS. Run it as `sudo NODE_EXTRA_CA_CERTS=/path/proxy-ca.pem PIP_CERT=/path/proxy-ca.pem bash deploy/classroom/install.sh ...` (proxy settings such as `https_proxy=` go the same way). The file must be readable by the `forgerange` user. |
+| Install stops at the web pages with `SELF_SIGNED_CERT_IN_CHAIN` | A web proxy on the way out inspects HTTPS. Run it as `sudo NODE_EXTRA_CA_CERTS=/path/proxy-ca.pem PIP_CERT=/path/proxy-ca.pem bash deploy/classroom/install.sh ...` (proxy settings such as `https_proxy=` go the same way). The file must be readable by the `forgerange` user. |
