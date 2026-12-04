@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 
 import { api } from "@/lib/api";
 import type { SchoolClass } from "@/lib/api/classes";
-import type { LearnProgress, ProgressCell } from "@/lib/api/learn";
+import { itemCount, type LearnProgress, type ProgressCell } from "@/lib/api/learn";
 import { PersonPicture } from "@/components/account/AvatarPicker";
 
 function Cell({ cell }: { cell: ProgressCell }) {
@@ -91,7 +91,7 @@ export default function LearnProgressPage() {
                 {data.packs.map((p) => (
                   <th key={p.id} className="px-3 py-2 whitespace-nowrap">
                     {p.title}
-                    <span className="block text-xs font-normal text-muted-foreground">{p.items} cards</span>
+                    <span className="block text-xs font-normal text-muted-foreground">{itemCount(p.type, p.items)}</span>
                   </th>
                 ))}
               </tr>

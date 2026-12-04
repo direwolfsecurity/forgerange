@@ -3,7 +3,7 @@
 # Learn (migration 020): the Content library, flash card packs, attempts.
 
 from datetime import datetime
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -118,7 +118,9 @@ class AttemptOut(BaseModel):
     id: UUID
     pack_id: UUID
     pack_version: str
-    answers: dict[str, str]
+    # Flash cards: {card_id: "known" | "again"}. PCAP exercises: {question_id:
+    # {state, tries, hint, given, points}} (the student's own answers only).
+    answers: dict[str, Any]
     total: int
     seen: int
     known: int
@@ -152,9 +154,79 @@ class ProgressRowOut(BaseModel):
 class ProgressPackOut(BaseModel):
     id: UUID
     title: str
+    type: str
     items: int
 
 
 class ProgressOut(BaseModel):
     packs: list[ProgressPackOut]
     students: list[ProgressRowOut]
+
+
+# ------------------------------------------------------------ PCAP exercises (migration 021)
+
+class FrameOut(BaseModel):
+    """One row of the packet list, like Wireshark's top pane."""
+    number: int
+    time: float  # seconds after the first frame
+    source: str
+    destination: str
+    protocol: str
+    length: int
+    info: str
+
+
+class WhereOut(BaseModel):
+    """Where an answer is in the capture."""
+    frame: Optional[int] = None
+    field: Optional[str] = None  # Wireshark field name, like arp.src.hw_mac
+    filter: Optional[str] = None  # a display filter that finds it
+    offset: Optional[int] = None  # first byte of the field in the frame
+    length: Optional[int] = None
+    hex: Optional[str] = None  # the whole frame, as hex
+    row: Optional[FrameOut] = None
+
+
+class RevealOut(BaseModel):
+    answer: str
+    explain: str
+    where: WhereOut
+
+
+class PcapQuestionOut(BaseModel):
+    id: str
+    ask: str
+    kind: Literal["mac", "ip", "number", "text"]
+    choices: list[str] = []
+    points: int
+    state: Literal["open", "right", "wrong"]
+    tries_left: int
+    has_hint: bool
+    hint: Optional[str] = None  # only once asked for (or the question is closed)
+    given: list[str] = []
+    earned: float
+    reveal: Optional[RevealOut] = None  # only when the question is closed
+
+
+class PcapAttemptOut(BaseModel):
+    attempt: AttemptOut
+    pack_title: str
+    intro: Optional[str] = None
+    file_name: str
+    frame_count: int
+    questions: list[PcapQuestionOut]
+    frames: list[FrameOut] = []  # the whole packet list, once every question is closed
+
+
+class QuestionIn(BaseModel):
+    question_id: str = Field(..., max_length=64)
+
+
+class AnswerIn(QuestionIn):
+    answer: str = Field(..., max_length=200)
+
+
+class AnswerOut(BaseModel):
+    right: bool
+    message: str
+    exercise: PcapAttemptOut

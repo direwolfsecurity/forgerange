@@ -197,6 +197,7 @@ def load(db: Session, token: str, keys: list[str], source: str, source_ref: str,
         row.tags = list(meta.get("tags") or [])
         row.authors = list(meta.get("authors") or [])
         row.items = items
+        row.settings = dict(pack.settings)
         row.item_count = len(items)
         row.source = source
         row.source_ref = source_ref[:200]

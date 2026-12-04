@@ -11,6 +11,8 @@ import re
 import zipfile
 from dataclasses import dataclass, field
 
+from .pcap.exercise import check_exercise
+
 FRAMEWORK_REF = re.compile(
     r"^(attack:(T[0-9]{4}(\.[0-9]{3})?|TA[0-9]{4}|M[0-9]{4}|DS[0-9]{4}|DC[0-9]{4}|DET[0-9]{4}|AN[0-9]{4})"
     r"|d3fend:D3-[A-Z0-9]+|car:CAR-[0-9]{4}-[0-9]{2}-[0-9]{3}|engage:(EAC|EAP|SAC|SAP|EGO|EST|ENG)[0-9]{4}"
@@ -23,7 +25,8 @@ VERSION = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
 IMAGE = re.compile(r"^images/[a-z0-9]+([-_][a-z0-9]+)*\.(png|jpg|jpeg|webp)$")
 HTML_TAG = re.compile(r"<\s*[A-Za-z!/]")
 
-TYPES = {"flashcards": ("cards.json", "cards")}
+# Pack type -> the file its items are in.
+TYPES = {"flashcards": ("cards.json", "cards"), "pcap": ("exercise.json", "questions")}
 LEVELS = {"intro", "core", "advanced"}
 PACK_KEYS = {"schema", "id", "type", "title", "summary", "version", "level", "minutes", "language",
              "frameworks", "tags", "authors", "license"}
@@ -54,6 +57,7 @@ class ParsedPack:
     items: list[dict]
     images: dict[str, bytes] = field(default_factory=dict)
     errors: list[str] = field(default_factory=list)
+    settings: dict = field(default_factory=dict)  # pcap: scenario, options, intro
 
     @property
     def frameworks(self) -> list[str]:
@@ -235,6 +239,7 @@ def read_archive(data: bytes) -> list[ParsedPack]:
         errors = check_meta(meta, folder)
         items: list[dict] = []
         images: dict[str, bytes] = {}
+        settings: dict = {}
         if not errors:
             item_file, _ = TYPES[meta["type"]]
             try:
@@ -243,9 +248,12 @@ def read_archive(data: bytes) -> list[ParsedPack]:
                 doc = None
             if doc is None:
                 errors.append(f"{folder}: no readable {item_file}")
+            elif meta["type"] == "pcap":
+                settings, items, item_errors = check_exercise(doc, folder, _refs)
+                errors += item_errors
             else:
                 items, images, item_errors = check_cards(doc, folder, local)
                 errors += item_errors
         packs.append(ParsedPack(key=folder, meta=meta if isinstance(meta, dict) else {}, items=items,
-                                images=images, errors=errors))
+                                images=images, errors=errors, settings=settings if not errors else {}))
     return packs

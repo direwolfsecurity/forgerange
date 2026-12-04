@@ -212,6 +212,18 @@ WebP only). Migration `020_learn_content.sql`.
 * PUT `/api/learn/attempts/{attempt_id}` — `{answers: {card_id: "known" | "again"}}`, merged; 409 once done
 * GET `/api/learn/progress` — students (of `class_id`, or the school's players) x active packs
 
+**PCAP exercises** (pack type `pcap`, migration `021_learn_pcap_exercises.sql`;
+design `docs/design/pcap_exercises.md`). A try gets a secret seed; its
+capture and answers are made again from it, so every try has a new capture.
+Answers stay on the server until a question closes. 2 tries per question;
+full points first time with no hint, half after a hint or a second try.
+
+* GET `/api/learn/attempts/{attempt_id}/exercise` — questions filled in from my capture; closed ones with answer, explanation and where (frame, field, filter, bytes)
+* GET `/api/learn/attempts/{attempt_id}/capture.pcap` — my capture (`application/vnd.tcpdump.pcap`)
+* POST `/api/learn/attempts/{attempt_id}/hint` — `{question_id}`: show its hint
+* POST `/api/learn/attempts/{attempt_id}/answer` — `{question_id, answer}`: `{right, message, exercise}`; 422 if the answer is the wrong shape (no try used), 409 once closed
+* 409 on all four if the pack or ForgeRange's scenario changed since the try started
+
 ## 5d. Framework catalogs (MITRE) and the Sync button
 
 The MITRE catalogs, by MITRE's own IDs: ATT&CK (Enterprise, Mobile, ICS:

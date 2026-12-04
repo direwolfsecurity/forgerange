@@ -1,19 +1,28 @@
 "use client";
 
-// Learn: activities in the browser (flash cards for now). Every pack can be
+// Learn: activities in the browser (flash cards, packet capture exercises). Every pack can be
 // done again as often as you like; your best and latest scores are kept.
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
 
 import { api } from "@/lib/api";
-import { LEVEL_LABEL, type LearnPack } from "@/lib/api/learn";
+import { LEVEL_LABEL, TYPE_LABEL, itemCount, type LearnPack } from "@/lib/api/learn";
 import { Panel, PanelBody, SectionHead } from "@/components/competition";
 
 function action(p: LearnPack): string {
   if (p.mine.open_attempt_id) return "Continue";
   if (p.mine.tries > 0) return "Again";
   return "Start";
+}
+
+/** Packs by type: flash cards first, then the rest. */
+function groups(packs: LearnPack[]): [string, LearnPack[]][] {
+  const order = Object.keys(TYPE_LABEL);
+  const byType = new Map<string, LearnPack[]>();
+  for (const p of packs) byType.set(p.type, [...(byType.get(p.type) ?? []), p]);
+  const rank = (type: string) => (order.includes(type) ? order.indexOf(type) : order.length);
+  return [...byType.entries()].sort(([a], [b]) => rank(a) - rank(b));
 }
 
 export default function LearnPage() {
@@ -32,7 +41,7 @@ export default function LearnPage() {
       <div>
         <h1 className="text-2xl font-semibold">Learn</h1>
         <p className="mt-1 text-sm text-comp-text-dim max-w-2xl">
-          Flash cards and other short activities. Do them as many times as you like: your best and latest
+          Flash cards, packet captures and other short activities. Do them as many times as you like: your best and latest
           scores are kept. Hands-on labs are under Practice; events are under Compete.
         </p>
       </div>
@@ -43,11 +52,12 @@ export default function LearnPage() {
         <p className="text-sm text-comp-text-dim">Nothing here yet. Your teacher adds activities in the Content library.</p>
       )}
 
-      {packs && packs.length > 0 && (
-        <section className="space-y-3">
-          <SectionHead label="Flash cards" count={packs.length} />
+      {packs &&
+        groups(packs).map(([type, list]) => (
+        <section key={type} className="space-y-3">
+          <SectionHead label={TYPE_LABEL[type] ?? type} count={list.length} />
           <div className="grid gap-3 sm:grid-cols-2">
-            {packs.map((p) => (
+            {list.map((p) => (
               <Panel key={p.id}>
                 <PanelBody className="flex h-full flex-col gap-2">
                   <div className="flex items-start justify-between gap-2">
@@ -56,7 +66,7 @@ export default function LearnPage() {
                   </div>
                   <p className="text-sm text-comp-text-dim">{p.summary}</p>
                   <p className="text-xs text-comp-text-faint">
-                    {p.items} cards · about {p.minutes} min
+                    {itemCount(p.type, p.items)} · about {p.minutes} min
                   </p>
                   <div className="mt-auto flex items-center justify-between gap-2 pt-2">
                     <p className="text-xs text-comp-text-dim">
@@ -83,7 +93,7 @@ export default function LearnPage() {
             ))}
           </div>
         </section>
-      )}
+      ))}
     </div>
   );
 }

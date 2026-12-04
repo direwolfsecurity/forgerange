@@ -1,6 +1,7 @@
 # app/routes/learn.py
 #
 # Learn (migration 020): browser activities from the learn repo.
+# PCAP exercises (migration 021) have their own routes in learn_pcap.py.
 #
 # Who may do what:
 #   - the Content library (see, check a release, upload a zip, load, hide):
@@ -48,6 +49,9 @@ from app.schemas.learn import (
 from app.services.learn import library
 from app.services.learn.attempts import score
 from app.services.learn.packs import MAX_ARCHIVE_BYTES
+from app.services.learn.pcap.exercise import random_seed
+from app.services.learn.pcap.registry import get as get_scenario
+from app.services.learn.pcap.scenarios import ScenarioError
 from app.services.team_equipment import is_platform_admin
 
 router = APIRouter(prefix="/api/learn", tags=["Learn"])
@@ -217,7 +221,8 @@ def get_pack(pack_id: UUID, db: Session = Depends(get_db), user=Depends(get_curr
         .all()
     )
     base = _pack_out(pack, _my_stats(attempts))
-    return LearnPackDetailOut(**base.model_dump(), cards=[CardOut(**c) for c in pack.items or []])
+    cards = [CardOut(**c) for c in pack.items or []] if pack.type == "flashcards" else []
+    return LearnPackDetailOut(**base.model_dump(), cards=cards)
 
 
 @router.post("/packs/{pack_id}/attempts", response_model=AttemptOut, status_code=201)
@@ -227,6 +232,14 @@ def start_attempt(pack_id: UUID, db: Session = Depends(get_db), user=Depends(get
     now = datetime.now(timezone.utc)
     attempt = LearnAttempt(content_pack_id=pack.id, user_id=user.id, pack_version=pack.version,
                            total=pack.item_count, answers={}, started_at=now, updated_at=now)
+    if pack.type == "pcap":
+        # A new capture every try: a fresh secret seed (see learn_pcap.py).
+        try:
+            scenario = get_scenario((pack.settings or {}).get("scenario"))
+        except ScenarioError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        attempt.seed = random_seed()
+        attempt.generator = scenario.tag
     db.add(attempt)
     db.commit()
     db.refresh(attempt)
@@ -252,6 +265,8 @@ def save_attempt(attempt_id: UUID, body: AttemptUpdateIn, db: Session = Depends(
     if attempt.done:
         raise HTTPException(status_code=409, detail="This try is finished. Start a new one.")
     pack = db.get(ContentPack, attempt.content_pack_id)
+    if pack.type != "flashcards":
+        raise HTTPException(status_code=409, detail="Answer this activity's questions one at a time.")
     card_ids = [c["id"] for c in pack.items or []]
     if pack.version != attempt.pack_version:
         attempt.pack_version = pack.version
@@ -323,6 +338,6 @@ def progress(class_id: UUID | None = None, db: Session = Depends(get_db), user=D
             ))
         rows.append(ProgressRowOut(user_id=s.id, username=s.username, avatar_url=s.avatar_url, cells=cells))
     return ProgressOut(
-        packs=[ProgressPackOut(id=p.id, title=p.title, items=p.item_count) for p in packs],
+        packs=[ProgressPackOut(id=p.id, title=p.title, type=p.type, items=p.item_count) for p in packs],
         students=rows,
     )

@@ -61,3 +61,40 @@ def repo_zip(packs: dict[str, tuple[dict, dict]], prefix="learn-v0.1.0/", extra:
         for name, data in (extra or {}).items():
             archive.writestr(prefix + name, data)
     return buffer.getvalue()
+
+
+def pcap_meta(key="test-arp", version="1.0.0", **extra):
+    meta = pack_meta(key, version, **extra)
+    meta["type"] = "pcap"
+    meta["title"] = "Test ARP"
+    return meta
+
+
+def arp_exercise(**extra):
+    doc = {
+        "scenario": "arp",
+        "options": {"noise_pairs": {"min": 1, "max": 3}},
+        "intro": "Open the capture in Wireshark.",
+        "questions": [
+            {"id": "who-answered", "ask": "Which MAC address answered the request for {target_ip}?",
+             "answer": "target_mac", "hint": "Replies have opcode 2.",
+             "explain": "Frame {reply_frame} says {target_ip} is at {target_mac}.", "points": 2},
+            {"id": "how-many", "ask": "How many frames are in the capture?", "answer": "frame_count",
+             "explain": "There are {frame_count} frames."},
+            {"id": "vendor", "ask": "Who made the network card at {target_ip}?", "answer": "target_vendor",
+             "explain": "Wireshark names the maker from the first half of the MAC address."},
+        ],
+    }
+    doc.update(extra)
+    return doc
+
+
+def pcap_zip(packs: dict[str, tuple[dict, dict]], prefix="learn-main/") -> bytes:
+    """packs: folder -> (pack.json, exercise.json)."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr(f"{prefix}catalog.json", json.dumps({"schema": 1, "packs": []}))
+        for folder, (meta, doc) in packs.items():
+            archive.writestr(f"{prefix}packs/{folder}/pack.json", json.dumps(meta))
+            archive.writestr(f"{prefix}packs/{folder}/exercise.json", json.dumps(doc))
+    return buffer.getvalue()

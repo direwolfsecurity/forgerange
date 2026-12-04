@@ -1,5 +1,8 @@
 "use client";
 
+// One Learn activity. PCAP exercises have their own player
+// (components/learn/PcapExercise.tsx); the rest of this file is the flash card player.
+//
 // The flash card player. Flip a card (click or Space), then say whether you
 // knew it: "Got it" (→ or K) or "Not yet" (← or J). Each answer is saved as
 // you go, so you can leave and continue later. Score = cards you knew out of
@@ -12,6 +15,7 @@ import { useParams } from "next/navigation";
 import { api } from "@/lib/api";
 import type { CardAnswer, FlashCard, LearnAttempt, LearnPackDetail } from "@/lib/api/learn";
 import { Panel, PanelBody } from "@/components/competition";
+import { PcapExercise } from "@/components/learn/PcapExercise";
 import { ArrowLeft, RotateCcw, Shuffle } from "lucide-react";
 
 function shuffled<T>(list: T[]): T[] {
@@ -70,7 +74,7 @@ export default function FlashCardPlayer() {
       .getLearnPack(packId)
       .then((p) => {
         setPack(p);
-        void begin(p, p.mine.open_attempt_id, true);
+        if (p.type === "flashcards") void begin(p, p.mine.open_attempt_id, true);
       })
       .catch((err) => setError(err instanceof Error ? err.message : "Could not load the cards"));
   }, [packId, begin]);
@@ -112,6 +116,7 @@ export default function FlashCardPlayer() {
   }, [current, flipped, answer]);
 
   if (error && !pack) return <div className="p-6 text-sm text-destructive">{error}</div>;
+  if (pack && pack.type === "pcap") return <PcapExercise pack={pack} />;
   if (!pack || !attempt) return <div className="p-6 text-sm text-comp-text-dim">Loading…</div>;
 
   const total = pack.cards.length;
