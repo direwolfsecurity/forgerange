@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Optional
 import uuid
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, Text, func, text
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, Text, func, text
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -15,7 +15,7 @@ from .base import Base
 
 
 class ContentPack(Base):
-    """One pack (one deck of flash cards). pack_key is the learn repo's id."""
+    """One pack (a deck of flash cards, or a PCAP exercise). pack_key is the learn repo's id."""
 
     __tablename__ = "content_packs"
     __table_args__ = {"schema": "forgerange"}
@@ -35,6 +35,8 @@ class ContentPack(Base):
     tags: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False, server_default=text("'{}'"))
     authors: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False, server_default=text("'{}'"))
     items: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'"))
+    # pcap packs (migration 021): scenario, options, intro. Empty for flash cards.
+    settings: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'"))
     item_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
     source: Mapped[str] = mapped_column(Text, nullable=False)
     source_ref: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
@@ -84,3 +86,7 @@ class LearnAttempt(Base):
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    # pcap tries (migration 021): the secret seed the capture is made from,
+    # and the scenario version that made it ("arp@1"). NULL for flash cards.
+    seed: Mapped[Optional[int]] = mapped_column(BigInteger)
+    generator: Mapped[Optional[str]] = mapped_column(Text)

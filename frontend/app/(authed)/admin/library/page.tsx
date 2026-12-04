@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api } from "@/lib/api";
-import { LEVEL_LABEL, type LearnRelease, type LibraryPack, type LibraryPreview, type PreviewPack } from "@/lib/api/learn";
+import { LEVEL_LABEL, TYPE_LABEL, type LearnRelease, type LibraryPack, type LibraryPreview, type PreviewPack } from "@/lib/api/learn";
 import { useAppShell } from "@/components/shell/AppShellContext";
 import { Button } from "@/components/ui/button";
 import { Download, Upload } from "lucide-react";
@@ -204,7 +204,7 @@ export default function ContentLibraryPage() {
                         <th className="px-3 py-2 w-8" />
                         <th className="px-3 py-2">Pack</th>
                         <th className="px-3 py-2">Version</th>
-                        <th className="px-3 py-2 text-right">Cards</th>
+                        <th className="px-3 py-2 text-right">Items</th>
                         <th className="px-3 py-2">Status</th>
                       </tr>
                     </thead>
@@ -227,6 +227,7 @@ export default function ContentLibraryPage() {
                           <td className="px-3 py-2">
                             <span className="font-medium">{p.title}</span>{" "}
                             <span className="text-xs text-muted-foreground font-comp-mono">{p.key}</span>
+                            {p.type && <span className="ml-1 text-xs text-muted-foreground">({TYPE_LABEL[p.type] ?? p.type})</span>}
                             {p.errors.length > 0 && (
                               <ul className="mt-1 text-xs text-destructive list-disc pl-4">
                                 {p.errors.map((e) => (
@@ -283,7 +284,7 @@ export default function ContentLibraryPage() {
                 <tr>
                   <th className="px-3 py-2">Pack</th>
                   <th className="px-3 py-2">Level</th>
-                  <th className="px-3 py-2 text-right">Cards</th>
+                  <th className="px-3 py-2 text-right">Items</th>
                   <th className="px-3 py-2">Version</th>
                   <th className="px-3 py-2 text-right">Students</th>
                   <th className="px-3 py-2">Loaded</th>
@@ -295,6 +296,7 @@ export default function ContentLibraryPage() {
                   <tr key={p.id} className={`border-t align-top ${p.active ? "" : "opacity-60"}`}>
                     <td className="px-3 py-2">
                       <span className="font-medium">{p.title}</span>
+                      <span className="ml-2 text-xs text-muted-foreground">{TYPE_LABEL[p.type] ?? p.type}</span>
                       {!p.active && <span className="ml-2 text-xs text-muted-foreground">hidden from students</span>}
                       <p className="text-xs text-muted-foreground">{p.summary}</p>
                       {p.frameworks.length > 0 && (

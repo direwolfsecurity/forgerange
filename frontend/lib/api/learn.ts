@@ -1,9 +1,9 @@
 // lib/api/learn.ts
 //
-// Learn (/api/learn): the Content library, flash card packs, attempts,
-// teacher progress. Types mirror app/schemas/learn.py.
+// Learn (/api/learn): the Content library, flash card packs, PCAP
+// exercises, attempts, teacher progress. Types mirror app/schemas/learn.py.
 
-import { apiFetch, get, post, put } from "./client";
+import { API_BASE, apiFetch, get, normalizePath, post, put } from "./client";
 
 export type PackLevel = "intro" | "core" | "advanced";
 
@@ -50,6 +50,7 @@ export interface LearnAttempt {
   id: string;
   pack_id: string;
   pack_version: string;
+  // Flash cards: card id -> answer. PCAP exercises use their own view (PcapExercise).
   answers: Record<string, CardAnswer>;
   total: number;
   seen: number;
@@ -118,8 +119,71 @@ export interface ProgressCell {
 }
 
 export interface LearnProgress {
-  packs: { id: string; title: string; items: number }[];
+  packs: { id: string; title: string; type: string; items: number }[];
   students: { user_id: string; username: string; avatar_url: string | null; cells: ProgressCell[] }[];
+}
+
+// ---------------------------------------------------------------- PCAP exercises
+
+export interface PcapFrame {
+  number: number;
+  time: number;
+  source: string;
+  destination: string;
+  protocol: string;
+  length: number;
+  info: string;
+}
+
+export interface PcapWhere {
+  frame: number | null;
+  field: string | null;
+  filter: string | null;
+  offset: number | null;
+  length: number | null;
+  hex: string | null;
+  row: PcapFrame | null;
+}
+
+export interface PcapQuestion {
+  id: string;
+  ask: string;
+  kind: "mac" | "ip" | "number" | "text";
+  choices: string[];
+  points: number;
+  state: "open" | "right" | "wrong";
+  tries_left: number;
+  has_hint: boolean;
+  hint: string | null;
+  given: string[];
+  earned: number;
+  reveal: { answer: string; explain: string; where: PcapWhere } | null;
+}
+
+export interface PcapExercise {
+  attempt: Omit<LearnAttempt, "answers"> & { answers: Record<string, unknown> };
+  pack_title: string;
+  intro: string | null;
+  file_name: string;
+  frame_count: number;
+  questions: PcapQuestion[];
+  frames: PcapFrame[];
+}
+
+/** Download a try's capture with the session cookie and save it as a file. */
+async function downloadCapture(attemptId: string, fileName: string): Promise<void> {
+  const res = await fetch(`${API_BASE}${normalizePath(`/api/learn/attempts/${attemptId}/capture.pcap`)}`, {
+    credentials: "include",
+  });
+  if (!res.ok) throw new Error(`Could not download the capture (${res.status})`);
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
 }
 
 export const learnApi = {
@@ -147,6 +211,16 @@ export const learnApi = {
   saveLearnAnswers: (attemptId: string, answers: Record<string, CardAnswer>) =>
     put<{ answers: Record<string, CardAnswer> }, LearnAttempt>(`/api/learn/attempts/${attemptId}`, { answers }),
 
+  getPcapExercise: (attemptId: string) => get<PcapExercise>(`/api/learn/attempts/${attemptId}/exercise`),
+  showPcapHint: (attemptId: string, questionId: string) =>
+    post<{ question_id: string }, PcapExercise>(`/api/learn/attempts/${attemptId}/hint`, { question_id: questionId }),
+  answerPcapQuestion: (attemptId: string, questionId: string, answer: string) =>
+    post<{ question_id: string; answer: string }, { right: boolean; message: string; exercise: PcapExercise }>(
+      `/api/learn/attempts/${attemptId}/answer`,
+      { question_id: questionId, answer },
+    ),
+  downloadPcapCapture: downloadCapture,
+
   getLearnProgress: (classId?: string) =>
     get<LearnProgress>(`/api/learn/progress${classId ? `?class_id=${encodeURIComponent(classId)}` : ""}`),
 };
@@ -156,3 +230,14 @@ export const LEVEL_LABEL: Record<PackLevel, string> = {
   core: "Core",
   advanced: "Advanced",
 };
+
+export const TYPE_LABEL: Record<string, string> = {
+  flashcards: "Flash cards",
+  pcap: "Packet captures",
+};
+
+/** "12 cards" or "8 questions". */
+export function itemCount(type: string, n: number): string {
+  const word = type === "pcap" ? "question" : "card";
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
