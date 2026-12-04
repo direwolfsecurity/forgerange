@@ -49,15 +49,18 @@ def cards(n=3, image=False):
     return {"cards": out}
 
 
-def repo_zip(packs: dict[str, tuple[dict, dict]], prefix="learn-v0.1.0/", extra: dict | None = None) -> bytes:
-    """packs: folder -> (pack.json, cards.json)."""
+def repo_zip(packs: dict[str, tuple[dict, dict]], prefix="learn-v0.1.0/", extra: dict | None = None,
+             kind_folder: str | None = "flashcards") -> bytes:
+    """packs: folder -> (pack.json, cards.json), in packs/<kind_folder>/<folder>/.
+    kind_folder=None makes the old flat layout (packs/<folder>/) of early releases."""
+    where = f"packs/{kind_folder}" if kind_folder else "packs"
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
         archive.writestr(f"{prefix}README.md", "readme")
         archive.writestr(f"{prefix}catalog.json", json.dumps({"schema": 1, "packs": []}))
         for folder, (meta, items) in packs.items():
-            archive.writestr(f"{prefix}packs/{folder}/pack.json", json.dumps(meta))
-            archive.writestr(f"{prefix}packs/{folder}/cards.json", json.dumps(items))
+            archive.writestr(f"{prefix}{where}/{folder}/pack.json", json.dumps(meta))
+            archive.writestr(f"{prefix}{where}/{folder}/cards.json", json.dumps(items))
         for name, data in (extra or {}).items():
             archive.writestr(prefix + name, data)
     return buffer.getvalue()
@@ -95,6 +98,6 @@ def pcap_zip(packs: dict[str, tuple[dict, dict]], prefix="learn-main/") -> bytes
     with zipfile.ZipFile(buffer, "w") as archive:
         archive.writestr(f"{prefix}catalog.json", json.dumps({"schema": 1, "packs": []}))
         for folder, (meta, doc) in packs.items():
-            archive.writestr(f"{prefix}packs/{folder}/pack.json", json.dumps(meta))
-            archive.writestr(f"{prefix}packs/{folder}/exercise.json", json.dumps(doc))
+            archive.writestr(f"{prefix}packs/pcap/{folder}/pack.json", json.dumps(meta))
+            archive.writestr(f"{prefix}packs/pcap/{folder}/exercise.json", json.dumps(doc))
     return buffer.getvalue()

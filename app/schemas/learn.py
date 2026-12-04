@@ -83,6 +83,11 @@ class MyStatsOut(BaseModel):
     latest: Optional[int] = None
     done: bool
     open_attempt_id: Optional[UUID] = None
+    # How far the open try is (seen out of total), for the "Continue" row.
+    open_seen: int = 0
+    open_total: int = 0
+    # Last time I touched this pack (any try), for "Recently played".
+    last_played_at: Optional[datetime] = None
 
 
 class LearnPackOut(BaseModel):
@@ -97,6 +102,9 @@ class LearnPackOut(BaseModel):
     items: int
     frameworks: list[str]
     tags: list[str]
+    # First loaded on this server ("New") and last loaded, a new version too ("Updated").
+    added_at: datetime
+    updated_at: datetime
     mine: MyStatsOut
 
 

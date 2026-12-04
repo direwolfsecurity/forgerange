@@ -47,7 +47,7 @@ def test_the_whole_loop(client, db, auth_as, tmp_path):
     auth_as(teacher)
     data = repo_zip({"test-ports": (pack_meta(), cards(image=True)),
                      "broken": (pack_meta("broken", version="nope"), cards())},
-                    extra={"packs/test-ports/images/net.png": PNG})
+                    extra={"packs/flashcards/test-ports/images/net.png": PNG})
     r = upload(client, data)
     assert r.status_code == 200, r.text
     preview = r.json()
@@ -66,14 +66,18 @@ def test_the_whole_loop(client, db, auth_as, tmp_path):
     # Student: play it twice. Redo is always allowed.
     auth_as(alice)
     [listed] = client.get("/api/learn/packs").json()
-    assert listed["mine"] == {"tries": 0, "best": None, "latest": None, "done": False, "open_attempt_id": None}
+    assert listed["mine"] == {"tries": 0, "best": None, "latest": None, "done": False, "open_attempt_id": None,
+                              "open_seen": 0, "open_total": 0, "last_played_at": None}
+    assert listed["added_at"] and listed["updated_at"]
     detail = client.get(f"/api/learn/packs/{pack_id}").json()
     assert detail["cards"][0]["image"] == "/uploads/learn/test-ports/1.0.0/images/net.png"
 
     first = client.post(f"/api/learn/packs/{pack_id}/attempts").json()
     r = client.put(f"/api/learn/attempts/{first['id']}", json={"answers": {"c1": "known"}})
     assert r.json()["seen"] == 1 and r.json()["done"] is False
-    assert client.get("/api/learn/packs").json()[0]["mine"]["open_attempt_id"] == first["id"]
+    mine = client.get("/api/learn/packs").json()[0]["mine"]
+    assert (mine["open_attempt_id"], mine["open_seen"], mine["open_total"]) == (first["id"], 1, 3)
+    assert mine["last_played_at"] is not None
     r = client.put(f"/api/learn/attempts/{first['id']}", json={"answers": {"c2": "again", "c3": "known"}})
     assert (r.json()["score"], r.json()["done"]) == (67, True)
     assert client.put(f"/api/learn/attempts/{first['id']}", json={"answers": {}}).status_code == 409
@@ -81,7 +85,8 @@ def test_the_whole_loop(client, db, auth_as, tmp_path):
     second = client.post(f"/api/learn/packs/{pack_id}/attempts").json()
     client.put(f"/api/learn/attempts/{second['id']}", json={"answers": {"c1": "again", "c2": "again", "c3": "known"}})
     mine = client.get("/api/learn/packs").json()[0]["mine"]
-    assert mine == {"tries": 2, "best": 67, "latest": 33, "done": True, "open_attempt_id": None}
+    assert mine | {"last_played_at": None} == {"tries": 2, "best": 67, "latest": 33, "done": True, "open_attempt_id": None,
+                                              "open_seen": 0, "open_total": 0, "last_played_at": None}
 
     # Bob can't touch Alice's try.
     auth_as(bob)

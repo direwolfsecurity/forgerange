@@ -92,6 +92,9 @@ def _my_stats(attempts: list[LearnAttempt]) -> MyStatsOut:
         latest=finished[0].score if finished else None,
         done=bool(finished),
         open_attempt_id=open_attempt.id if open_attempt else None,
+        open_seen=open_attempt.seen if open_attempt else 0,
+        open_total=open_attempt.total if open_attempt else 0,
+        last_played_at=max((a.updated_at or a.started_at for a in attempts), default=None),
     )
 
 
@@ -99,7 +102,8 @@ def _pack_out(pack: ContentPack, mine: MyStatsOut) -> LearnPackOut:
     return LearnPackOut(
         id=pack.id, key=pack.pack_key, type=pack.type, title=pack.title, summary=pack.summary,
         version=pack.version, level=pack.level, minutes=pack.minutes, items=pack.item_count,
-        frameworks=pack.frameworks or [], tags=pack.tags or [], mine=mine,
+        frameworks=pack.frameworks or [], tags=pack.tags or [],
+        added_at=pack.created_at, updated_at=pack.loaded_at, mine=mine,
     )
 
 

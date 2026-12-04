@@ -1,6 +1,6 @@
 # app/services/learn/pcap/exercise.py
 #
-# A PCAP exercise from the learn repo (packs/<id>/exercise.json): which
+# A PCAP exercise from the learn repo (packs/pcap/<id>/exercise.json): which
 # scenario, its options, and questions written as templates. Pure functions:
 # no database, no clock.
 #

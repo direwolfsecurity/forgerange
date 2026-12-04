@@ -219,16 +219,40 @@ def _archive_files(data: bytes) -> dict[str, bytes]:
     return files
 
 
+def _pack_places(files: dict[str, bytes]) -> list[tuple[str, str, str | None]]:
+    """Where the packs are: (parent folder, pack folder = id, type folder or None).
+
+    The learn repo keeps packs by kind: packs/<type>/<id>/ (flashcards, pcap, ...).
+    Releases before that kept them flat, packs/<id>/; those still load. A folder
+    with its own pack.json is a pack; a folder without one holds packs of one type."""
+    tops = sorted({rel.split("/")[1] for rel in files if rel.count("/") >= 2 and rel.startswith("packs/")})
+    places: list[tuple[str, str, str | None]] = []
+    for top in tops:
+        inner = sorted({rel.split("/")[2] for rel in files
+                        if rel.startswith(f"packs/{top}/") and rel.count("/") >= 3})
+        if f"packs/{top}/pack.json" in files or not inner:
+            places.append(("packs", top, None))  # the old flat layout (or a broken pack)
+        else:
+            places += [(f"packs/{top}", folder, top) for folder in inner]
+    return places
+
+
 def read_archive(data: bytes) -> list[ParsedPack]:
     """All packs in a learn repo archive, each with its errors (if any)."""
     files = _archive_files(data)
-    folders = sorted({rel.split("/")[1] for rel in files if rel.count("/") >= 2 and rel.startswith("packs/")})
-    if not folders and "catalog.json" not in files:
+    places = _pack_places(files)
+    if not places and "catalog.json" not in files:
         raise ArchiveError("No packs/ folder or catalog.json found. Is this a learn repo zip?")
     packs: list[ParsedPack] = []
-    for folder in folders:
-        base = f"packs/{folder}"
-        local = {rel[len("packs/"):]: blob for rel, blob in files.items() if rel.startswith(base + "/")}
+    seen: set[str] = set()
+    for parent, folder, kind in places:
+        base = f"{parent}/{folder}"
+        local = {rel[len(parent) + 1:]: blob for rel, blob in files.items() if rel.startswith(base + "/")}
+        if folder in seen:
+            packs.append(ParsedPack(key=folder, meta={}, items=[],
+                                    errors=[f"{folder}: two packs use this id. Pack ids must be unique."]))
+            continue
+        seen.add(folder)
         try:
             meta = json.loads(local.get(f"{folder}/pack.json") or b"null")
         except ValueError:
@@ -237,6 +261,8 @@ def read_archive(data: bytes) -> list[ParsedPack]:
             packs.append(ParsedPack(key=folder, meta={}, items=[], errors=[f"{folder}: no readable pack.json"]))
             continue
         errors = check_meta(meta, folder)
+        if not errors and kind is not None and meta["type"] != kind:
+            errors.append(f"{folder}: its type is {meta['type']} but it is in packs/{kind}/")
         items: list[dict] = []
         images: dict[str, bytes] = {}
         settings: dict = {}

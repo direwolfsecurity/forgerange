@@ -10,11 +10,24 @@ from .helpers import PNG, cards, pack_meta, repo_zip
 
 def test_good_pack_from_a_github_zip():
     data = repo_zip({"test-ports": (pack_meta(), cards(image=True))},
-                    extra={"packs/test-ports/images/net.png": PNG})
+                    extra={"packs/flashcards/test-ports/images/net.png": PNG})
     [pack] = read_archive(data)
     assert pack.errors == []
     assert pack.key == "test-ports" and len(pack.items) == 3
     assert pack.images == {"images/net.png": PNG}
+
+
+def test_old_flat_layout_still_loads():
+    """Releases before packs/<type>/<id>/ kept packs in packs/<id>/: same keys, so progress carries on."""
+    data = repo_zip({"test-ports": (pack_meta(), cards(image=True))}, kind_folder=None,
+                    extra={"packs/test-ports/images/net.png": PNG})
+    [pack] = read_archive(data)
+    assert pack.errors == [] and pack.key == "test-ports" and pack.images == {"images/net.png": PNG}
+
+
+def test_type_must_match_its_folder():
+    [pack] = read_archive(repo_zip({"test-ports": (pack_meta(), cards())}, kind_folder="pcap"))
+    assert any("is in packs/pcap/" in e for e in pack.errors)
 
 
 def test_zip_without_a_top_folder():
@@ -29,7 +42,7 @@ def test_problems_are_listed():
         "wrong-folder": (pack_meta("other"), cards()),
         "bad-cards": (pack_meta("bad-cards", frameworks=["attack:T46"]), bad_cards),
         "fake-picture": (pack_meta("fake-picture"), cards(image=True)),
-    }, extra={"packs/fake-picture/images/net.png": b"<html>not a png</html>"})
+    }, extra={"packs/flashcards/fake-picture/images/net.png": b"<html>not a png</html>"})
     packs = {p.key: p for p in read_archive(data)}
     assert any("does not match the folder" in e for e in packs["wrong-folder"].errors)
     assert any("framework ID" in e for e in packs["bad-cards"].errors)

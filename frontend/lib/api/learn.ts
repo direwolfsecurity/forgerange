@@ -13,6 +13,9 @@ export interface MyStats {
   latest: number | null;
   done: boolean;
   open_attempt_id: string | null;
+  open_seen: number;
+  open_total: number;
+  last_played_at: string | null;
 }
 
 export interface LearnPack {
@@ -27,6 +30,8 @@ export interface LearnPack {
   items: number;
   frameworks: string[];
   tags: string[];
+  added_at: string;
+  updated_at: string;
   mine: MyStats;
 }
 

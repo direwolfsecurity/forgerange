@@ -2,7 +2,7 @@
 
 Status 2026-12-04: **first slice built**: the `arp` scenario, pack type `pcap`
 in the Content library, the student player, scoring. Content lives in the
-learn repo (`packs/pcap-arp-basics`, `packs/pcap-arp-spoofing`; authoring
+learn repo (`packs/pcap/pcap-arp-basics`, `packs/pcap/pcap-arp-spoofing`; authoring
 guide `PCAP-AUTHORING.md` there). Migration `021_learn_pcap_exercises.sql`.
 
 ## What it is
@@ -19,7 +19,7 @@ filter, the frame's bytes with the answer marked).
 | Part | Where | Who |
 |---|---|---|
 | Scenario: code that builds one kind of traffic and lists its options and facts | `app/services/learn/pcap/<name>.py` | ForgeRange developers (reviewed code) |
-| Exercise: scenario + options + question templates, hints, explanations | learn repo `packs/<id>/exercise.json` | Teachers, or a teacher's AI tool |
+| Exercise: scenario + options + question templates, hints, explanations | learn repo `packs/pcap/<id>/exercise.json` | Teachers, or a teacher's AI tool |
 | Scenario list for authors | learn repo `schema/pcap-scenarios.json`, made by `scripts/pcap_exercise.py manifest` | Copied over when a scenario changes |
 
 Nothing from a content zip ever runs on the server: an exercise can only
