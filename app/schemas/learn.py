@@ -37,7 +37,9 @@ class PreviewPackOut(BaseModel):
     loaded_version: Optional[str] = None
     loaded_active: Optional[bool] = None
     items: int
-    status: Literal["new", "update", "same", "older", "invalid"]
+    # elsewhere: this pack id was loaded from another repo, so this one can't replace it
+    status: Literal["new", "update", "same", "older", "invalid", "elsewhere"]
+    loaded_from: Optional[str] = None
     errors: list[str]
     unknown_refs: list[str]
     publisher: Optional[str] = None
@@ -55,6 +57,17 @@ class PreviewOut(BaseModel):
 
 class CheckIn(BaseModel):
     ref: str = Field(..., max_length=100)
+    repo: Optional[str] = Field(None, max_length=200)  # a source; left out = the default repo
+
+
+class SourceOut(BaseModel):
+    repo: str
+    default: bool
+    added_at: Optional[datetime] = None
+
+
+class SourceIn(BaseModel):
+    repo: str = Field(..., min_length=3, max_length=300)
 
 
 class LoadIn(BaseModel):
@@ -86,7 +99,8 @@ class LibraryPackOut(CreditsOut):
 
 
 class LibraryOut(BaseModel):
-    repo: str
+    repo: str  # the default source
+    sources: list[SourceOut] = []
     can_manage: bool
     packs: list[LibraryPackOut]
 

@@ -1,15 +1,16 @@
 "use client";
 
 // Content library: the learning packs on this server, for every class.
-// Get packs from a release of the learn repo on GitHub, or upload the
-// release zip when the server is offline. Hiding a pack keeps everyone's
+// Get packs from a release or branch of a learn repo on GitHub (Dire
+// Wolf's, or one an admin added), or upload the release zip when the
+// server is offline. Hiding a pack keeps everyone's
 // progress; showing it again brings it back.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api } from "@/lib/api";
 import { licenseLabel, releasedOn } from "@/components/learn/PackCredits";
-import { LEVEL_LABEL, TYPE_LABEL, type LearnRelease, type LibraryPack, type LibraryPreview, type PreviewPack } from "@/lib/api/learn";
+import { LEVEL_LABEL, TYPE_LABEL, type LearnRelease, type LearnSource, type LibraryPack, type LibraryPreview, type PreviewPack } from "@/lib/api/learn";
 import { useAppShell } from "@/components/shell/AppShellContext";
 import { Button } from "@/components/ui/button";
 import { Download, Upload } from "lucide-react";
@@ -20,7 +21,20 @@ const STATUS_TEXT: Record<PreviewPack["status"], string> = {
   same: "Already loaded",
   older: "Older than loaded",
   invalid: "Has problems",
+  elsewhere: "From another repo",
 };
+
+const ADD_REPO = "__add__";
+
+// Where a loaded pack came from: "v1.2.0" for the default repo,
+// "teacherb/learn: add-http-packs" for an added one.
+function origin(p: LibraryPack, defaultRepo: string): string {
+  if (p.source !== "github") return p.source_ref;
+  const at = p.source_ref.indexOf("@");
+  const from = at === -1 ? defaultRepo : p.source_ref.slice(0, at);
+  const ref = (at === -1 ? p.source_ref : p.source_ref.slice(at + 1)).replace(/^(tags|heads)\//, "");
+  return from === defaultRepo ? ref : `${from}: ${ref}`;
+}
 
 function cleanError(err: unknown, fallback: string): string {
   return err instanceof Error ? err.message.replace(/^API error \d+: /, "") : fallback;
@@ -40,6 +54,10 @@ export default function ContentLibraryPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
+  const [sources, setSources] = useState<LearnSource[]>([]);
+  const [source, setSource] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [newRepo, setNewRepo] = useState("");
   const [releases, setReleases] = useState<LearnRelease[] | null>(null);
   const [ref, setRef] = useState("");
   const [preview, setPreview] = useState<LibraryPreview | null>(null);
@@ -54,6 +72,8 @@ export default function ContentLibraryPage() {
       setRepo(lib.repo);
       setPacks(lib.packs);
       setCanManage(lib.can_manage);
+      setSources(lib.sources);
+      setSource((current) => current || lib.repo);
       setError(null);
     } catch (err) {
       setError(cleanError(err, "Could not load the library"));
@@ -68,18 +88,76 @@ export default function ContentLibraryPage() {
   }, [canRead, load]);
 
   useEffect(() => {
-    if (!canManage || releases !== null) return;
+    if (!canManage || !source) return;
+    let stale = false;
     api
-      .listLearnReleases()
+      .listLearnReleases(source)
       .then((r) => {
+        if (stale) return;
         setReleases(r);
         setRef(r[0]?.ref ?? "");
       })
       .catch((err) => {
+        if (stale) return;
         setReleases([]);
         setGetError(cleanError(err, "Could not list releases"));
       });
-  }, [canManage, releases]);
+    return () => {
+      stale = true;
+    };
+  }, [canManage, source]);
+
+  // A new repo: forget the old one's releases, then the effect lists the new ones.
+  function changeSource(next: string) {
+    if (next === source) return;
+    setReleases(null);
+    setRef("");
+    setSource(next);
+  }
+
+  function pickSource(value: string) {
+    setGetError(null);
+    setPreview(null);
+    if (value === ADD_REPO) {
+      setAdding(true);
+      return;
+    }
+    setAdding(false);
+    changeSource(value);
+  }
+
+  async function addRepo() {
+    if (!newRepo.trim()) return;
+    setBusy("Adding…");
+    setGetError(null);
+    try {
+      const added = await api.addLearnSource(newRepo.trim());
+      setSources((list) => [...list, added]);
+      changeSource(added.repo);
+      setNewRepo("");
+      setAdding(false);
+    } catch (err) {
+      setGetError(cleanError(err, "Could not add the repo"));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function removeRepo() {
+    const gone = source;
+    setBusy("Removing…");
+    setGetError(null);
+    try {
+      await api.removeLearnSource(gone);
+      setSources((list) => list.filter((s) => s.repo !== gone));
+      setPreview(null);
+      changeSource(repo);
+    } catch (err) {
+      setGetError(cleanError(err, "Could not remove the repo"));
+    } finally {
+      setBusy(null);
+    }
+  }
 
   function showPreview(p: LibraryPreview) {
     setPreview(p);
@@ -91,7 +169,7 @@ export default function ContentLibraryPage() {
     setBusy("Checking…");
     setGetError(null);
     try {
-      showPreview(await api.checkLearnRelease(ref));
+      showPreview(await api.checkLearnRelease(ref, source));
     } catch (err) {
       setGetError(cleanError(err, "Could not check"));
     } finally {
@@ -149,7 +227,7 @@ export default function ContentLibraryPage() {
           <a href={`https://github.com/${repo}`} target="_blank" rel="noreferrer" className="underline">
             {repo || "learn"}
           </a>{" "}
-          repo. Students find them under Learn and can redo them as often as they like. Hiding a pack keeps
+          repo, or from other repos an admin adds. Students find them under Learn and can redo them as often as they like. Hiding a pack keeps
           everyone&apos;s progress.
         </p>
       </div>
@@ -162,6 +240,53 @@ export default function ContentLibraryPage() {
           <div className="flex flex-wrap items-center gap-2">
             <select
               className="h-9 rounded-md border bg-background px-2 text-sm"
+              aria-label="Repo"
+              value={adding ? ADD_REPO : source}
+              onChange={(e) => pickSource(e.target.value)}
+              disabled={!!busy}
+            >
+              {sources.map((s) => (
+                <option key={s.repo} value={s.repo}>
+                  {s.repo}
+                  {s.default ? " (default)" : ""}
+                </option>
+              ))}
+              <option value={ADD_REPO}>Add a repo…</option>
+            </select>
+            {!adding && source && source !== repo && (
+              <Button variant="ghost" size="sm" onClick={() => void removeRepo()} disabled={!!busy}>
+                Remove this repo
+              </Button>
+            )}
+          </div>
+          {adding && (
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                className="h-9 w-80 rounded-md border bg-background px-2 text-sm"
+                placeholder="owner/name or https://github.com/owner/name"
+                value={newRepo}
+                onChange={(e) => setNewRepo(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void addRepo();
+                }}
+                autoFocus
+              />
+              <Button onClick={() => void addRepo()} disabled={!newRepo.trim() || !!busy}>
+                Add
+              </Button>
+              <Button variant="ghost" onClick={() => setAdding(false)} disabled={!!busy}>
+                Cancel
+              </Button>
+              <span className="text-xs text-muted-foreground">
+                A public GitHub repo laid out like the learn repo. Packs already loaded from another repo stay
+                where they are.
+              </span>
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              className="h-9 rounded-md border bg-background px-2 text-sm"
+              aria-label="Release or branch"
               value={ref}
               onChange={(e) => setRef(e.target.value)}
               disabled={!releases?.length}
@@ -173,7 +298,7 @@ export default function ContentLibraryPage() {
                 </option>
               ))}
             </select>
-            <Button variant="outline" onClick={() => void check()} disabled={!ref || !!busy}>
+            <Button variant="outline" onClick={() => void check()} disabled={!ref || adding || !!busy}>
               <Download className="w-4 h-4 mr-1" /> Check this release
             </Button>
             <span className="text-sm text-muted-foreground">or</span>
@@ -215,7 +340,7 @@ export default function ContentLibraryPage() {
                           <td className="px-3 py-2">
                             <input
                               type="checkbox"
-                              disabled={p.status === "invalid"}
+                              disabled={p.status === "invalid" || p.status === "elsewhere"}
                               checked={chosen.has(p.key)}
                               onChange={(e) => {
                                 const next = new Set(chosen);
@@ -267,6 +392,9 @@ export default function ContentLibraryPage() {
                           <td className="px-3 py-2 text-right">{p.items}</td>
                           <td className="px-3 py-2 whitespace-nowrap">
                             {STATUS_TEXT[p.status]}
+                            {p.status === "elsewhere" && p.loaded_from && (
+                              <p className="text-xs text-muted-foreground">Loaded from {p.loaded_from}</p>
+                            )}
                             {p.loaded_active === false && <span className="text-xs text-muted-foreground"> (hidden)</span>}
                           </td>
                         </tr>
@@ -332,7 +460,7 @@ export default function ContentLibraryPage() {
                     <td className="px-3 py-2 whitespace-nowrap">
                       {p.version}
                       {p.released && <p className="text-xs text-muted-foreground">{releasedOn(p.released)}</p>}
-                      <p className="text-xs text-muted-foreground">{p.source === "github" ? p.source_ref.replace(/^(tags|heads)\//, "") : p.source_ref}</p>
+                      <p className="text-xs text-muted-foreground">{origin(p, repo)}</p>
                     </td>
                     <td className="px-3 py-2 text-right">
                       {p.students}

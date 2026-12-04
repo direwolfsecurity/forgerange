@@ -205,8 +205,11 @@ preview rows carry them; a preview row's `changes` are only those newer than the
 **Endpoints**
 
 * GET `/api/learn/library` — every loaded pack (hidden ones too) with students and tries; `can_manage`
-* GET `/api/learn/library/releases` — the learn repo's tags, plus main
-* POST `/api/learn/library/check` — `{ref}` (`tags/v0.1.0` or `heads/main`): download and preview
+* GET `/api/learn/library/sources` — the repos packs can come from: the default (`FORGERANGE_LEARN_REPO`) first, then added ones
+* POST `/api/learn/library/sources` — `{repo}` (`owner/name` or a github.com URL): add a public GitHub repo (`content:write`)
+* DELETE `/api/learn/library/sources/{owner}/{name}` — remove an added repo; packs loaded from it stay
+* GET `/api/learn/library/releases` — a source's tags, plus main and its other branches. Query `repo=owner/name`; the default repo if left out
+* POST `/api/learn/library/check` — `{ref, repo?}` (`tags/v0.1.0` or `heads/main`): download and preview. A pack id already loaded from another repo shows as `elsewhere` and can't be loaded from this one
 * POST `/api/learn/library/upload` — multipart `file` (a release zip): the same preview, offline
 * POST `/api/learn/library/load` — `{token, source, source_ref, keys}`: load the chosen packs from a preview
 * PUT `/api/learn/library/{pack_id}` — `{active}`: hide from students or show again

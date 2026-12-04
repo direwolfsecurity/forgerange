@@ -1,12 +1,21 @@
 """The Content library: find releases of the learn repo, preview a release
 (or an uploaded zip) against what is loaded, load the chosen packs.
 
+Sources: the server's default learn repo (FORGERANGE_LEARN_REPO) plus any
+public GitHub repos an admin adds on the page (learn_sources, migration
+023). A pack loaded from GitHub remembers its repo in source_ref
+("owner/name@tags/v1.0.0"; older rows have just the ref and came from the
+default repo). A pack id loaded from one repo is never replaced from
+another: a teacher's fork also holds Dire Wolf's packs, and those keep
+coming from Dire Wolf.
+
 Like the framework Sync button this is two steps: preview keeps the zip
 in a work file under a token; load reads it from there.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -23,13 +32,15 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.models.framework import Framework
 from app.models.framework_catalog import FrameworkItem
-from app.models.learn import ContentPack, ContentPackFramework
+from app.models.learn import ContentPack, ContentPackFramework, LearnSource
 
 from .packs import MAX_ARCHIVE_BYTES, ArchiveError, ParsedPack, read_archive, version_tuple
 
 TIMEOUT_SECONDS = 60
 TOKEN = re.compile(r"^[0-9a-f]{32}$")
 REF = re.compile(r"^[A-Za-z0-9._/-]{1,100}$")
+REPO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$")
+MAX_SOURCES = 20
 
 
 def _work_dir() -> Path:
@@ -50,9 +61,100 @@ def _get(url: str) -> requests.Response:
     return response
 
 
-def releases() -> list[dict]:
-    """The learn repo's tags, newest first, plus its main branch."""
-    repo = settings.LEARN_REPO
+# ------------------------------------------------------------ sources
+
+def default_repo() -> str:
+    return settings.LEARN_REPO
+
+
+def sources(db: Session) -> list[dict]:
+    """The default repo first, then the ones an admin added, oldest first."""
+    rows = db.query(LearnSource).order_by(LearnSource.added_at.asc(), LearnSource.repo.asc()).all()
+    out = [{"repo": default_repo(), "default": True, "added_at": None}]
+    out += [{"repo": r.repo, "default": False, "added_at": r.added_at} for r in rows
+            if r.repo.lower() != default_repo().lower()]
+    return out
+
+
+def clean_repo(text: str) -> str:
+    """owner/name from "owner/name", "https://github.com/owner/name" or "...name.git"."""
+    repo = (text or "").strip()
+    for prefix in ("https://", "http://"):
+        if repo.lower().startswith(prefix):
+            repo = repo[len(prefix):]
+    if repo.lower().startswith("www."):
+        repo = repo[4:]
+    if repo.lower().startswith("github.com/"):
+        repo = repo[len("github.com/"):]
+    repo = repo.strip("/")
+    if repo.endswith(".git"):
+        repo = repo[:-4]
+    parts = repo.split("/")
+    repo = "/".join(parts[:2]) if len(parts) >= 2 else repo
+    if not REPO.match(repo) or ".." in repo:
+        raise HTTPException(status_code=422, detail="Type a GitHub repo as owner/name, like myschool/learn.")
+    return repo
+
+
+def known_repo(db: Session, repo: str | None) -> str:
+    """The source a request names (or the default). Only listed sources can be read."""
+    if not repo:
+        return default_repo()
+    for source in sources(db):
+        if source["repo"].lower() == repo.lower():
+            return source["repo"]
+    raise HTTPException(status_code=404, detail=f"{repo} is not one of this server's sources. Add it first.")
+
+
+def add_source(db: Session, text: str, user_id) -> dict:
+    repo = clean_repo(text)
+    have = sources(db)
+    if any(s["repo"].lower() == repo.lower() for s in have):
+        raise HTTPException(status_code=409, detail=f"{repo} is already a source.")
+    if len(have) > MAX_SOURCES:
+        raise HTTPException(status_code=409, detail=f"At most {MAX_SOURCES} sources. Remove one first.")
+    response = _get(f"https://api.github.com/repos/{repo}")
+    if response.status_code == 404:
+        raise HTTPException(status_code=422, detail=f"GitHub has no public repo {repo}. Check the name, and that "
+                                                    "the repo is public (ForgeRange downloads without a login).")
+    if response.status_code != 200:
+        raise HTTPException(status_code=502, detail=f"GitHub answered {response.status_code} for {repo}.")
+    info = response.json() if isinstance(response.json(), dict) else {}
+    if info.get("private"):
+        raise HTTPException(status_code=422, detail=f"{repo} is private. ForgeRange can only read public repos.")
+    repo = info.get("full_name") if isinstance(info.get("full_name"), str) and REPO.match(info["full_name"]) else repo
+    row = LearnSource(repo=repo, added_by=user_id)
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return {"repo": row.repo, "default": False, "added_at": row.added_at}
+
+
+def remove_source(db: Session, repo: str) -> None:
+    """Packs already loaded from it stay loaded (and keep their progress)."""
+    if repo.lower() == default_repo().lower():
+        raise HTTPException(status_code=409, detail="The server's default repo can't be removed. "
+                                                    "Change FORGERANGE_LEARN_REPO for that.")
+    row = next((r for r in db.query(LearnSource).all() if r.repo.lower() == repo.lower()), None)
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"{repo} is not a source.")
+    db.delete(row)
+    db.commit()
+
+
+def origin(pack: ContentPack) -> str | None:
+    """The repo a loaded pack came from, or None (an uploaded zip)."""
+    if pack.source != "github":
+        return None
+    ref = pack.source_ref or ""
+    return ref.split("@", 1)[0] if "@" in ref else default_repo()
+
+
+# ------------------------------------------------------------ releases
+
+def releases(repo: str | None = None) -> list[dict]:
+    """A repo's tags, newest first, plus its main branch and other branches."""
+    repo = repo or default_repo()
     response = _get(f"https://api.github.com/repos/{repo}/tags?per_page=100")
     if response.status_code != 200:
         raise HTTPException(status_code=502, detail=f"GitHub answered {response.status_code} for {repo}'s releases.")
@@ -75,10 +177,11 @@ def _test_branches(repo: str) -> list[dict]:
             for name in names if name != "main" and REF.match(f"heads/{name}") and ".." not in name]
 
 
-def download(ref: str) -> bytes:
+def download(ref: str, repo: str | None = None) -> bytes:
     if not REF.match(ref) or not ref.startswith(("tags/", "heads/")) or ".." in ref:
         raise HTTPException(status_code=422, detail="Pick a release from the list.")
-    response = _get(f"https://codeload.github.com/{settings.LEARN_REPO}/zip/refs/{ref}")
+    repo = repo or default_repo()
+    response = _get(f"https://codeload.github.com/{repo}/zip/refs/{ref}")
     if response.status_code != 200:
         raise HTTPException(status_code=502, detail=f"GitHub answered {response.status_code} for {ref}.")
     if len(response.content) > MAX_ARCHIVE_BYTES:
@@ -133,11 +236,15 @@ def preview(db: Session, data: bytes, source: str, source_ref: str) -> dict:
     known = _known_refs(db, all_refs) if all_refs else set()
     any_catalog = db.query(FrameworkItem.id).first() is not None
 
+    from_repo = source_ref.split("@", 1)[0] if source == "github" and "@" in source_ref else None
     rows = []
     for pack in packs:
         current = loaded.get(pack.key)
+        current_repo = origin(current) if current else None
         if pack.errors:
             status = "invalid"
+        elif current is not None and _other_repo(from_repo, current_repo):
+            status = "elsewhere"   # this id came from another repo: leave it alone
         elif current is None:
             status = "new"
         else:
@@ -155,6 +262,7 @@ def preview(db: Session, data: bytes, source: str, source_ref: str) -> dict:
             "changes": _changes_since(pack, current.version if current else None),
             "loaded_version": current.version if current else None,
             "loaded_active": current.active if current else None,
+            "loaded_from": current_repo if current else None,
             "items": len(pack.items),
             "status": status,
             "errors": pack.errors[:20],
@@ -163,7 +271,14 @@ def preview(db: Session, data: bytes, source: str, source_ref: str) -> dict:
 
     token = uuid.uuid4().hex
     (_work_dir() / f"{token}.zip").write_bytes(data)
+    (_work_dir() / f"{token}.json").write_text(json.dumps({"source": source, "source_ref": source_ref}))
     return {"token": token, "source": source, "source_ref": source_ref, "packs": rows}
+
+
+def _other_repo(new: str | None, old: str | None) -> bool:
+    """Loading from repo `new` over a pack from repo `old`. Uploads (None) are
+    the offline way in, so they may replace any pack, as before."""
+    return new is not None and old is not None and new.lower() != old.lower()
 
 
 def _store_images(pack: ParsedPack, version: str) -> dict[str, str]:
@@ -190,11 +305,21 @@ def load(db: Session, token: str, keys: list[str], source: str, source_ref: str,
     path = _work_dir() / f"{token}.zip"
     if not path.is_file():
         raise HTTPException(status_code=409, detail="This preview is gone (server restart?). Check again.")
+    saved = _work_dir() / f"{token}.json"
+    if saved.is_file():  # what the preview was made from, not what the browser says
+        meta_file = json.loads(saved.read_text())
+        source, source_ref = meta_file["source"], meta_file["source_ref"]
     packs = {p.key: p for p in read_archive(path.read_bytes())}
     missing = [k for k in keys if k not in packs]
     broken = [k for k in keys if k in packs and packs[k].errors]
     if missing or broken:
         raise HTTPException(status_code=422, detail=f"Can't load: {', '.join(missing + broken)}")
+    from_repo = source_ref.split("@", 1)[0] if source == "github" and "@" in source_ref else None
+    current = {p.pack_key: p for p in db.query(ContentPack).filter(ContentPack.pack_key.in_(keys))}
+    taken = [k for k in keys if k in current and _other_repo(from_repo, origin(current[k]))]
+    if taken:
+        raise HTTPException(status_code=409, detail="Already loaded from another repo, so not replaced: "
+                                                    + ", ".join(f"{k} ({origin(current[k])})" for k in taken))
 
     now = datetime.now(timezone.utc)
     loaded: list[ContentPack] = []
@@ -244,6 +369,7 @@ def load(db: Session, token: str, keys: list[str], source: str, source_ref: str,
         loaded.append(row)
     db.commit()
     path.unlink(missing_ok=True)
+    saved.unlink(missing_ok=True)
     for row in loaded:
         db.refresh(row)
     return loaded
