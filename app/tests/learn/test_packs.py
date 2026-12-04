@@ -75,3 +75,26 @@ def test_score():
     assert (partial["seen"], partial["known"], partial["score"], partial["done"]) == (2, 1, 25, False)
     full = score({"a": "known", "b": "known", "c": "known", "d": "again"}, ids)
     assert (full["score"], full["done"]) == (75, True)
+
+
+def credits(version="1.0.0", **extra):
+    meta = {"publisher": "Test School", "authors": ["A. Teacher"], "license": "CC-BY-4.0", "released": "2026-11-01",
+            "changes": [{"version": version, "date": "2026-11-01", "notes": "First release."}]}
+    meta.update(extra)
+    return meta
+
+
+def test_publisher_and_release_are_read():
+    [pack] = read_archive(repo_zip({"test-ports": (pack_meta(**credits()), cards())}))
+    assert pack.errors == []
+    assert pack.meta["publisher"] == "Test School" and pack.meta["changes"][0]["notes"] == "First release."
+
+
+def test_bad_release_details():
+    bad = credits(license="MIT", released="Dec 4", changes=[{"version": "0.9.0", "date": "2026-11-01", "notes": "x"}])
+    [pack] = read_archive(repo_zip({"test-ports": (pack_meta(**bad), cards())}))
+    assert any("license must be" in e for e in pack.errors)
+    assert any("released must be a date" in e for e in pack.errors)
+    assert any("changes must start with this version" in e for e in pack.errors)
+    [pack] = read_archive(repo_zip({"test-ports": (pack_meta(**credits(changes=[{"version": "1.0.0"}])), cards())}))
+    assert any("each entry in changes" in e for e in pack.errors)

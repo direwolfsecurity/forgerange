@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api } from "@/lib/api";
+import { licenseLabel, releasedOn } from "@/components/learn/PackCredits";
 import { LEVEL_LABEL, TYPE_LABEL, type LearnRelease, type LibraryPack, type LibraryPreview, type PreviewPack } from "@/lib/api/learn";
 import { useAppShell } from "@/components/shell/AppShellContext";
 import { Button } from "@/components/ui/button";
@@ -228,6 +229,22 @@ export default function ContentLibraryPage() {
                             <span className="font-medium">{p.title}</span>{" "}
                             <span className="text-xs text-muted-foreground font-comp-mono">{p.key}</span>
                             {p.type && <span className="ml-1 text-xs text-muted-foreground">({TYPE_LABEL[p.type] ?? p.type})</span>}
+                            {p.publisher && (
+                              <p className="text-xs text-muted-foreground">
+                                From {p.publisher}
+                                {p.released && <>, released {releasedOn(p.released)}</>}
+                              </p>
+                            )}
+                            {p.changes.length > 0 && (p.status === "new" || p.status === "update") && (
+                              <ul className="mt-1 space-y-0.5 text-xs">
+                                {p.changes.map((c) => (
+                                  <li key={c.version}>
+                                    <span className="font-comp-mono">{c.version}</span>{" "}
+                                    <span className="text-muted-foreground">{c.notes}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
                             {p.errors.length > 0 && (
                               <ul className="mt-1 text-xs text-destructive list-disc pl-4">
                                 {p.errors.map((e) => (
@@ -299,6 +316,13 @@ export default function ContentLibraryPage() {
                       <span className="ml-2 text-xs text-muted-foreground">{TYPE_LABEL[p.type] ?? p.type}</span>
                       {!p.active && <span className="ml-2 text-xs text-muted-foreground">hidden from students</span>}
                       <p className="text-xs text-muted-foreground">{p.summary}</p>
+                      {(p.publisher || p.authors.length > 0) && (
+                        <p className="text-xs text-muted-foreground">
+                          {p.publisher && <>From {p.publisher}</>}
+                          {p.authors.length > 0 && <>{p.publisher ? " · " : ""}by {p.authors.join(", ")}</>}
+                          {p.license && <> · {licenseLabel(p.license)}</>}
+                        </p>
+                      )}
                       {p.frameworks.length > 0 && (
                         <p className="text-xs text-muted-foreground font-comp-mono">{p.frameworks.join(" ")}</p>
                       )}
@@ -307,6 +331,7 @@ export default function ContentLibraryPage() {
                     <td className="px-3 py-2 text-right">{p.items}</td>
                     <td className="px-3 py-2 whitespace-nowrap">
                       {p.version}
+                      {p.released && <p className="text-xs text-muted-foreground">{releasedOn(p.released)}</p>}
                       <p className="text-xs text-muted-foreground">{p.source === "github" ? p.source_ref.replace(/^(tags|heads)\//, "") : p.source_ref}</p>
                     </td>
                     <td className="px-3 py-2 text-right">

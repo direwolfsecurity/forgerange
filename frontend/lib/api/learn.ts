@@ -18,7 +18,21 @@ export interface MyStats {
   last_played_at: string | null;
 }
 
-export interface LearnPack {
+export interface PackChange {
+  version: string;
+  date: string;
+  notes: string;
+}
+
+/** Who puts a pack out and when. Empty strings / null for packs loaded before this existed. */
+export interface PackCredits {
+  publisher: string;
+  authors: string[];
+  license: string;
+  released: string | null;
+}
+
+export interface LearnPack extends PackCredits {
   id: string;
   key: string;
   type: string;
@@ -47,6 +61,7 @@ export interface FlashCard {
 
 export interface LearnPackDetail extends LearnPack {
   cards: FlashCard[];
+  changes: PackChange[];
 }
 
 export type CardAnswer = "known" | "again";
@@ -66,7 +81,7 @@ export interface LearnAttempt {
   finished_at: string | null;
 }
 
-export interface LibraryPack {
+export interface LibraryPack extends PackCredits {
   id: string;
   key: string;
   type: string;
@@ -104,6 +119,9 @@ export interface PreviewPack {
   status: "new" | "update" | "same" | "older" | "invalid";
   errors: string[];
   unknown_refs: string[];
+  publisher: string | null;
+  released: string | null;
+  changes: PackChange[];
 }
 
 export interface LibraryPreview {

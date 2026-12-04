@@ -3,11 +3,11 @@
 # Learn (migration 020): content packs loaded from the learn repo, the
 # framework items they teach, and every student attempt.
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional
 import uuid
 
-from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, Text, func, text
+from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, Integer, Text, func, text
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -34,6 +34,11 @@ class ContentPack(Base):
     frameworks: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False, server_default=text("'{}'"))
     tags: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False, server_default=text("'{}'"))
     authors: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False, server_default=text("'{}'"))
+    # Who puts it out and when (migration 022). Empty for packs loaded before.
+    publisher: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
+    license: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
+    released: Mapped[Optional[date]] = mapped_column(Date)
+    changes: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'"))
     items: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'"))
     # pcap packs (migration 021): scenario, options, intro. Empty for flash cards.
     settings: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'"))

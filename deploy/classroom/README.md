@@ -188,6 +188,12 @@ another computer and use **Upload a release zip**. Packs are for every class. **
 students without losing their progress. Students can redo an activity as often as they like; **Learning
 progress** (under Teams) shows each student's best and latest score and tries, for the school or one class.
 
+**Your own packs.** You (or your AI tool) can write packs too: the learn repo's README, "Your own packs",
+has the steps. Either fork the repo and set `FORGERANGE_LEARN_REPO=yourname/learn` in `/opt/forgerange/.env`
+(then `sudo systemctl restart forgerange`), or zip your copy and use **Upload a release zip**. Every pack shows
+who put it out, who wrote it, its version and release date, and its license; an update shows its change notes
+before you load it.
+
 ### MITRE frameworks
 
 **Frameworks** (under Content) loads the MITRE catalogs that learning content and labs map to: ATT&CK

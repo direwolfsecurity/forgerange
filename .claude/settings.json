@@ -1,13 +1,16 @@
 {
   "permissions": {
     "allow": [
-      "Bash(echo \"exit=$?\")",
-      "Bash(git rm *)",
-      "Bash(git check-ignore *)",
-      "Bash(grep -E \"forgerange.py|experience_lifecycle|session_vm|session_provisioner|^frontend/|StatusBadge|ValidationSummary|^.gitignore$|experiences_admin\")",
-      "Bash(git commit -q -m ' *)",
-      "Bash(grep -rinE \"^#{1,4}.*module|modules?:\" docs/)",
-      "Bash(timeout 90 bash scripts/check_all.sh)"
+      "Bash(bash scripts/check_all.sh)",
+      "Bash(timeout * bash scripts/check_all.sh)",
+      "Bash(python -m pytest *)",
+      "Bash(python3 -m pytest *)",
+      "Bash(npm run check:frontend)",
+      "Bash(npm run lint)",
+      "Bash(npm run type-check)",
+      "Bash(git status *)",
+      "Bash(git diff *)",
+      "Bash(git log *)"
     ]
   }
 }

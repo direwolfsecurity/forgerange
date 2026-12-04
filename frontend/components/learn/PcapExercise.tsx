@@ -14,6 +14,7 @@ import Link from "next/link";
 import { api } from "@/lib/api";
 import type { LearnPackDetail, PcapExercise as Exercise, PcapFrame, PcapQuestion, PcapWhere } from "@/lib/api/learn";
 import { Panel, PanelBody, SectionHead } from "@/components/competition";
+import { PackCredits } from "./PackCredits";
 import { ArrowLeft, Copy, Download, Lightbulb, RotateCcw } from "lucide-react";
 
 function clean(err: unknown, fallback: string): string {
@@ -334,6 +335,7 @@ export function PcapExercise({ pack }: { pack: LearnPackDetail }) {
       <div>
         <h1 className="text-2xl font-semibold">{pack.title}</h1>
         <p className="text-sm text-comp-text-dim">{pack.summary}</p>
+        <PackCredits pack={pack} version={pack.version} className="mt-1" />
       </div>
     </>
   );

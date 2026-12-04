@@ -191,6 +191,11 @@ score = cards known out of all cards, done = every card answered.
 Pictures are saved under `uploads/learn/<pack>/<version>/` (PNG, JPEG and
 WebP only). Migration `020_learn_content.sql`.
 
+Credits (migration `022_learn_pack_publisher.sql`): a pack's `publisher`, `authors`, `license`,
+`released` (date) and `changes` (`[{version, date, notes}]`, newest first) come from its pack.json.
+They are optional, so older releases still load (with empty values). Packs, library rows and
+preview rows carry them; a preview row's `changes` are only those newer than the loaded version.
+
 **Authorization**
 
 * library: `content:read` to see it, `content:write` to check, upload, load, hide (instructors, admins)
