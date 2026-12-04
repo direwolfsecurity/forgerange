@@ -14,7 +14,9 @@ from dataclasses import dataclass, field
 FRAMEWORK_REF = re.compile(
     r"^(attack:(T[0-9]{4}(\.[0-9]{3})?|TA[0-9]{4}|M[0-9]{4}|DS[0-9]{4}|DC[0-9]{4}|DET[0-9]{4}|AN[0-9]{4})"
     r"|d3fend:D3-[A-Z0-9]+|car:CAR-[0-9]{4}-[0-9]{2}-[0-9]{3}|engage:(EAC|EAP|SAC|SAP|EGO|EST|ENG)[0-9]{4}"
-    r"|atlas:AML\.(T[0-9]{4}(\.[0-9]{3})?|TA[0-9]{4}|M[0-9]{4}|CS[0-9]{4})|capec:CAPEC-[0-9]+|cwe:CWE-[0-9]+)$"
+    r"|atlas:AML\.(T[0-9]{4}(\.[0-9]{3})?|TA[0-9]{4}|M[0-9]{4}|CS[0-9]{4})|capec:CAPEC-[0-9]+|cwe:CWE-[0-9]+"
+    # Your own frameworks (a task list loaded from CSV): any other key.
+    r"|(?!(attack|d3fend|car|engage|atlas|capec|cwe):)[a-z][a-z0-9]{1,15}:[A-Za-z0-9][A-Za-z0-9._-]{0,63})$"
 )
 SLUG = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 VERSION = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
@@ -84,7 +86,7 @@ def _refs(value, errors: list[str], where: str) -> None:
         return
     for ref in value:
         if not isinstance(ref, str) or not FRAMEWORK_REF.match(ref):
-            errors.append(f"{where}: {ref!r} is not a framework ID like attack:T1046")
+            errors.append(f"{where}: {ref!r} is not a framework ID like attack:T1046 or cte:502")
 
 
 def check_meta(meta: dict, folder: str) -> list[str]:

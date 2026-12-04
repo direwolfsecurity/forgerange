@@ -34,9 +34,16 @@ class CatalogOut(BaseModel):
     kinds: dict[str, int]
     where: str
     upload_hint: str
+    custom: bool = False
     last_applied_at: Optional[datetime] = None
     pending: Optional[SyncOut] = None
     last_failed: Optional[SyncOut] = None
+
+
+class CustomFrameworkIn(BaseModel):
+    key: str
+    name: str
+    description: Optional[str] = None
 
 
 class CatalogListOut(BaseModel):

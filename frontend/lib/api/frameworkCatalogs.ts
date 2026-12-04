@@ -1,9 +1,9 @@
 // lib/api/frameworkCatalogs.ts
 //
-// MITRE catalogs and the Sync button (/api/frameworks).
+// MITRE catalogs, your own CSV frameworks, and the Sync button (/api/frameworks).
 // Types mirror app/schemas/framework_catalogs.py.
 
-import { apiFetch, get, post } from "./client";
+import { apiFetch, del, get, post } from "./client";
 
 export interface SyncSample {
   id: string;
@@ -49,6 +49,8 @@ export interface FrameworkCatalog {
   kinds: Record<string, number>;
   where: string;
   upload_hint: string;
+  /** Your own framework, loaded from a CSV (no online source). */
+  custom: boolean;
   last_applied_at: string | null;
   pending: FrameworkSync | null;
   last_failed: FrameworkSync | null;
@@ -95,6 +97,9 @@ export const frameworkCatalogsApi = {
     files.forEach((f) => form.append("files", f));
     return apiFetch<FrameworkSync>(`/api/frameworks/catalogs/${key}/upload`, { method: "POST", body: form });
   },
+  addCustomFramework: (body: { key: string; name: string; description?: string }) =>
+    post<{ key: string; name: string; description?: string }, FrameworkCatalog>("/api/frameworks/custom", body),
+  deleteCustomFramework: (key: string) => del<void>(`/api/frameworks/custom/${encodeURIComponent(key)}`),
   applyFrameworkSync: (syncId: string) =>
     post<Record<string, never>, FrameworkSync>(`/api/frameworks/syncs/${syncId}/apply`, {}),
   listFrameworkSyncs: (key?: string) =>

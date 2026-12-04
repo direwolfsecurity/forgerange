@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 from app.models.framework import Framework
 from app.models.framework_catalog import FrameworkItem, FrameworkLink, FrameworkSync
 
+from . import custom
 from .catalog import Catalog, CatalogError
 from .sources import SOURCES
 
@@ -46,12 +47,19 @@ def _work_file(sync_id: UUID) -> Path:
     return work_dir() / f"{sync_id}.json.gz"
 
 
+def is_custom(framework: Framework) -> bool:
+    """A framework an admin made and fills from a CSV (services/frameworks/custom.py)."""
+    return framework.type == "custom" and bool((framework.metadata_json or {}).get("csv_catalog"))
+
+
 def get_framework(db: Session, key: str) -> Framework:
-    if key not in SOURCES:
-        raise HTTPException(status_code=404, detail=f"No catalog called {key!r}")
     framework = db.query(Framework).filter(Framework.key == key).one_or_none()
-    if framework is None:
-        raise HTTPException(status_code=409, detail=f"The {key} framework row is missing. Apply migration 019.")
+    if key in SOURCES:
+        if framework is None:
+            raise HTTPException(status_code=409, detail=f"The {key} framework row is missing. Apply migration 019.")
+        return framework
+    if framework is None or not is_custom(framework):
+        raise HTTPException(status_code=404, detail=f"No catalog called {key!r}")
     return framework
 
 
@@ -125,13 +133,15 @@ def check(
 ) -> FrameworkSync:
     """Fetch (files=None) or read uploaded files, and log what would change."""
     framework = get_framework(db, key)
-    source = SOURCES[key]
+    source = SOURCES.get(key)
+    if source is None and files is None:
+        raise HTTPException(status_code=422, detail="This framework comes from your own CSV file. Upload it.")
     origin = "online" if files is None else "upload"
     detail = source.where if files is None else ", ".join(sorted(files))[:500]
     try:
         if files is None:
             files = source.fetch()
-        catalog = source.parse(files)
+        catalog = source.parse(files) if source else custom.parse(key, files)
         if not catalog.items:
             raise CatalogError("The files held no items.")
     except CatalogError as error:
