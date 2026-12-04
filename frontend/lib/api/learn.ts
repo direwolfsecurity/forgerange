@@ -3,7 +3,7 @@
 // Learn (/api/learn): the Content library, flash card packs, PCAP
 // exercises, attempts, teacher progress. Types mirror app/schemas/learn.py.
 
-import { API_BASE, apiFetch, get, normalizePath, post, put } from "./client";
+import { API_BASE, apiFetch, del, get, normalizePath, post, put } from "./client";
 
 export type PackLevel = "intro" | "core" | "advanced";
 
@@ -108,6 +108,12 @@ export interface LearnRelease {
   kind: "release" | "branch";
 }
 
+export interface LearnSource {
+  repo: string;
+  default: boolean;
+  added_at: string | null;
+}
+
 export interface PreviewPack {
   key: string;
   title: string;
@@ -116,7 +122,8 @@ export interface PreviewPack {
   loaded_version: string | null;
   loaded_active: boolean | null;
   items: number;
-  status: "new" | "update" | "same" | "older" | "invalid";
+  status: "new" | "update" | "same" | "older" | "invalid" | "elsewhere";
+  loaded_from: string | null;
   errors: string[];
   unknown_refs: string[];
   publisher: string | null;
@@ -210,9 +217,17 @@ async function downloadCapture(attemptId: string, fileName: string): Promise<voi
 }
 
 export const learnApi = {
-  getLearnLibrary: () => get<{ repo: string; can_manage: boolean; packs: LibraryPack[] }>("/api/learn/library"),
-  listLearnReleases: () => get<LearnRelease[]>("/api/learn/library/releases"),
-  checkLearnRelease: (ref: string) => post<{ ref: string }, LibraryPreview>("/api/learn/library/check", { ref }),
+  getLearnLibrary: () =>
+    get<{ repo: string; can_manage: boolean; packs: LibraryPack[]; sources: LearnSource[] }>("/api/learn/library"),
+  listLearnSources: () => get<LearnSource[]>("/api/learn/library/sources"),
+  addLearnSource: (repo: string) => post<{ repo: string }, LearnSource>("/api/learn/library/sources", { repo }),
+  removeLearnSource: (repo: string) => del(`/api/learn/library/sources/${repo}`),
+  listLearnReleases: (repo?: string) =>
+    get<LearnRelease[]>(
+      repo ? `/api/learn/library/releases?repo=${encodeURIComponent(repo)}` : "/api/learn/library/releases",
+    ),
+  checkLearnRelease: (ref: string, repo?: string) =>
+    post<{ ref: string; repo?: string }, LibraryPreview>("/api/learn/library/check", repo ? { ref, repo } : { ref }),
   uploadLearnZip: (file: File) => {
     const form = new FormData();
     form.append("file", file);

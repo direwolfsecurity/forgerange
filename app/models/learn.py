@@ -95,3 +95,17 @@ class LearnAttempt(Base):
     # and the scenario version that made it ("arp@1"). NULL for flash cards.
     seed: Mapped[Optional[int]] = mapped_column(BigInteger)
     generator: Mapped[Optional[str]] = mapped_column(Text)
+
+
+class LearnSource(Base):
+    """A GitHub repo the Content library can load packs from (migration 023),
+    besides the server's default one (FORGERANGE_LEARN_REPO)."""
+
+    __tablename__ = "learn_sources"
+    __table_args__ = {"schema": "forgerange"}
+
+    repo: Mapped[str] = mapped_column(Text, primary_key=True)
+    added_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("forgerange.users.id", ondelete="SET NULL")
+    )
+    added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
