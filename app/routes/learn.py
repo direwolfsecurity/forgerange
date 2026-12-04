@@ -50,7 +50,7 @@ from app.services.learn import library
 from app.services.learn.attempts import score
 from app.services.learn.packs import MAX_ARCHIVE_BYTES
 from app.services.learn.pcap.exercise import random_seed
-from app.services.learn.pcap.registry import get as get_scenario
+from app.services.learn.pcap.registry import scenario_for
 from app.services.learn.pcap.scenarios import ScenarioError
 from app.services.team_equipment import is_platform_admin
 
@@ -246,7 +246,7 @@ def start_attempt(pack_id: UUID, db: Session = Depends(get_db), user=Depends(get
     if pack.type == "pcap":
         # A new capture every try: a fresh secret seed (see learn_pcap.py).
         try:
-            scenario = get_scenario((pack.settings or {}).get("scenario"))
+            scenario = scenario_for(pack.settings or {})
         except ScenarioError as error:
             raise HTTPException(status_code=409, detail=str(error)) from error
         attempt.seed = random_seed()

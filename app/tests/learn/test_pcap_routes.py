@@ -5,10 +5,10 @@ import pytest
 from app.config import settings
 from app.models.enums import RoleType
 from app.models.learn import ContentPack, LearnAttempt
-from app.services.learn.pcap.registry import generate
-from app.services.pcap_writer import read_pcap
+from app.services.learn.pcap.registry import generate, generate_for, scenario_for
+from app.services.learn.pcap.pcapfile import read_pcap
 
-from .helpers import arp_exercise, make_org, make_user, pcap_meta, pcap_zip
+from .helpers import arp_exercise, http_login_exercise, make_org, make_user, pcap_meta, pcap_zip
 
 
 @pytest.fixture(autouse=True)
@@ -135,3 +135,40 @@ def test_the_whole_loop(client, db, auth_as):
     auth_as(alice)
     r = client.get(f"/api/learn/attempts/{again['id']}/exercise")
     assert r.status_code == 409 and "Start a new try" in r.json()["detail"]
+
+
+def test_a_recipe_pack_plays_the_same_way(client, db, auth_as):
+    """A pack with its own traffic (a recipe) loads, makes captures and scores like a scenario pack."""
+    org = make_org(db)
+    teacher = make_user(db, RoleType.instructor, org)
+    alice = make_user(db, RoleType.player, org)
+    auth_as(teacher)
+    broken = http_login_exercise()
+    broken["traffic"]["facts"]["password"]["field"] = "http.host"
+    preview, r = load_pack(client, pcap_zip({"test-http": (pcap_meta("test-http"), http_login_exercise()),
+                                             "broken-http": (pcap_meta("broken-http"), broken)}), ["test-http"])
+    statuses = {p["key"]: p for p in preview["packs"]}
+    assert statuses["test-http"]["status"] == "new"
+    assert statuses["broken-http"]["status"] == "invalid"
+    assert "is not in http.host" in str(statuses["broken-http"])
+    pack_id = r.json()[0]["id"]
+
+    auth_as(alice)
+    attempt = client.post(f"/api/learn/packs/{pack_id}/attempts").json()
+    aid = attempt["id"]
+    assert db.get(LearnAttempt, aid).generator == "recipe@1"
+    ex = client.get(f"/api/learn/attempts/{aid}/exercise").json()
+    assert [q["kind"] for q in ex["questions"]] == ["text", "ip"]
+    pcap = client.get(f"/api/learn/attempts/{aid}/capture.pcap").content
+    assert len(read_pcap(pcap)) == ex["frame_count"]
+
+    attempt_row = db.get(LearnAttempt, aid)
+    pack = db.get(ContentPack, attempt_row.content_pack_id)
+    facts = generate_for(scenario_for(pack.settings), None, attempt_row.seed).facts
+    assert facts["password"].value.encode() in pcap
+    r = client.post(f"/api/learn/attempts/{aid}/answer",
+                    json={"question_id": "password", "answer": facts["password"].value}).json()
+    assert r["right"] and r["exercise"]["questions"][0]["reveal"]["where"]["field"] == "urlencoded-form.value"
+    r = client.post(f"/api/learn/attempts/{aid}/answer",
+                    json={"question_id": "server-ip", "answer": facts["web_ip"].value}).json()
+    assert r["exercise"]["attempt"]["done"] and r["exercise"]["attempt"]["score"] == 100

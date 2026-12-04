@@ -173,4 +173,5 @@ def manifest(scenarios: dict[str, Scenario]) -> dict:
                 for f in scenario.facts
             ],
         })
-    return {"schema": 1, "scenarios": out}
+    from .recipe import reference  # recipe.py builds on this module
+    return {"schema": 1, "scenarios": out, "recipe": reference()}
