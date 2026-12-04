@@ -146,3 +146,43 @@ def test_bad_upload(client, db, auth_as):
     assert r.status_code == 422 and "zip" in r.json()["detail"]
     r = client.post("/api/learn/library/check", json={"ref": "../../etc"})
     assert r.status_code == 422
+
+
+def test_credits_and_change_notes(client, db, auth_as):
+    """Who put a pack out and when reaches the library, the preview and the students."""
+    org = make_org(db)
+    teacher = make_user(db, RoleType.instructor, org)
+    alice = make_user(db, RoleType.player, org)
+    first = {"version": "1.0.0", "date": "2026-11-01", "notes": "First release."}
+    meta = pack_meta(publisher="Test School", authors=["A. Teacher"], license="CC-BY-SA-4.0",
+                     released="2026-11-01", changes=[first])
+
+    auth_as(teacher)
+    preview = upload(client, repo_zip({"test-ports": (meta, cards())})).json()
+    [row] = preview["packs"]
+    assert (row["status"], row["publisher"], row["released"]) == ("new", "Test School", "2026-11-01")
+    assert row["changes"] == [first]
+    [loaded] = load(client, preview, ["test-ports"]).json()
+    assert (loaded["publisher"], loaded["license"], loaded["released"]) == ("Test School", "CC-BY-SA-4.0", "2026-11-01")
+
+    # A new version: the preview shows only what changed since the loaded one.
+    newer = {"version": "1.1.0", "date": "2026-11-20", "notes": "Five new cards."}
+    meta2 = pack_meta(version="1.1.0", publisher="Test School", authors=["A. Teacher", "B. Helper"],
+                      license="CC-BY-SA-4.0", released="2026-11-20", changes=[newer, first])
+    preview = upload(client, repo_zip({"test-ports": (meta2, cards())})).json()
+    assert preview["packs"][0]["status"] == "update" and preview["packs"][0]["changes"] == [newer]
+    load(client, preview, ["test-ports"])
+
+    auth_as(alice)
+    [listed] = client.get("/api/learn/packs").json()
+    assert (listed["publisher"], listed["authors"], listed["released"]) == ("Test School", ["A. Teacher", "B. Helper"], "2026-11-20")
+    detail = client.get(f"/api/learn/packs/{listed['id']}").json()
+    assert detail["changes"] == [newer, first]
+
+
+def test_packs_without_credits_still_load(client, db, auth_as):
+    org = make_org(db)
+    auth_as(make_user(db, RoleType.instructor, org))
+    preview = upload(client, repo_zip({"test-ports": (pack_meta(), cards())})).json()
+    [loaded] = load(client, preview, ["test-ports"]).json()
+    assert (loaded["publisher"], loaded["released"], loaded["license"]) == ("", None, "")

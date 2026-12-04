@@ -75,6 +75,7 @@ export function PackTile({ pack, className }: { pack: LearnPack; className?: str
       {/* Words */}
       <div className="flex flex-1 flex-col gap-1.5 p-3">
         <h3 className="font-semibold leading-snug text-comp-text">{pack.title}</h3>
+        {pack.publisher && <p className="-mt-1 text-xs text-comp-text-faint">{pack.publisher}</p>}
         <p className="line-clamp-2 text-sm text-comp-text-dim">{pack.summary}</p>
         <p className="mt-auto pt-1 text-xs text-comp-text-faint">
           {itemCount(pack.type, pack.items)} · {pack.minutes} min · {LEVEL_LABEL[pack.level] ?? pack.level}

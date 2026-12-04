@@ -12,7 +12,7 @@ import re
 import shutil
 import tempfile
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import requests
@@ -97,6 +97,16 @@ def _all_refs(pack: ParsedPack) -> set[str]:
     return refs
 
 
+def _changes_since(pack: ParsedPack, loaded_version: str | None) -> list[dict]:
+    if pack.errors:
+        return []
+    changes = pack.meta.get("changes") or []
+    if loaded_version is None:
+        return changes[:5]
+    old = version_tuple(loaded_version)
+    return [c for c in changes if version_tuple(c["version"]) > old][:20]
+
+
 def preview(db: Session, data: bytes, source: str, source_ref: str) -> dict:
     """What this archive holds, compared with what is loaded."""
     try:
@@ -127,6 +137,10 @@ def preview(db: Session, data: bytes, source: str, source_ref: str) -> dict:
             "title": pack.meta.get("title") or pack.key,
             "type": pack.meta.get("type"),
             "version": pack.meta.get("version"),
+            "publisher": pack.meta.get("publisher") if isinstance(pack.meta.get("publisher"), str) else None,
+            "released": pack.meta.get("released") if not pack.errors else None,
+            # What changed since the loaded version (all of it for a new pack).
+            "changes": _changes_since(pack, current.version if current else None),
             "loaded_version": current.version if current else None,
             "loaded_active": current.active if current else None,
             "items": len(pack.items),
@@ -196,6 +210,10 @@ def load(db: Session, token: str, keys: list[str], source: str, source_ref: str,
         row.frameworks = list(meta.get("frameworks") or [])
         row.tags = list(meta.get("tags") or [])
         row.authors = list(meta.get("authors") or [])
+        row.publisher = meta.get("publisher") or ""
+        row.license = meta.get("license") or ""
+        row.released = date.fromisoformat(meta["released"]) if meta.get("released") else None
+        row.changes = list(meta.get("changes") or [])
         row.items = items
         row.settings = dict(pack.settings)
         row.item_count = len(items)

@@ -15,6 +15,7 @@ import { useParams } from "next/navigation";
 import { api } from "@/lib/api";
 import type { CardAnswer, FlashCard, LearnAttempt, LearnPackDetail } from "@/lib/api/learn";
 import { Panel, PanelBody } from "@/components/competition";
+import { PackCredits } from "@/components/learn/PackCredits";
 import { PcapExercise } from "@/components/learn/PcapExercise";
 import { ArrowLeft, RotateCcw, Shuffle } from "lucide-react";
 
@@ -132,6 +133,7 @@ export default function FlashCardPlayer() {
         <div>
           <h1 className="text-2xl font-semibold">{pack.title}</h1>
           <p className="text-sm text-comp-text-dim">{pack.summary}</p>
+          <PackCredits pack={pack} version={pack.version} className="mt-1" />
         </div>
         {!attempt.done && (
           <p className="text-sm text-comp-text-dim">

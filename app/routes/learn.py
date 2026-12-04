@@ -98,12 +98,17 @@ def _my_stats(attempts: list[LearnAttempt]) -> MyStatsOut:
     )
 
 
+def _credits(pack: ContentPack) -> dict:
+    return {"publisher": pack.publisher or "", "authors": pack.authors or [], "license": pack.license or "",
+            "released": pack.released}
+
+
 def _pack_out(pack: ContentPack, mine: MyStatsOut) -> LearnPackOut:
     return LearnPackOut(
         id=pack.id, key=pack.pack_key, type=pack.type, title=pack.title, summary=pack.summary,
         version=pack.version, level=pack.level, minutes=pack.minutes, items=pack.item_count,
         frameworks=pack.frameworks or [], tags=pack.tags or [],
-        added_at=pack.created_at, updated_at=pack.loaded_at, mine=mine,
+        added_at=pack.created_at, updated_at=pack.loaded_at, mine=mine, **_credits(pack),
     )
 
 
@@ -130,7 +135,7 @@ def get_library(db: Session = Depends(get_db), user=Depends(get_current_user)):
                 level=p.level, minutes=p.minutes, items=p.item_count, frameworks=p.frameworks or [],
                 tags=p.tags or [], active=p.active, source=p.source, source_ref=p.source_ref,
                 loaded_at=p.loaded_at, loaded_by=names.get(p.loaded_by),
-                students=students.get(p.id, 0), attempts=counts.get(p.id, 0),
+                students=students.get(p.id, 0), attempts=counts.get(p.id, 0), **_credits(p),
             )
             for p in packs
         ],
@@ -172,6 +177,7 @@ def load_packs(body: LoadIn, db: Session = Depends(get_db), user=Depends(get_cur
             level=p.level, minutes=p.minutes, items=p.item_count, frameworks=p.frameworks or [],
             tags=p.tags or [], active=p.active, source=p.source, source_ref=p.source_ref,
             loaded_at=p.loaded_at, loaded_by=getattr(user, "username", None), students=0, attempts=0,
+            **_credits(p),
         )
         for p in loaded
     ]
@@ -195,6 +201,7 @@ def set_active(pack_id: UUID, body: PackActiveIn, db: Session = Depends(get_db),
         students=db.query(func.count(func.distinct(LearnAttempt.user_id)))
         .filter(LearnAttempt.content_pack_id == pack.id).scalar() or 0,
         attempts=db.query(LearnAttempt).filter(LearnAttempt.content_pack_id == pack.id).count(),
+        **_credits(pack),
     )
 
 
@@ -226,7 +233,7 @@ def get_pack(pack_id: UUID, db: Session = Depends(get_db), user=Depends(get_curr
     )
     base = _pack_out(pack, _my_stats(attempts))
     cards = [CardOut(**c) for c in pack.items or []] if pack.type == "flashcards" else []
-    return LearnPackDetailOut(**base.model_dump(), cards=cards)
+    return LearnPackDetailOut(**base.model_dump(), cards=cards, changes=pack.changes or [])
 
 
 @router.post("/packs/{pack_id}/attempts", response_model=AttemptOut, status_code=201)

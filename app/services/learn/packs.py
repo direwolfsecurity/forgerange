@@ -29,7 +29,11 @@ HTML_TAG = re.compile(r"<\s*[A-Za-z!/]")
 TYPES = {"flashcards": ("cards.json", "cards"), "pcap": ("exercise.json", "questions")}
 LEVELS = {"intro", "core", "advanced"}
 PACK_KEYS = {"schema", "id", "type", "title", "summary", "version", "level", "minutes", "language",
-             "frameworks", "tags", "authors", "license"}
+             "frameworks", "tags", "authors", "license",
+             # Who puts it out and when (learn repo, 2026-12-04). Optional here, so older releases still load.
+             "publisher", "released", "changes"}
+LICENSES = {"CC-BY-SA-4.0", "CC-BY-4.0", "CC-BY-NC-SA-4.0", "CC0-1.0"}
+DATE = re.compile(r"^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$")
 CARD_KEYS = {"id", "front", "back", "hint", "image", "image_alt", "frameworks"}
 
 MAX_ARCHIVE_BYTES = 200 * 1024 * 1024
@@ -124,6 +128,32 @@ def check_meta(meta: dict, folder: str) -> list[str]:
         value = meta.get(name)
         if value is not None and (not isinstance(value, list) or not all(isinstance(v, str) for v in value)):
             errors.append(f"{where}: {name} must be a list of text")
+    errors += _release_errors(meta, where)
+    return errors
+
+
+def _release_errors(meta: dict, where: str) -> list[str]:
+    """publisher, license, released, changes: optional, but right when given."""
+    errors: list[str] = []
+    _text(meta.get("publisher"), "publisher", 1, 80, errors, where, required=False)
+    if meta.get("license") is not None and meta["license"] not in LICENSES:
+        errors.append(f"{where}: license must be one of {sorted(LICENSES)}")
+    released = meta.get("released")
+    if released is not None and not (isinstance(released, str) and DATE.match(released)):
+        errors.append(f"{where}: released must be a date like 2026-12-04")
+    changes = meta.get("changes")
+    if changes is None:
+        return errors
+    if not isinstance(changes, list) or not 1 <= len(changes) <= 100:
+        return errors + [f"{where}: changes must be a list of 1 to 100 entries"]
+    for change in changes:
+        if (not isinstance(change, dict) or set(change) != {"version", "date", "notes"}
+                or not isinstance(change["version"], str) or not VERSION.match(change["version"])
+                or not isinstance(change["date"], str) or not DATE.match(change["date"])):
+            return errors + [f"{where}: each entry in changes needs version (1.0.0), date (2026-12-04) and notes"]
+        _text(change["notes"], f"changes {change['version']} notes", 1, 300, errors, where)
+    if isinstance(meta.get("version"), str) and changes[0]["version"] != meta["version"]:
+        errors.append(f"{where}: changes must start with this version ({meta['version']})")
     return errors
 
 

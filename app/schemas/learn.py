@@ -2,7 +2,7 @@
 #
 # Learn (migration 020): the Content library, flash card packs, attempts.
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Literal, Optional
 from uuid import UUID
 
@@ -13,6 +13,20 @@ class ReleaseOut(BaseModel):
     ref: str
     label: str
     kind: str
+
+
+class ChangeOut(BaseModel):
+    version: str
+    date: str
+    notes: str
+
+
+class CreditsOut(BaseModel):
+    """Who puts a pack out and when. Empty for packs loaded before migration 022."""
+    publisher: str = ""
+    authors: list[str] = Field(default_factory=list)
+    license: str = ""
+    released: Optional[date] = None
 
 
 class PreviewPackOut(BaseModel):
@@ -26,6 +40,10 @@ class PreviewPackOut(BaseModel):
     status: Literal["new", "update", "same", "older", "invalid"]
     errors: list[str]
     unknown_refs: list[str]
+    publisher: Optional[str] = None
+    released: Optional[str] = None
+    # What changed since the loaded version (the first entries for a new pack).
+    changes: list[ChangeOut] = Field(default_factory=list)
 
 
 class PreviewOut(BaseModel):
@@ -46,7 +64,7 @@ class LoadIn(BaseModel):
     keys: list[str] = Field(..., min_length=1, max_length=200)
 
 
-class LibraryPackOut(BaseModel):
+class LibraryPackOut(CreditsOut):
     id: UUID
     key: str
     type: str
@@ -90,7 +108,7 @@ class MyStatsOut(BaseModel):
     last_played_at: Optional[datetime] = None
 
 
-class LearnPackOut(BaseModel):
+class LearnPackOut(CreditsOut):
     id: UUID
     key: str
     type: str
@@ -120,6 +138,7 @@ class CardOut(BaseModel):
 
 class LearnPackDetailOut(LearnPackOut):
     cards: list[CardOut]
+    changes: list[ChangeOut] = Field(default_factory=list)
 
 
 class AttemptOut(BaseModel):
