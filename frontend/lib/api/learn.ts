@@ -193,6 +193,68 @@ export interface PcapExercise {
   frames: PcapFrame[];
 }
 
+// ---------------------------------------------------------------- Packet builder
+
+export type FieldKind = "mac" | "ip" | "number" | "flags" | "choice" | "text";
+
+export interface BuilderFieldDef {
+  id: string;
+  label: string;
+  kind: FieldKind;
+  wireshark: string;
+  low?: number;
+  high?: number;
+  choices?: string[];
+  optional?: boolean;
+}
+
+export interface BuilderLayerDef {
+  key: string;
+  name: string;
+  fields: BuilderFieldDef[];
+}
+
+export interface ShownPacket {
+  label: string;
+  layers: { key: string; name: string; fields: { id: string; label: string; value: string; wireshark: string }[] }[];
+}
+
+export interface BuildResult {
+  layers: string[];
+  values: Record<string, string>;
+  marks: Record<string, boolean>;
+  stack_ok: boolean;
+}
+
+export interface BuilderPuzzle {
+  id: string;
+  title: string;
+  ask: string;
+  points: number;
+  state: "open" | "right" | "wrong";
+  tries_left: number;
+  has_hint: boolean;
+  hint: string | null;
+  earned: number;
+  build_layers: boolean;
+  given: ShownPacket[];
+  /** null while open when the student must pick the layers. */
+  reply_layers: string[] | null;
+  /** Fields filled in for the student. */
+  shown: Record<string, string>;
+  tray: string[];
+  last: BuildResult | null;
+  reveal: { packet: ShownPacket; any: string[]; why: Record<string, string>; explain: string } | null;
+}
+
+export interface PacketBuilder {
+  attempt: Omit<LearnAttempt, "answers"> & { answers: Record<string, unknown> };
+  pack_title: string;
+  intro: string | null;
+  catalog: { layers: BuilderLayerDef[]; stacks: string[][] };
+  puzzles: BuilderPuzzle[];
+}
+
 /** Download a try's capture with the session cookie and save it as a file. */
 async function downloadCapture(attemptId: string, fileName: string): Promise<void> {
   const res = await fetch(`${API_BASE}${normalizePath(`/api/learn/attempts/${attemptId}/capture.pcap`)}`, {
@@ -244,6 +306,15 @@ export const learnApi = {
     ),
   downloadPcapCapture: downloadCapture,
 
+  getPacketBuilder: (attemptId: string) => get<PacketBuilder>(`/api/learn/attempts/${attemptId}/builder`),
+  showBuilderHint: (attemptId: string, puzzleId: string) =>
+    post<{ puzzle_id: string }, PacketBuilder>(`/api/learn/attempts/${attemptId}/builder/hint`, { puzzle_id: puzzleId }),
+  answerBuilderPuzzle: (attemptId: string, puzzleId: string, layers: string[] | null, values: Record<string, string>) =>
+    post<
+      { puzzle_id: string; layers: string[] | null; values: Record<string, string> },
+      { right: boolean; message: string; builder: PacketBuilder }
+    >(`/api/learn/attempts/${attemptId}/builder/answer`, { puzzle_id: puzzleId, layers, values }),
+
   getLearnProgress: (classId?: string) =>
     get<LearnProgress>(`/api/learn/progress${classId ? `?class_id=${encodeURIComponent(classId)}` : ""}`),
 };
@@ -257,10 +328,11 @@ export const LEVEL_LABEL: Record<PackLevel, string> = {
 export const TYPE_LABEL: Record<string, string> = {
   flashcards: "Flash cards",
   pcap: "Packet captures",
+  packets: "Packet builder",
 };
 
 /** "12 cards" or "8 questions". */
 export function itemCount(type: string, n: number): string {
-  const word = type === "pcap" ? "question" : "card";
+  const word = type === "pcap" ? "question" : type === "packets" ? "puzzle" : "card";
   return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
