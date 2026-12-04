@@ -4,6 +4,8 @@
 // Engage, ATLAS, CAPEC, CWE). An admin checks for a new release (or uploads
 // the files when the server is offline), sees what would change, then
 // applies it. Items are never deleted. Instructors can browse.
+// Admins can also add their own framework (a state task list, say) and
+// load it from a CSV; packs map to it as <key>:<id>, like cte:502.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -11,7 +13,8 @@ import { api } from "@/lib/api";
 import { kindLabel, type FrameworkCatalog, type FrameworkSync } from "@/lib/api/frameworkCatalogs";
 import { useAppShell } from "@/components/shell/AppShellContext";
 import { Button } from "@/components/ui/button";
-import { RefreshCw, Upload } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Plus, RefreshCw, Trash2, Upload } from "lucide-react";
 
 import { CheckSummary } from "./_components/CheckSummary";
 import { CatalogBrowser } from "./_components/CatalogBrowser";
@@ -35,6 +38,11 @@ export default function FrameworksPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<Record<string, string>>({});
   const [rowError, setRowError] = useState<Record<string, string>>({});
+  const [adding, setAdding] = useState(false);
+  const [newKey, setNewKey] = useState("");
+  const [newName, setNewName] = useState("");
+  const [newDescription, setNewDescription] = useState("");
+  const [addError, setAddError] = useState<string | null>(null);
   const uploadFor = useRef<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -78,8 +86,41 @@ export default function FrameworksPage() {
 
   async function checkAll() {
     for (const c of catalogs) {
-      await check(c.key);
+      if (!c.custom) await check(c.key);
     }
+  }
+
+  async function addCustom() {
+    setAddError(null);
+    try {
+      const made = await api.addCustomFramework({
+        key: newKey.trim().toLowerCase(),
+        name: newName.trim(),
+        description: newDescription.trim() || undefined,
+      });
+      setAdding(false);
+      setNewKey("");
+      setNewName("");
+      setNewDescription("");
+      await load();
+      pickFiles(made.key);
+    } catch (err) {
+      setAddError(cleanError(err, "Could not add it"));
+    }
+  }
+
+  async function removeCustom(c: FrameworkCatalog) {
+    const sure = window.confirm(
+      `Remove ${c.name} and its ${c.items} items? Packs that map to ${c.key}: keep their IDs and show them as unknown until you load it again.`,
+    );
+    if (!sure) return;
+    setRowError((e) => ({ ...e, [c.key]: "" }));
+    try {
+      await api.deleteCustomFramework(c.key);
+    } catch (err) {
+      setRowError((e) => ({ ...e, [c.key]: cleanError(err, "Could not remove it") }));
+    }
+    await load();
   }
 
   function pickFiles(key: string) {
@@ -107,7 +148,7 @@ export default function FrameworksPage() {
         <div>
           <h1 className="text-2xl font-semibold">Frameworks</h1>
           <p className="mt-1 text-sm text-muted-foreground max-w-3xl">
-            The MITRE catalogs that learning content and labs map to. Check for update fetches the newest
+            The catalogs that learning content and labs map to: MITRE&apos;s, and any of your own. Check for update fetches the newest
             release from MITRE and shows what would change; nothing changes until you load it. No internet?
             Download the files on another computer and use Upload files. Items are never deleted: one MITRE
             retires stays here, marked, so content mapped to it keeps working.
@@ -128,7 +169,7 @@ export default function FrameworksPage() {
         ref={fileInput}
         type="file"
         multiple
-        accept=".json,.yaml,.yml,.xml,.zip,.jsonld"
+        accept=".json,.yaml,.yml,.xml,.zip,.jsonld,.csv"
         className="hidden"
         onChange={(e) => onFiles(e.target.files)}
       />
@@ -163,19 +204,33 @@ export default function FrameworksPage() {
               </div>
               {canSync && (
                 <div className="flex gap-2 shrink-0">
-                  <Button size="sm" variant="outline" onClick={() => void check(c.key)} disabled={!!busy[c.key]}>
-                    <RefreshCw className={`w-4 h-4 mr-1 ${busy[c.key] ? "animate-spin" : ""}`} />
-                    {busy[c.key] ?? "Check for update"}
-                  </Button>
+                  {!c.custom && (
+                    <Button size="sm" variant="outline" onClick={() => void check(c.key)} disabled={!!busy[c.key]}>
+                      <RefreshCw className={`w-4 h-4 mr-1 ${busy[c.key] ? "animate-spin" : ""}`} />
+                      {busy[c.key] ?? "Check for update"}
+                    </Button>
+                  )}
                   <Button
                     size="sm"
-                    variant="ghost"
+                    variant={c.custom ? "outline" : "ghost"}
                     onClick={() => pickFiles(c.key)}
                     disabled={!!busy[c.key]}
                     title={`Upload ${c.upload_hint}`}
                   >
-                    <Upload className="w-4 h-4 mr-1" /> Upload files
+                    <Upload className="w-4 h-4 mr-1" /> {c.custom ? (busy[c.key] ?? "Upload CSV") : "Upload files"}
                   </Button>
+                  {c.custom && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => void removeCustom(c)}
+                      disabled={!!busy[c.key]}
+                      title="Remove this framework"
+                      aria-label={`Remove ${c.name}`}
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </Button>
+                  )}
                 </div>
               )}
             </div>
@@ -186,11 +241,17 @@ export default function FrameworksPage() {
                 Last check failed ({when(c.last_failed.created_at)}): {c.last_failed.error}
               </p>
             )}
-            {canSync && (
-              <p className="text-xs text-muted-foreground">
-                From <span className="font-comp-mono break-all">{c.where}</span>. Offline: upload {c.upload_hint}.
-              </p>
-            )}
+            {canSync &&
+              (c.custom ? (
+                <p className="text-xs text-muted-foreground">
+                  Your own framework. Upload {c.upload_hint}. Uploading again updates it. Packs map to it as{" "}
+                  <span className="font-comp-mono">{c.key}:ID</span>.
+                </p>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  From <span className="font-comp-mono break-all">{c.where}</span>. Offline: upload {c.upload_hint}.
+                </p>
+              ))}
 
             {c.pending && (
               <CheckSummary
@@ -203,6 +264,72 @@ export default function FrameworksPage() {
           </div>
         ))}
       </div>
+
+      {canSync && (
+        <div className="rounded-md border border-dashed p-4 space-y-3">
+          {!adding ? (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="font-semibold">Your own framework</h2>
+                <p className="text-sm text-muted-foreground max-w-3xl">
+                  A state task list, a course outline or certification objectives. Add it here, then upload a CSV
+                  with the columns <span className="font-comp-mono">id</span> and{" "}
+                  <span className="font-comp-mono">name</span> (and, if you like,{" "}
+                  <span className="font-comp-mono">kind</span>, <span className="font-comp-mono">parent</span>,{" "}
+                  <span className="font-comp-mono">description</span>, <span className="font-comp-mono">url</span>).
+                  Learning packs map to it the same way as to ATT&amp;CK.
+                </p>
+              </div>
+              <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
+                <Plus className="w-4 h-4 mr-1" /> Add a framework
+              </Button>
+            </div>
+          ) : (
+            <form
+              className="space-y-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void addCustom();
+              }}
+            >
+              <h2 className="font-semibold">Add your own framework</h2>
+              <div className="grid gap-3 sm:grid-cols-[10rem_1fr]">
+                <label className="text-sm space-y-1">
+                  <span>Key</span>
+                  <Input value={newKey} onChange={(e) => setNewKey(e.target.value)} placeholder="cte" maxLength={16} required />
+                </label>
+                <label className="text-sm space-y-1">
+                  <span>Name</span>
+                  <Input
+                    value={newName}
+                    onChange={(e) => setNewName(e.target.value)}
+                    placeholder="Networking task list (CIP 11.0901)"
+                    maxLength={120}
+                    required
+                  />
+                </label>
+              </div>
+              <label className="text-sm space-y-1 block">
+                <span>Description (optional)</span>
+                <Input value={newDescription} onChange={(e) => setNewDescription(e.target.value)} maxLength={1000} />
+              </label>
+              <p className="text-xs text-muted-foreground">
+                The key is the prefix packs use: key <span className="font-comp-mono">cte</span> and task 502 make{" "}
+                <span className="font-comp-mono">cte:502</span>. Lowercase letters and digits. It can&apos;t be changed later.
+              </p>
+              {addError && <p className="text-sm text-destructive">{addError}</p>}
+              <div className="flex gap-2">
+                <Button size="sm" type="submit" disabled={!newKey.trim() || !newName.trim()}>
+                  Add, then upload the CSV
+                </Button>
+                <Button size="sm" type="button" variant="ghost" onClick={() => setAdding(false)}>
+                  Cancel
+                </Button>
+              </div>
+            </form>
+          )}
+        </div>
+      )}
 
       {catalogs.some((c) => c.items > 0) && <CatalogBrowser catalogs={catalogs.filter((c) => c.items > 0)} />}
     </div>

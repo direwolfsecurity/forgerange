@@ -259,7 +259,7 @@ export function CatalogBrowser({ catalogs }: { catalogs: FrameworkCatalog[] }) {
               </p>
               {detail.url && (
                 <a href={detail.url} target="_blank" rel="noreferrer" className="inline-flex items-center text-sm hover:underline">
-                  Open on MITRE&apos;s site <ExternalLink className="w-3 h-3 ml-1" />
+                  Open the source page <ExternalLink className="w-3 h-3 ml-1" />
                 </a>
               )}
               {detail.description && <p className="text-sm whitespace-pre-wrap">{detail.description}</p>}

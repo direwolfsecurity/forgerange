@@ -4,6 +4,10 @@
 # Sync button: check online (or upload files when offline), see what would
 # change, then apply.
 #
+# Your own frameworks (a state task list, a course outline) live here too:
+# an admin adds one with a key and a name, then uploads a CSV of its items
+# (services/frameworks/custom.py). Packs map to them as <key>:<id>.
+#
 # Who may do what:
 #   - browse and look up items: content:read (instructors, admins)
 #   - check and apply: frameworks:sync (admins, super admin). The catalogs
@@ -20,11 +24,13 @@ from app.core.policies import assert_has_capability
 from app.core.security import get_current_user
 from app.db import get_db
 from app.models import User
+from app.models.experience_framework import ExperienceFramework
 from app.models.framework import Framework
 from app.models.framework_catalog import FrameworkItem, FrameworkLink, FrameworkSync
 from app.schemas.framework_catalogs import (
     CatalogListOut,
     CatalogOut,
+    CustomFrameworkIn,
     ItemDetailOut,
     ItemOut,
     ItemPageOut,
@@ -32,6 +38,7 @@ from app.schemas.framework_catalogs import (
     LookupOut,
     SyncOut,
 )
+from app.services.frameworks import custom
 from app.services.frameworks import sync as catalog_sync
 from app.services.frameworks.fetch import MAX_BYTES, unzip_all
 from app.services.frameworks.catalog import CatalogError
@@ -79,10 +86,7 @@ def _latest(db: Session, framework: Framework, status: str) -> FrameworkSync | N
     )
 
 
-@router.get("/catalogs", response_model=CatalogListOut)
-def list_catalogs(db: Session = Depends(get_db), user=Depends(get_current_user)):
-    _can_read(user)
-    frameworks = {f.key: f for f in db.query(Framework).filter(Framework.key.in_(list(SOURCES))).all()}
+def _kind_counts(db: Session) -> dict:
     counts: dict = {}
     rows = db.execute(
         select(FrameworkItem.framework_id, FrameworkItem.kind, func.count())
@@ -92,31 +96,85 @@ def list_catalogs(db: Session = Depends(get_db), user=Depends(get_current_user))
     ).all()
     for framework_id, kind, count in rows:
         counts.setdefault(framework_id, {})[kind] = count
+    return counts
 
+
+def _catalog_out(db: Session, framework: Framework, kinds: dict) -> CatalogOut:
+    source = SOURCES.get(framework.key)
+    is_custom = source is None
+    applied = _latest(db, framework, "applied")
+    pending = _latest(db, framework, "checked")
+    failed = _latest(db, framework, "failed")
+    if failed and pending and failed.created_at < pending.created_at:
+        failed = None
+    if failed and applied and failed.created_at < applied.created_at:
+        failed = None
+    kinds = dict(sorted(kinds.items()))
+    return CatalogOut(
+        key=framework.key, name=framework.name, description=framework.description, version=framework.version,
+        items=sum(kinds.values()), kinds=kinds,
+        where="your own CSV file" if is_custom else source.where,
+        upload_hint=custom.UPLOAD_HINT if is_custom else source.upload_hint,
+        custom=is_custom,
+        last_applied_at=applied.applied_at if applied else None,
+        pending=_sync_out(db, pending, framework.key) if pending else None,
+        last_failed=_sync_out(db, failed, framework.key) if failed else None,
+    )
+
+
+@router.get("/catalogs", response_model=CatalogListOut)
+def list_catalogs(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    _can_read(user)
+    frameworks = {f.key: f for f in db.query(Framework).filter(Framework.key.in_(list(SOURCES))).all()}
+    counts = _kind_counts(db)
     out = []
-    for key, source in SOURCES.items():
+    for key in SOURCES:
         framework = frameworks.get(key)
-        if framework is None:
-            continue
-        kinds = dict(sorted(counts.get(framework.id, {}).items()))
-        applied = _latest(db, framework, "applied")
-        pending = _latest(db, framework, "checked")
-        failed = _latest(db, framework, "failed")
-        if failed and pending and failed.created_at < pending.created_at:
-            failed = None
-        if failed and applied and failed.created_at < applied.created_at:
-            failed = None
-        out.append(
-            CatalogOut(
-                key=key, name=framework.name, description=framework.description, version=framework.version,
-                items=sum(kinds.values()), kinds=kinds, where=source.where, upload_hint=source.upload_hint,
-                last_applied_at=applied.applied_at if applied else None,
-                pending=_sync_out(db, pending, key) if pending else None,
-                last_failed=_sync_out(db, failed, key) if failed else None,
-            )
-        )
+        if framework is not None:
+            out.append(_catalog_out(db, framework, counts.get(framework.id, {})))
+    customs = db.query(Framework).filter(Framework.type == "custom").order_by(Framework.name).all()
+    for framework in customs:
+        if catalog_sync.is_custom(framework):
+            out.append(_catalog_out(db, framework, counts.get(framework.id, {})))
     caps = resolve_nav_capabilities(user=user, org_id=getattr(user, "org_id", None))
     return CatalogListOut(catalogs=out, can_sync=has_capability(caps, "frameworks:sync"))
+
+
+@router.post("/custom", response_model=CatalogOut, status_code=201)
+def add_custom(body: CustomFrameworkIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Make your own framework. Its items come from a CSV upload after this."""
+    _can_sync(user)
+    key = body.key.strip().lower()
+    problem = custom.key_problem(key)
+    if problem:
+        raise HTTPException(status_code=422, detail=problem)
+    name = body.name.strip()
+    if not name or len(name) > 120:
+        raise HTTPException(status_code=422, detail="Give it a name (up to 120 characters).")
+    if db.query(Framework).filter(Framework.key == key).first() is not None:
+        raise HTTPException(status_code=409, detail=f"A framework with the key {key} already exists.")
+    description = (body.description or "").strip()[:1000] or None
+    framework = Framework(key=key, name=name, type="custom", description=description,
+                          metadata_json={"csv_catalog": True})
+    db.add(framework)
+    db.commit()
+    db.refresh(framework)
+    return _catalog_out(db, framework, {})
+
+
+@router.delete("/custom/{key}", status_code=204)
+def delete_custom(key: str, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Remove your own framework and its items. Packs that map to it keep
+    their IDs; they just show as unknown until a framework with that key
+    is loaded again."""
+    _can_sync(user)
+    framework = catalog_sync.get_framework(db, key)
+    if key in SOURCES:
+        raise HTTPException(status_code=422, detail="MITRE catalogs can't be removed.")
+    if db.query(ExperienceFramework).filter(ExperienceFramework.framework_id == framework.id).first():
+        raise HTTPException(status_code=409, detail="Experiences use this framework. Remove it from them first.")
+    db.delete(framework)
+    db.commit()
 
 
 @router.post("/catalogs/{key}/check", response_model=SyncOut)
