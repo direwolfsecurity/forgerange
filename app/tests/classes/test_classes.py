@@ -186,3 +186,49 @@ def test_roster_class_column(client, db, auth_as):
     klass = client.get(f"/api/classes/{cid}").json()
     assert {p["username"] for p in klass["students"]} == {"zz-wolf1", "zz-wolf2", s1.username}
     assert [t["name"] for t in klass["teams"]] == ["zz-pack"]
+
+
+def test_a_teams_players_join_its_class(client, db, auth_as):
+    from app.models import TeamMember
+
+    org, teacher, other_teacher, s1, s2 = _setup(db)
+    team = make_team(db, org)
+    db.add(TeamMember(team_id=team.id, user_id=s1.id))
+    db.add(TeamMember(team_id=team.id, user_id=other_teacher.id))  # a coach, not a student
+    db.commit()
+
+    auth_as(teacher)
+    a = client.post("/api/classes", json={"name": "A"}).json()["id"]
+    got = client.put(f"/api/classes/{a}/teams", json={"team_ids": [str(team.id)]}).json()
+    assert [p["id"] for p in got["students"]] == [str(s1.id)]
+    assert [p["id"] for p in got["instructor_people"]] == [str(teacher.id)]
+
+    # Saving the same teams again adds nobody twice.
+    got = client.put(f"/api/classes/{a}/teams", json={"team_ids": [str(team.id)]}).json()
+    assert len(got["students"]) == 1
+
+    # A player who joins the team later joins the class too.
+    assert client.post(f"/api/teams/{team.id}/members", json={"user_id": str(s2.id)}).status_code in (200, 201)
+    students = {p["id"] for p in client.get(f"/api/classes/{a}").json()["students"]}
+    assert students == {str(s1.id), str(s2.id)}
+
+    # Taking the team out of the class keeps its players as students.
+    got = client.put(f"/api/classes/{a}/teams", json={"team_ids": []}).json()
+    assert got["teams"] == [] and len(got["students"]) == 2
+
+
+def test_roster_players_on_a_class_team_join_the_class(client, db, auth_as):
+    org, teacher, other_teacher, s1, s2 = _setup(db)
+    admin = make_user(db, RoleType.admin, org)
+    team = make_team(db, org, name="zz-den")
+    db.commit()
+
+    auth_as(admin)
+    cid = client.post("/api/classes", json={"name": "Period 5"}).json()["id"]
+    client.put(f"/api/classes/{cid}/teams", json={"team_ids": [str(team.id)]})
+
+    # No class column: the team's class is enough.
+    out = client.post("/api/users/roster", json={"csv": "alias,team\nzz-cub1,zz-den\n", "apply": True}).json()
+    assert out["applied"] is True, out
+    klass = client.get(f"/api/classes/{cid}").json()
+    assert [p["username"] for p in klass["students"]] == ["zz-cub1"]

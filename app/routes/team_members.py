@@ -13,6 +13,8 @@ from app.core.policies import (
 )
 
 from app.models import Team, User, TeamMember, TeamRole
+from app.models.school_class import SchoolClass
+from app.routes.classes import enroll_team_players
 from app.schemas.team_members import (
     TeamMemberCreate,
     TeamMemberUpdate,
@@ -134,6 +136,12 @@ def add_team_member(
     )
 
     db.add(member)
+    db.flush()
+    # A player who joins a team that is in a class becomes a student of it.
+    if team.class_id is not None:
+        klass = db.get(SchoolClass, team.class_id)
+        if klass is not None:
+            enroll_team_players(db, klass, [team_id])
     db.commit()
 
     return (
