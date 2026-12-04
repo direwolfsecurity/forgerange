@@ -47,7 +47,7 @@ def test_the_whole_loop(client, db, auth_as, tmp_path):
     auth_as(teacher)
     data = repo_zip({"test-ports": (pack_meta(), cards(image=True)),
                      "broken": (pack_meta("broken", version="nope"), cards())},
-                    extra={"packs/test-ports/images/net.png": PNG})
+                    extra={"packs/flashcards/test-ports/images/net.png": PNG})
     r = upload(client, data)
     assert r.status_code == 200, r.text
     preview = r.json()

@@ -10,7 +10,7 @@ schema/pcap-scenarios.json; run this after adding or changing a scenario):
 Try out an exercise from a learn repo checkout: check it, make one capture,
 and print the questions with their answers and where they are.
 
-    python scripts/pcap_exercise.py try ../learn/packs/pcap-arp-basics --seed 7 --out /tmp/arp.pcap
+    python scripts/pcap_exercise.py try ../learn/packs/pcap/pcap-arp-basics --seed 7 --out /tmp/arp.pcap
 
 Every --seed gives a different capture, the same way every student try does.
 """
