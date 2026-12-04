@@ -205,7 +205,7 @@ WebP only). Migration `020_learn_content.sql`.
 * POST `/api/learn/library/upload` — multipart `file` (a release zip): the same preview, offline
 * POST `/api/learn/library/load` — `{token, source, source_ref, keys}`: load the chosen packs from a preview
 * PUT `/api/learn/library/{pack_id}` — `{active}`: hide from students or show again
-* GET `/api/learn/packs` — active packs with my tries, best, latest, done and open try
+* GET `/api/learn/packs` — active packs with my tries, best, latest, done, open try (and how far it is: `open_seen` of `open_total`) and `last_played_at`; each pack has `added_at` (first loaded, for "New") and `updated_at` (last loaded)
 * GET `/api/learn/packs/{pack_id}` — one pack with its cards
 * POST `/api/learn/packs/{pack_id}/attempts` — start a new try
 * GET `/api/learn/attempts/{attempt_id}` — my try
