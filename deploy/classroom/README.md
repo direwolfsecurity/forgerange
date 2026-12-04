@@ -60,6 +60,20 @@ network:
 The two `/19` routes send the team (seat) networks through the range too. ForgeRange does not need them yet, but
 it will when it checks services on the teams' networks.
 
+**Admin VPN inside a `/19`.** `192.168.96.0/19` covers 192.168.96.0 to 192.168.127.255. If you reach the server
+over a VPN whose address is in that span (a home network on `192.168.100.x`, for example), the request comes in
+on `ens18` but the reply leaves on `ens19` toward the range, and the page never loads. Add a more specific route
+under `ens18` → `routes:`, below `default`:
+
+```yaml
+        - to: 192.168.100.0/24      # admin VPN: more specific than the /19, so replies leave on ens18
+          via: <INFRA_GATEWAY>
+```
+
+Use your VPN's real network, and never one the range uses (seat networks 192.168.101-115 and 201-215).
+`ip route get <your VPN address>` should then say `dev ens18`. The other fix is on the firewall: NAT VPN
+clients going to the infrastructure network, and nothing on this server changes.
+
 ```bash
 sudo chmod 600 /etc/netplan/50-cloud-init.yaml
 sudo netplan apply
