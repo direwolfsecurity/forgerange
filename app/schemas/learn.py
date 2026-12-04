@@ -257,3 +257,77 @@ class AnswerOut(BaseModel):
     right: bool
     message: str
     exercise: PcapAttemptOut
+
+
+# ------------------------------------------------------------ Network maps (migration 023)
+
+class MapZoneOut(BaseModel):
+    id: str
+    name: str
+    area: list[int]  # [column, row, width, height] on a 12 x 8 grid
+
+
+class MapDeviceOut(BaseModel):
+    id: str
+    kind: str
+    name: str
+    at: Optional[list[int]] = None  # [column, row]; a part not on the map yet has none
+    labels: list[str] = []          # addresses printed under it
+    you: bool = False
+    fixed: bool = True              # build maps: False = a part the student places
+
+
+class MapQuestionOut(BaseModel):
+    id: str
+    ask: str
+    kind: Literal["ip", "cidr", "number", "text", "device"]
+    choices: list[str] = []
+    points: int
+    state: Literal["open", "right", "wrong"]
+    tries_left: int
+    has_hint: bool
+    hint: Optional[str] = None
+    given: list[str] = []           # earlier answers (device answers as names)
+    earned: float
+    answer: Optional[str] = None    # only when the question is closed
+    answer_device: Optional[str] = None  # device answers: its id, to mark it on the map
+    explain: Optional[str] = None
+
+
+class MapGoalOut(BaseModel):
+    id: str
+    text: str
+    points: int
+    met: Optional[bool] = None      # None until the first check
+    has_hint: bool
+    hint: Optional[str] = None
+    earned: float
+
+
+class BoardIn(BaseModel):
+    at: dict[str, list[int]] = Field(default_factory=dict)
+    links: list[list[str]] = Field(default_factory=list)
+
+
+class NetmapAttemptOut(BaseModel):
+    attempt: AttemptOut
+    pack_title: str
+    mode: Literal["read", "build"]
+    intro: Optional[str] = None
+    cols: int
+    rows: int
+    zones: list[MapZoneOut]
+    devices: list[MapDeviceOut]     # read: the whole map. build: fixed devices and parts
+    links: list[list[str]] = []     # read: the map's cables. build: the student's cables
+    questions: list[MapQuestionOut] = []
+    goals: list[MapGoalOut] = []
+    checks: int = 0                 # build: checks used
+    checks_max: int = 0
+    explain: Optional[str] = None   # build: shown when the try is done
+    solution: Optional[BoardIn] = None  # build: a working answer, once the try is done
+
+
+class MapAnswerOut(BaseModel):
+    right: bool
+    message: str
+    exercise: NetmapAttemptOut
