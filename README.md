@@ -14,9 +14,9 @@ behavior as xAPI telemetry, and scores it against pedagogical frameworks
 
 | Node          | IP                | Components                           |
 | ------------- | ----------------- | ------------------------------------ |
-| DB            | `192.168.100.200` | PostgreSQL 16 (authoritative schema) |
-| Analytics     | `192.168.100.201` | Yet Analytics SQL LRS + Grafana      |
-| Range Manager | `192.168.100.202` | FastAPI backend + Next.js frontend   |
+| DB            | `192.0.2.200` | PostgreSQL 16 (authoritative schema) |
+| Analytics     | `192.0.2.201` | Yet Analytics SQL LRS + Grafana      |
+| Range Manager | `192.0.2.202` | FastAPI backend + Next.js frontend   |
 
 ## Layout
 

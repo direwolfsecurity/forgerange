@@ -154,7 +154,7 @@ prose spec because the mockup file did not exist yet. They diverge:
 - API access: everything goes through `lib/api/client.ts`. No direct `fetch`,
   no hardcoded hosts in components. The only fallback literal is the default
   in `client.ts` itself, and `next.config.ts` hardcodes
-  `192.168.100.202:8000` for the `/uploads` rewrite.
+  `192.0.2.202:8000` for the `/uploads` rewrite.
 - Types are hand-written per wrapper file. There is no generation from
   `/openapi.json`.
 

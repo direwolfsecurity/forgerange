@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What ForgeRange is
 
-A cyber-range management and analytics platform. It authors "experiences" (training scenarios), provisions them onto Proxmox VMs, captures learner behavior as xAPI telemetry, and scores it against pedagogical frameworks (MITRE ATT&CK, Dreyfus, Bloom). Three deployed nodes: DB (`192.168.100.200`, PostgreSQL 16), Analytics (`192.168.100.201`, Yet Analytics SQL LRS + Grafana), Range Manager (`192.168.100.202`, FastAPI + Next.js), plus the Proxmox node (`192.168.100.71`). The backend is **FastAPI** (not Flask); the live route table (`app.main:app`) is the truth for what endpoints exist. The top-level `README.md` is a short pointer to this file and `docs/`.
+A cyber-range management and analytics platform. It authors "experiences" (training scenarios), provisions them onto Proxmox VMs, captures learner behavior as xAPI telemetry, and scores it against pedagogical frameworks (MITRE ATT&CK, Dreyfus, Bloom). Three deployed nodes: DB (`192.0.2.200`, PostgreSQL 16), Analytics (`192.0.2.201`, Yet Analytics SQL LRS + Grafana), Range Manager (`192.0.2.202`, FastAPI + Next.js), plus the Proxmox node (`192.0.2.71`). The backend is **FastAPI** (not Flask); the live route table (`app.main:app`) is the truth for what endpoints exist. The top-level `README.md` is a short pointer to this file and `docs/`.
 
 Where the project stands is recorded in the living record at the bottom of `docs/cleanup_and_db_adoption_brief.md` — read its latest STATUS section first. The current frontend audit and restart recommendation is `docs/frontend_audit_2026-11.md`.
 
@@ -120,7 +120,7 @@ Existing code still breaks these in places (listed in the audit); fix on contact
 
 ## Database — database-first, single source of truth
 
-- The live PostgreSQL DB on 192.168.100.200 is authoritative. `db/schema.sql`
+- The live PostgreSQL DB on 192.0.2.200 is authoritative. `db/schema.sql`
   (pg_dump --schema-only) is the committed source of truth; re-dump it after any
   schema change and commit.
 - The app does NOT author schema. There is no create_all() on startup.

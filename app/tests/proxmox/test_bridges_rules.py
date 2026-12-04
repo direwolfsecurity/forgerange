@@ -18,9 +18,9 @@ def test_is_bridge(t, want):
 
 
 def test_a_bridge_carrying_an_address_or_gateway_is_management():
-    assert is_management({"iface": "vmbr0", "address": "192.168.100.71"}) is True
-    assert is_management({"iface": "vmbr0", "cidr": "192.168.100.71/24"}) is True
-    assert is_management({"iface": "vmbr0", "gateway": "192.168.100.1"}) is True
+    assert is_management({"iface": "vmbr0", "address": "192.0.2.71"}) is True
+    assert is_management({"iface": "vmbr0", "cidr": "192.0.2.71/24"}) is True
+    assert is_management({"iface": "vmbr0", "gateway": "192.0.2.1"}) is True
     assert is_management({"iface": "vmbr0", "address6": "fd00::1"}) is True
 
 

@@ -107,11 +107,11 @@ export function NodeFormDialog({
           </div>
           <div className="space-y-1">
             <Label htmlFor="px-ip">IP address</Label>
-            <Input id="px-ip" value={ip} onChange={(e) => setIp(e.target.value)} placeholder="192.168.100.71" />
+            <Input id="px-ip" value={ip} onChange={(e) => setIp(e.target.value)} placeholder="192.0.2.71" />
           </div>
           <div className="space-y-1">
             <Label htmlFor="px-url">API URL</Label>
-            <Input id="px-url" value={apiUrl} onChange={(e) => setApiUrl(e.target.value)} placeholder="https://192.168.100.71:8006/api2/json" />
+            <Input id="px-url" value={apiUrl} onChange={(e) => setApiUrl(e.target.value)} placeholder="https://192.0.2.71:8006/api2/json" />
           </div>
           <div className="space-y-1">
             <Label htmlFor="px-user">Username</Label>

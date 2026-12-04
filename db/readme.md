@@ -1,6 +1,6 @@
 # db/ — database-first schema management
 
-The live PostgreSQL DB on `192.168.100.200` is authoritative. This directory is
+The live PostgreSQL DB on `192.0.2.200` is authoritative. This directory is
 how that schema is versioned in git. No Alembic, no ORM-authored schema.
 
 ## Contents

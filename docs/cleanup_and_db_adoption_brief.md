@@ -2,7 +2,7 @@
 
 ## What we decided (context)
 
-The live PostgreSQL schema on `192.168.100.200` is the real asset: 58 coherent,
+The live PostgreSQL schema on `192.0.2.200` is the real asset: 58 coherent,
 constraint-rich tables, currently empty (verified `n_live_tup = 0` everywhere).
 We are **keeping the database and the backend** — not resetting. The backend is
 well-designed and stays. This pass removes application-layer sediment and adopts
@@ -61,7 +61,7 @@ This is an *adoption*, not a migration — the live schema already is the truth.
 1. Dump the live schema to `db/schema.sql` (read-only op):
    ```
    pg_dump --schema-only --no-owner --no-privileges \
-     -h 192.168.100.200 -U forgerange -d forgerange \
+     -h 192.0.2.200 -U forgerange -d forgerange \
      -n public -n purser -n forgerange > db/schema.sql
    ```
    Commit this as the source of truth.
@@ -135,7 +135,7 @@ Replace the "Database — two mechanisms" section with this (it's now true):
 ```markdown
 ## Database — database-first, single source of truth
 
-- The live PostgreSQL DB on 192.168.100.200 is authoritative. `db/schema.sql`
+- The live PostgreSQL DB on 192.0.2.200 is authoritative. `db/schema.sql`
   (pg_dump --schema-only) is the committed source of truth; re-dump it after any
   schema change and commit.
 - The app does NOT author schema. There is no create_all() on startup.

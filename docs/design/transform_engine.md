@@ -56,7 +56,7 @@ default-configured service is never visible to them.
   it to 2222 was never finished, which is why the baseline has sshd masked. That step *is* the
   ssh adapter (D3), not a regression.
 - **A full experience is one isolated network** holding the ssh target, the Kali participant
-  and the Zeek sensor, **not addressable from the 192.168.100.0 management network**. Three
+  and the Zeek sensor, **not addressable from the 192.0.2.0 management network**. Three
   rules follow:
   1. The agent over virtio is the only way in. ForgeRange cannot reach a guest over the
      network, so there is no SSH and no network-side verification from the host.
