@@ -136,8 +136,8 @@ export default function FrameworksPage() {
       <div className="space-y-3">
         {catalogs.map((c) => (
           <div key={c.key} className="rounded-md border p-4 space-y-3">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0">
+            <div className="flex flex-col sm:flex-row items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
                 <h2 className="font-semibold">
                   {c.name}{" "}
                   <span className="ml-1 text-xs font-normal text-muted-foreground font-comp-mono">{c.key}:</span>
