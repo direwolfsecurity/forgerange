@@ -18,6 +18,9 @@
 #     ]
 #   }
 #
+# Instead of "scenario" + "options", an exercise can bring its own traffic:
+# "traffic": {hosts, values, steps, facts}, a recipe (see recipe.py).
+#
 # {name} in ask, hint and explain is a fact of the scenario, filled in from
 # the student's own capture. "answer" names the fact that is the answer, so
 # the right answer is always worked out from the capture, never typed in.
@@ -32,12 +35,13 @@ import ipaddress
 import random
 import re
 
-from .registry import SCENARIOS, generate
-from .scenarios import Fact, FactSpec, Scenario, check_options, fact_available
+from .recipe import check_recipe, recipe_scenario
+from .registry import SCENARIOS, generate_for
+from .scenarios import Fact, FactSpec, Scenario, ScenarioError, check_options, fact_available
 
 MAX_TRIES = 2
 MAX_QUESTIONS = 30
-EXERCISE_KEYS = {"scenario", "options", "intro", "questions"}
+EXERCISE_KEYS = {"scenario", "options", "traffic", "intro", "questions"}
 QUESTION_KEYS = {"id", "ask", "answer", "hint", "explain", "points", "frameworks"}
 
 SLUG = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
@@ -67,6 +71,10 @@ def _text(value, name: str, low: int, high: int, errors: list[str], where: str, 
         errors.append(f"{where}: {name} has an HTML tag; use plain text")
 
 
+def _whose(scenario: Scenario) -> str:
+    return "traffic.facts" if scenario.key == "recipe" else f"the {scenario.key} scenario"
+
+
 def _placeholders(text: str, scenario: Scenario, options: dict, errors: list[str], where: str) -> set[str]:
     names = set(PLACEHOLDER.findall(text))
     if PLACEHOLDER.sub("", text).count("{") or PLACEHOLDER.sub("", text).count("}"):
@@ -74,7 +82,7 @@ def _placeholders(text: str, scenario: Scenario, options: dict, errors: list[str
     for name in sorted(names):
         spec = scenario.fact(name)
         if spec is None:
-            errors.append(f"{where}: {{{name}}} is not a fact of the {scenario.key} scenario")
+            errors.append(f"{where}: {{{name}}} is not a fact of {_whose(scenario)}")
         elif not fact_available(spec, options):
             errors.append(f"{where}: {{{name}}} needs the option {spec.needs}: true")
     return names
@@ -93,10 +101,22 @@ def check_exercise(doc, folder: str, refs_check) -> tuple[dict, list[dict], list
     extra = set(doc) - EXERCISE_KEYS
     if extra:
         errors.append(f"{where}: unknown fields {sorted(extra)}")
-    scenario = SCENARIOS.get(doc.get("scenario"))
-    if scenario is None:
-        errors.append(f"{where}: scenario must be one of {sorted(SCENARIOS)}")
-        return {}, [], errors
+    if "traffic" in doc:
+        if "scenario" in doc or "options" in doc:
+            errors.append(f"{where}: use either scenario (+ options) or traffic, not both")
+            return {}, [], errors
+        recipe_errors = check_recipe(doc["traffic"])
+        if recipe_errors:
+            return {}, [], errors + [f"{where}: {e}" for e in recipe_errors]
+        scenario = recipe_scenario(doc["traffic"])
+        run_error = sample_run_error(scenario)
+        if run_error:
+            return {}, [], errors + [f"{where}: {run_error}"]
+    else:
+        scenario = SCENARIOS.get(doc.get("scenario"))
+        if scenario is None:
+            errors.append(f"{where}: scenario must be one of {sorted(SCENARIOS)}, or give traffic (a recipe)")
+            return {}, [], errors
     options = doc.get("options") or {}
     errors += [f"{where}: {e}" for e in check_options(scenario, doc.get("options"))]
     _text(doc.get("intro"), "intro", 1, 1000, errors, where, required=False)
@@ -135,7 +155,7 @@ def check_exercise(doc, folder: str, refs_check) -> tuple[dict, list[dict], list
         answer = question.get("answer")
         spec = scenario.fact(answer) if isinstance(answer, str) else None
         if spec is None:
-            errors.append(f"{spot}: answer must name a fact of the {scenario.key} scenario")
+            errors.append(f"{spot}: answer must name a fact of {_whose(scenario)}")
         elif not fact_available(spec, options):
             errors.append(f"{spot}: the fact {answer} needs the option {spec.needs}: true")
         for part in ("ask", "hint", "explain"):
@@ -148,19 +168,34 @@ def check_exercise(doc, folder: str, refs_check) -> tuple[dict, list[dict], list
                       if k in question})
 
     if not errors:
-        errors += _giveaway_errors(scenario.key, options, clean, where)
-    settings = {"scenario": scenario.key, "options": options}
+        errors += _giveaway_errors(scenario, options, clean, where)
+    if scenario.key == "recipe":
+        settings = {"traffic": doc["traffic"]}
+    else:
+        settings = {"scenario": scenario.key, "options": options}
     if doc.get("intro"):
         settings["intro"] = doc["intro"]
     return settings, clean, errors
 
 
-def _giveaway_errors(key: str, options: dict, questions: list[dict], where: str) -> list[str]:
+def sample_run_error(scenario: Scenario) -> str | None:
+    """Run a recipe with the sample seeds. Every try must build: a fact that
+    points at a frame or field that isn't there, a value of the wrong kind,
+    too many frames ... is an error here, not in front of a student."""
+    for seed in SAMPLE_SEEDS:
+        try:
+            generate_for(scenario, None, seed)
+        except ScenarioError as error:
+            return f"sample capture {seed}: {error}"
+    return None
+
+
+def _giveaway_errors(scenario: Scenario, options: dict, questions: list[dict], where: str) -> list[str]:
     """Make a few sample captures and refuse a question whose ask or hint
     already shows its answer (another fact with the same value, say)."""
     errors: list[str] = []
     for seed in SAMPLE_SEEDS:
-        made = generate(key, options, seed)
+        made = generate_for(scenario, options, seed)
         for question in questions:
             answer = made.facts.get(question["answer"])
             if answer is None or len(answer.value) < 7:  # numbers like "2" appear everywhere

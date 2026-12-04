@@ -40,7 +40,7 @@ from app.schemas.learn import (
     WhereOut,
 )
 from app.services.learn.pcap import exercise as ex
-from app.services.learn.pcap.registry import generate, get as get_scenario
+from app.services.learn.pcap.registry import generate_for, scenario_for
 from app.services.learn.pcap.scenarios import Generated, ScenarioError
 from app.services.learn.pcap.trace import Frame, pcap_bytes
 
@@ -66,12 +66,18 @@ def _load(db: Session, attempt_id: UUID, user) -> tuple[LearnAttempt, ContentPac
         raise HTTPException(status_code=404, detail="That try is not a PCAP exercise")
     settings = pack.settings or {}
     try:
-        scenario = get_scenario(settings.get("scenario"))
+        scenario = scenario_for(settings)
     except ScenarioError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     if attempt.generator != scenario.tag or attempt.pack_version != pack.version:
         raise HTTPException(status_code=409, detail="This activity was updated since you started. Start a new try.")
-    return attempt, pack, generate(scenario.key, settings.get("options"), attempt.seed)
+    try:
+        made = generate_for(scenario, settings.get("options"), attempt.seed)
+    except ScenarioError as error:
+        # A recipe that works for the sample tries but not this one (rare). A new try gets a new seed.
+        raise HTTPException(status_code=409, detail=f"This capture could not be made ({error}). "
+                                                    "Start a new try.") from error
+    return attempt, pack, made
 
 
 def _row(frame: Frame, first_us: int) -> FrameOut:
@@ -96,7 +102,7 @@ def _where(made: Generated, fact) -> WhereOut:
 
 
 def _exercise_out(attempt: LearnAttempt, pack: ContentPack, made: Generated) -> PcapAttemptOut:
-    scenario = get_scenario(pack.settings["scenario"])
+    scenario = scenario_for(pack.settings)
     states = attempt.answers or {}
     questions = []
     for q in pack.items or []:
@@ -198,7 +204,7 @@ def answer(attempt_id: UUID, body: AnswerIn, db: Session = Depends(get_db), user
     state = states.get(question["id"]) or ex.new_state()
     if state["state"] != "open":
         raise HTTPException(status_code=409, detail="This question is closed. Start a new try to answer again.")
-    spec = get_scenario(pack.settings["scenario"]).fact(question["answer"])
+    spec = scenario_for(pack.settings).fact(question["answer"])
     try:
         state, right = ex.submit(state, spec, made.facts[question["answer"]], question.get("points", 1), body.answer)
     except ex.AnswerFormatError as error:

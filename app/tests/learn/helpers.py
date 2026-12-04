@@ -101,3 +101,87 @@ def pcap_zip(packs: dict[str, tuple[dict, dict]], prefix="learn-main/") -> bytes
             archive.writestr(f"{prefix}packs/pcap/{folder}/pack.json", json.dumps(meta))
             archive.writestr(f"{prefix}packs/pcap/{folder}/exercise.json", json.dumps(doc))
     return buffer.getvalue()
+
+
+def every_block_traffic():
+    """A recipe that uses every block (see services/learn/pcap/recipe.py)."""
+    return {
+        "hosts": {
+            "pc": {"os": "windows", "vendor": "Dell", "name": "ws-101"},
+            "srv": {"vendor": "VMware", "os": "linux", "name": "intranet.northwind.example"},
+            "web": {"internet": True, "name": "shop.gadgets.example"},
+        },
+        "values": {"user": {"words": "usernames"}, "pass": {"words": "passwords"},
+                   "auth": {"base64": "{user}:{pass}"}},
+        "steps": [
+            {"do": "dhcp", "name": "boot", "client": "pc"},
+            {"do": "arp", "name": "gw", "from": "pc", "to": "gateway"},
+            {"do": "dns", "name": "lookup", "from": "pc", "query": "{web.name}"},
+            {"do": "ping", "name": "ping", "from": "pc", "to": "web", "count": 2},
+            {"do": "traceroute", "name": "trace", "from": "pc", "to": "web", "probes": 1},
+            {"do": "http", "name": "login", "from": "pc", "to": "srv", "method": "POST", "path": "/login",
+             "headers": {"Content-Type": "application/x-www-form-urlencoded", "Authorization": "Basic {auth}"},
+             "body": "user={user}&pass={pass}", "status": 302,
+             "response_headers": {"Location": "/home", "Set-Cookie": "sid=abc123"}},
+            {"do": "tcp", "name": "ftp", "from": "pc", "to": "srv", "port": 21, "protocol": "FTP", "messages": [
+                {"from": "server", "data": "220 Welcome\r\n", "marks": {"ftp.response.code": "220"}},
+                {"from": "client", "data": "USER {user}\r\n", "name": "user",
+                 "marks": {"ftp.request.command": "USER", "ftp.request.arg": "{user}"}},
+                {"from": "server", "data": "331 Password required\r\n"},
+                {"from": "client", "data": "PASS {pass}\r\n", "name": "pass", "marks": {"ftp.request.arg": "{pass}"}},
+                {"from": "server", "data": "230 Logged in\r\n", "name": "ok"},
+            ]},
+            {"do": "tcp", "name": "scan", "from": "pc", "to": "srv", "port": "{n}", "open": "refused",
+             "repeat": 3, "gap_ms": 1},
+            {"do": "tcp", "name": "quiet", "from": "pc", "to": "web", "port": 8080, "open": "filtered"},
+            {"do": "tls", "name": "tls", "from": "pc", "to": "web"},
+            {"do": "udp", "name": "syslog", "from": "srv", "to": "gateway", "port": 514, "protocol": "Syslog",
+             "messages": [{"from": "client", "data": "<13>backup done"}]},
+            {"do": "noise", "count": 8},
+        ],
+        "facts": {
+            "user": {"value": "{user}", "frame": "ftp.user", "field": "ftp.request.arg"},
+            "pass": {"value": "{pass}", "frame": "login.request", "field": "urlencoded-form.value"},
+            "auth_pass": {"value": "{pass}", "frame": "login.request", "field": "http.authorization"},
+            "web_ip": {"kind": "ip", "frame": "lookup.response", "field": "dns.a"},
+            "pc_mac": {"kind": "mac", "frame": "boot.discover", "field": "dhcp.hw.mac_addr"},
+            "login_frame": {"frame_number": "login.request"},
+            "syn_count": {"count": {"label": "syn"}},
+            "dns_count": {"count": {"protocol": "DNS"}},
+            "scan_count": {"count": {"step": "scan", "label": "rst"}},
+            "hop2": {"kind": "ip", "frame": "trace.hop2-1", "field": "ip.src"},
+            "sni": {"frame": "tls.client-hello", "field": "tls.handshake.extensions_server_name"},
+            "server": {"frame": "login.response", "field": "http.server"},
+        },
+    }
+
+
+def http_login_exercise(**extra):
+    doc = {
+        "intro": "Someone logged in to the intranet over plain HTTP.",
+        "traffic": {
+            "hosts": {"pc": {"os": "windows"}, "web": {"os": "linux", "name": "intranet.northwind.example"}},
+            "values": {"user": {"words": "usernames"}, "pass": {"words": "passwords"}},
+            "steps": [
+                {"do": "dns", "name": "lookup", "from": "pc", "query": "{web.name}"},
+                {"do": "http", "name": "login", "from": "pc", "to": "web", "method": "POST", "path": "/login",
+                 "headers": {"Content-Type": "application/x-www-form-urlencoded"},
+                 "body": "user={user}&pass={pass}", "status": 302, "response_headers": {"Location": "/home"}},
+                {"do": "noise", "count": [3, 6]},
+            ],
+            "facts": {
+                "web_ip": {"kind": "ip", "frame": "lookup.response", "field": "dns.a", "filter": "dns"},
+                "password": {"value": "{pass}", "frame": "login.request", "field": "urlencoded-form.value",
+                             "filter": "http.request.method == \"POST\""},
+                "login_frame": {"frame_number": "login.request"},
+            },
+        },
+        "questions": [
+            {"id": "password", "ask": "What password was sent to the intranet server?", "answer": "password",
+             "hint": "Look for an HTTP POST.", "explain": "Frame {login_frame} sends it in the form: {password}."},
+            {"id": "server-ip", "ask": "What IP address did the DNS server give for the intranet?",
+             "answer": "web_ip", "explain": "The DNS response says {web_ip}."},
+        ],
+    }
+    doc.update(extra)
+    return doc

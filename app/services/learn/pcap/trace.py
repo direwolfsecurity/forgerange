@@ -7,13 +7,13 @@
 # That is what lets a question show a student exactly where its answer sits
 # ("frame 7, arp.src.hw_mac, bytes 22 to 27").
 #
-# The file itself is written by app/services/pcap_writer.py (stdlib only).
+# The file itself is written by pcapfile.py (stdlib only).
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from app.services.pcap_writer import Capture
+from .pcapfile import write_pcap
 
 # Every capture starts at the same made-up moment (2026-01-05 09:00:00 UTC),
 # so a capture never depends on when it was made.
@@ -40,6 +40,7 @@ class Frame:
     protocol: str        # the "Protocol" column
     info: str            # the "Info" column
     fields: list[Field] = field(default_factory=list)
+    label: str = ""      # recipes: "<step>.<name>", like "login.syn"
 
     def find(self, name: str) -> Field:
         for item in self.fields:
@@ -82,7 +83,4 @@ def mac_bytes(mac: str) -> bytes:
 
 
 def pcap_bytes(frames: list[Frame]) -> bytes:
-    capture = Capture(start=CAPTURE_START)
-    for frame in frames:
-        capture.add(frame.time_us, frame.data)
-    return capture.to_bytes()
+    return write_pcap(CAPTURE_START, [(frame.time_us, frame.data) for frame in frames])

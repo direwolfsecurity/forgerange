@@ -12,7 +12,7 @@ from app.services.learn.pcap import exercise as ex
 from app.services.learn.pcap.arp import ARP, VENDORS
 from app.services.learn.pcap.registry import SCENARIOS, generate
 from app.services.learn.pcap.scenarios import ScenarioError, check_options, fact_available, manifest
-from app.services.pcap_writer import read_pcap
+from app.services.learn.pcap.pcapfile import read_pcap
 from app.services.learn.pcap.trace import pcap_bytes
 
 from .helpers import arp_exercise

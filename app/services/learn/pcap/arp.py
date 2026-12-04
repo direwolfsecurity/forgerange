@@ -75,8 +75,8 @@ def arp_frame(trace: Trace, at_us: int, op: int, sender_mac: str, sender_ip: str
     fields = [
         Field("eth.dst", 0, 6, eth_dst),
         Field("eth.src", 6, 6, sender_mac),
-        Field("eth.type", 12, 2, "0x0806 (ARP)"),
-        Field("arp.opcode", 20, 2, f"{'request' if op == REQUEST else 'reply'} ({op})"),
+        Field("eth.type", 12, 2, "0x0806"),
+        Field("arp.opcode", 20, 2, str(op)),
         Field("arp.src.hw_mac", 22, 6, sender_mac),
         Field("arp.src.proto_ipv4", 28, 4, sender_ip),
         Field("arp.dst.hw_mac", 32, 6, target_mac),
