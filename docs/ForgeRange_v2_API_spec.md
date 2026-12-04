@@ -265,7 +265,7 @@ notes. A student may be in several classes; a team is in at most one
 * DELETE `/api/classes/{class_id}` — the class only; its teams leave it
 * GET `/api/classes/{class_id}/candidates` — the school's people and teams, for pickers
 * PUT `/api/classes/{class_id}/members` — `{students, instructors}`, the whole membership (an instructor can't remove themselves)
-* PUT `/api/classes/{class_id}/teams` — `{team_ids}`, the whole set; taking a team from another class needs the right to change that class
+* PUT `/api/classes/{class_id}/teams` — `{team_ids}`, the whole set; taking a team from another class needs the right to change that class. Every player on those teams becomes a student of the class (people already in it stay as they are); taking a team out keeps its players. A player who later joins a team in a class, by hand or by roster import, joins the class too
 * GET `/api/me/classes` — the caller's own classes
 * Roster import (`POST /api/users/roster`) takes an optional `class` column naming an existing class.
 

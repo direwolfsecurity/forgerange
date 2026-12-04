@@ -11,6 +11,9 @@
 #     instructor assigned to that class
 #   - a student sees their own classes at /api/me/classes
 # A team belongs to at most one class. A student may be in several.
+# Putting a team in a class makes its players students of the class (and a
+# player who later joins that team too). Taking a team out keeps them: they
+# may be in the class for other reasons, so remove them by hand.
 
 from datetime import date
 from uuid import UUID
@@ -21,7 +24,7 @@ from sqlalchemy.orm import Session
 from app.core.policies import assert_can_read_teams, assert_can_write_teams
 from app.core.security import get_current_user
 from app.db import get_db
-from app.models import Organization, Team, User
+from app.models import Organization, Team, TeamMember, User
 from app.models.enums import RoleType
 from app.models.school_class import ClassMember, SchoolClass
 from app.schemas.classes import (
@@ -101,6 +104,35 @@ def can_manage_class(db: Session, user, klass: SchoolClass) -> bool:
     if getattr(user, "org_id", None) != klass.org_id:
         return False
     return is_class_instructor(db, user, klass)
+
+
+
+def enroll_team_players(db: Session, klass: SchoolClass, team_ids: list[UUID]) -> int:
+    """Make every player on these teams a student of the class.
+    People already in the class (as student or instructor) are left as they
+    are, and so are teachers on a team. Returns how many were added."""
+    if not team_ids:
+        return 0
+    rows = (
+        db.query(User)
+        .join(TeamMember, TeamMember.user_id == User.id)
+        .filter(TeamMember.team_id.in_(team_ids))
+        .all()
+    )
+    already = {
+        m.user_id for m in db.query(ClassMember).filter(ClassMember.class_id == klass.id).all()
+    }
+    added = 0
+    for person in rows:
+        if person.id in already or person.role in TEACHING_ROLES:
+            continue
+        if person.org_id != klass.org_id:
+            continue
+        db.add(ClassMember(class_id=klass.id, user_id=person.id, role="student"))
+        already.add(person.id)
+        added += 1
+    db.flush()
+    return added
 
 
 def _assert_can_read(user, klass: SchoolClass) -> None:
@@ -365,6 +397,8 @@ def set_class_teams(
     )
     for team in teams.values():
         team.class_id = klass.id
+    db.flush()
+    enroll_team_players(db, klass, wanted_ids)
     db.commit()
     return _detail_out(db, user, klass)
 

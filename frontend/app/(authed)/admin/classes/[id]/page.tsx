@@ -192,7 +192,7 @@ export default function ClassPage() {
             </Button>
           )}
         </div>
-        <People people={klass.students} empty="No students yet. Choose them here, or add a class column to the roster import." />
+        <People people={klass.students} empty="No students yet. Choose them here, add a team (its players come with it), or add a class column to the roster import." />
       </section>
 
       <section className="space-y-2">
@@ -215,7 +215,7 @@ export default function ClassPage() {
             ))}
           </ul>
         ) : (
-          <p className="text-sm text-muted-foreground">No teams yet. A team is in one class at a time.</p>
+          <p className="text-sm text-muted-foreground">No teams yet. A team is in one class at a time, and its players become students of the class.</p>
         )}
       </section>
 

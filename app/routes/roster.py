@@ -27,7 +27,7 @@ from app.schemas.roster import RosterIn, RosterOut, RosterRowOut, SetupCodeOut
 from app.services.team_equipment import is_platform_admin
 from app.services.avatars import clear_avatar
 from app.models.school_class import ClassMember, SchoolClass
-from app.routes.classes import can_manage_class
+from app.routes.classes import can_manage_class, enroll_team_players
 
 router = APIRouter(prefix="/api/users", tags=["Users"])
 
@@ -190,6 +190,14 @@ def import_roster(
                 if team is not None and team.class_id is None:
                     team.class_id = klass.id
             r.setup_code = code
+        # Players placed on a team that is in a class become its students.
+        db.flush()
+        named = {r.team.lower() for r in out if r.team and r.result == "new"}
+        for team in (org_teams[n] for n in named if n in org_teams):
+            if team.class_id is not None:
+                owner = db.get(SchoolClass, team.class_id)
+                if owner is not None:
+                    enroll_team_players(db, owner, [team.id])
         db.commit()
     return RosterOut(applied=apply, rows=out, teams_created=new_teams)
 
