@@ -60,7 +60,19 @@ def releases() -> list[dict]:
     tags.sort(key=lambda name: version_tuple(name.lstrip("v")), reverse=True)
     out = [{"ref": f"tags/{name}", "label": name, "kind": "release"} for name in tags]
     out.append({"ref": "heads/main", "label": "main (newest, not a release)", "kind": "branch"})
+    out += _test_branches(repo)
     return out
+
+
+def _test_branches(repo: str) -> list[dict]:
+    """Other branches, so a teacher can try new packs before merging them
+    into main. Optional: if GitHub won't list them, just main and tags."""
+    response = _get(f"https://api.github.com/repos/{repo}/branches?per_page=100")
+    if response.status_code != 200:
+        return []
+    names = sorted(b["name"] for b in response.json() if isinstance(b, dict) and isinstance(b.get("name"), str))
+    return [{"ref": f"heads/{name}", "label": f"{name} (branch, for testing)", "kind": "branch"}
+            for name in names if name != "main" and REF.match(f"heads/{name}") and ".." not in name]
 
 
 def download(ref: str) -> bytes:

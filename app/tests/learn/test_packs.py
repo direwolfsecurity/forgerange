@@ -98,3 +98,33 @@ def test_bad_release_details():
     assert any("changes must start with this version" in e for e in pack.errors)
     [pack] = read_archive(repo_zip({"test-ports": (pack_meta(**credits(changes=[{"version": "1.0.0"}])), cards())}))
     assert any("each entry in changes" in e for e in pack.errors)
+
+
+def test_branches_are_offered_for_testing(monkeypatch):
+    """Tags (newest first), main, then other branches, so a teacher can try
+    packs from a branch before merging them."""
+    from app.services.learn import library
+
+    class Answer:
+        def __init__(self, status, data):
+            self.status_code, self._data = status, data
+
+        def json(self):
+            return self._data
+
+    def fake_get(url):
+        if url.endswith("/tags?per_page=100"):
+            return Answer(200, [{"name": "v0.1.0"}, {"name": "v0.2.0"}])
+        if url.endswith("/branches?per_page=100"):
+            return Answer(200, [{"name": "main"}, {"name": "add-http-packs"}, {"name": "bad..name"}])
+        raise AssertionError(url)
+
+    monkeypatch.setattr(library, "_get", fake_get)
+    refs = [r["ref"] for r in library.releases()]
+    assert refs == ["tags/v0.2.0", "tags/v0.1.0", "heads/main", "heads/add-http-packs"]
+
+    def no_branches(url):
+        return Answer(200, [{"name": "v0.1.0"}]) if "/tags" in url else Answer(403, {})
+
+    monkeypatch.setattr(library, "_get", no_branches)
+    assert [r["ref"] for r in library.releases()] == ["tags/v0.1.0", "heads/main"]
