@@ -1,0 +1,21 @@
+{
+  "schema_version": "1.0",
+  "object_type": "lab",
+  "lab_key": "pcap_basic_auth",
+  "version": "2026-11-30.1",
+  "title": "Find a password in a packet capture",
+  "description": "Example lab for the lab renderer. Each student gets their own capture: their own seat address as the client, a different user, password, server and flag.",
+  "variables": {
+    "seat": {"source": "class_list", "example": "S-01", "description": "The student's seat name"},
+    "seat_ip": {"source": "class_list", "example": "192.0.2.101", "description": "The student's Kali address"}
+  },
+  "flags": {
+    "intranet": {"description": "Shown on the page after the login succeeds"}
+  },
+  "files": {
+    "capture.pcap": {
+      "generator": "http_basic_login",
+      "args": {"client_ip": "{seat_ip}", "decoys": 4, "secret_text": "Your access code is {flag_intranet}"}
+    }
+  }
+}
