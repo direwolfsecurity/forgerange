@@ -5,7 +5,7 @@
 // best score). The whole tile is the link to play it.
 
 import Link from "next/link";
-import { BookOpen, Layers, Network, Waypoints, type LucideIcon } from "lucide-react";
+import { BookOpen, Blocks, Layers, Network, Waypoints, type LucideIcon } from "lucide-react";
 
 import { LEVEL_LABEL, itemCount, type LearnPack } from "@/lib/api/learn";
 import { isNew, status, typeLabel } from "@/lib/learn/browse";
@@ -16,6 +16,7 @@ const TYPE_ART: Record<string, { icon: LucideIcon; color: string }> = {
   flashcards: { icon: Layers, color: "var(--comp-telemetry)" },
   pcap: { icon: Network, color: "var(--comp-team-2)" },
   netmap: { icon: Waypoints, color: "var(--comp-team-3)" },
+  packets: { icon: Blocks, color: "var(--comp-team-1)" },
 };
 const DEFAULT_ART = { icon: BookOpen, color: "var(--comp-team-3)" };
 

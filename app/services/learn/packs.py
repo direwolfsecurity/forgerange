@@ -12,6 +12,7 @@ import zipfile
 from dataclasses import dataclass, field
 
 from .netmap.check import check_map
+from .packets.builder import check_builder
 from .pcap.exercise import check_exercise
 
 FRAMEWORK_REF = re.compile(
@@ -28,7 +29,7 @@ HTML_TAG = re.compile(r"<\s*[A-Za-z!/]")
 
 # Pack type -> the file its items are in.
 TYPES = {"flashcards": ("cards.json", "cards"), "pcap": ("exercise.json", "questions"),
-         "netmap": ("map.json", "questions")}
+         "netmap": ("map.json", "questions"), "packets": ("builder.json", "puzzles")}
 LEVELS = {"intro", "core", "advanced"}
 PACK_KEYS = {"schema", "id", "type", "title", "summary", "version", "level", "minutes", "language",
              "frameworks", "tags", "authors", "license",
@@ -63,7 +64,7 @@ class ParsedPack:
     items: list[dict]
     images: dict[str, bytes] = field(default_factory=dict)
     errors: list[str] = field(default_factory=list)
-    settings: dict = field(default_factory=dict)  # pcap: scenario, options, intro; netmap: the map
+    settings: dict = field(default_factory=dict)  # pcap: scenario, options, intro; netmap: the map; packets: hosts, values, intro
 
     @property
     def frameworks(self) -> list[str]:
@@ -311,6 +312,9 @@ def read_archive(data: bytes) -> list[ParsedPack]:
                 errors += item_errors
             elif meta["type"] == "netmap":
                 settings, items, item_errors = check_map(doc, folder, _refs)
+                errors += item_errors
+            elif meta["type"] == "packets":
+                settings, items, item_errors = check_builder(doc, folder, _refs)
                 errors += item_errors
             else:
                 items, images, item_errors = check_cards(doc, folder, local)

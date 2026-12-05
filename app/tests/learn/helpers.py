@@ -185,3 +185,59 @@ def http_login_exercise(**extra):
     }
     doc.update(extra)
     return doc
+
+
+def packets_meta(key="test-handshake", version="1.0.0", **extra):
+    meta = pack_meta(key, version, **extra)
+    meta["type"] = "packets"
+    meta["title"] = "Test handshake"
+    return meta
+
+
+def handshake_builder(**extra):
+    """A packet builder: answer a SYN, then answer a ping with the layers to pick."""
+    doc = {
+        "intro": "Build the reply to each packet.",
+        "hosts": {"pc": {"os": "windows", "name": ["laptop-7", "lab-pc"]},
+                  "web": {"os": "linux", "name": "intranet"},
+                  "far": {"internet": True, "os": "linux", "hops": 6}},
+        "values": {"eph": {"number": [49152, 65535]}, "cseq": {"number": [1000, 4294967295]},
+                   "sseq": {"number": [1000, 4000000000]}, "port": {"pick": [80, 443]},
+                   "pid": {"number": [1, 65535]}, "pseq": {"number": [1, 200]}},
+        "puzzles": [
+            {"id": "syn-ack", "title": "Answer the SYN", "points": 2,
+             "ask": "{pc.name} wants a web page from {web.name}. Build the reply.",
+             "hint": "A reply goes back the way the request came.",
+             "explain": "Swap the addresses and ports. Ack = {cseq} + 1.",
+             "given": [{"from": "pc", "to": "web", "layers": ["eth", "ip", "tcp"],
+                        "fields": {"tcp.sport": "{eph}", "tcp.dport": "{port}", "tcp.seq": "{cseq}",
+                                   "tcp.ack": "0", "tcp.flags": "SYN"}}],
+             "reply": {"from": "web", "to": "pc", "layers": ["eth", "ip", "tcp"],
+                       "fields": {"tcp.sport": "{port}", "tcp.dport": "{eph}", "tcp.seq": "{sseq}",
+                                  "tcp.ack": "{cseq+1}", "tcp.flags": "SYN, ACK"},
+                       "show": ["eth.type", "ip.proto"], "any": ["tcp.seq"],
+                       "why": {"tcp.ack": "The next byte the server expects."}},
+             "decoys": ["{cseq}", "{cseq+2}", "128"]},
+            {"id": "pong", "title": "Answer the ping",
+             "ask": "{far.ip} pings {pc.name}. Build the reply, layers too.",
+             "explain": "An echo reply keeps the id and sequence number.",
+             "given": [{"from": "far", "to": "pc", "layers": ["eth", "ip", "icmp"],
+                        "fields": {"icmp.type": "Echo request", "icmp.code": "0",
+                                   "icmp.id": "{pid}", "icmp.seq": "{pseq}"}}],
+             "reply": {"from": "pc", "to": "far", "layers": ["eth", "ip", "icmp"], "build_layers": True,
+                       "fields": {"icmp.type": "0", "icmp.code": "0", "icmp.id": "{pid}", "icmp.seq": "{pseq}"}}},
+        ],
+    }
+    doc.update(extra)
+    return doc
+
+
+def packets_zip(packs: dict[str, tuple[dict, dict]], prefix="learn-main/") -> bytes:
+    """packs: folder -> (pack.json, builder.json)."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr(f"{prefix}catalog.json", json.dumps({"schema": 1, "packs": []}))
+        for folder, (meta, doc) in packs.items():
+            archive.writestr(f"{prefix}packs/packets/{folder}/pack.json", json.dumps(meta))
+            archive.writestr(f"{prefix}packs/packets/{folder}/builder.json", json.dumps(doc))
+    return buffer.getvalue()

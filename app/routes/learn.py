@@ -2,7 +2,8 @@
 #
 # Learn (migration 020): browser activities from the learn repo.
 # PCAP exercises (migration 021) have their own routes in learn_pcap.py,
-# network maps (migration 023) theirs in learn_netmap.py.
+# network maps (migration 023) theirs in learn_netmap.py, the packet
+# builder (also 023) in learn_packets.py.
 #
 # Who may do what:
 #   - the Content library (see, check a release, upload a zip, load, hide):
@@ -53,6 +54,7 @@ from app.services.learn import library
 from app.services.learn.attempts import score
 from app.services.learn.packs import MAX_ARCHIVE_BYTES
 from app.services.learn.netmap.model import TAG as NETMAP_TAG
+from app.services.learn.packets.builder import TAG as PACKETS_TAG
 from app.services.learn.pcap.exercise import random_seed
 from app.services.learn.pcap.registry import scenario_for
 from app.services.learn.pcap.scenarios import ScenarioError
@@ -262,6 +264,22 @@ def get_pack(pack_id: UUID, db: Session = Depends(get_db), user=Depends(get_curr
     return LearnPackDetailOut(**base.model_dump(), cards=cards, changes=pack.changes or [])
 
 
+# Pack types whose tries are made from a secret random seed.
+SEEDED_TYPES = {"pcap", "packets", "netmap"}
+
+
+def _generator_tag(pack: ContentPack) -> str:
+    """Which engine version makes this pack's tries ("arp@1", "packets@1")."""
+    if pack.type == "packets":
+        return PACKETS_TAG
+    if pack.type == "netmap":
+        return NETMAP_TAG
+    try:
+        return scenario_for(pack.settings or {}).tag
+    except ScenarioError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+
 @router.post("/packs/{pack_id}/attempts", response_model=AttemptOut, status_code=201)
 def start_attempt(pack_id: UUID, db: Session = Depends(get_db), user=Depends(get_current_user)):
     """A new try. Any open try of this pack stays as it was (not done)."""
@@ -269,18 +287,11 @@ def start_attempt(pack_id: UUID, db: Session = Depends(get_db), user=Depends(get
     now = datetime.now(timezone.utc)
     attempt = LearnAttempt(content_pack_id=pack.id, user_id=user.id, pack_version=pack.version,
                            total=pack.item_count, answers={}, started_at=now, updated_at=now)
-    if pack.type == "pcap":
-        # A new capture every try: a fresh secret seed (see learn_pcap.py).
-        try:
-            scenario = scenario_for(pack.settings or {})
-        except ScenarioError as error:
-            raise HTTPException(status_code=409, detail=str(error)) from error
+    if pack.type in SEEDED_TYPES:
+        # New values every try: a fresh secret seed (see learn_pcap.py,
+        # learn_netmap.py, learn_packets.py).
         attempt.seed = random_seed()
-        attempt.generator = scenario.tag
-    elif pack.type == "netmap":
-        # New addresses every try: a fresh secret seed (see learn_netmap.py).
-        attempt.seed = random_seed()
-        attempt.generator = NETMAP_TAG
+        attempt.generator = _generator_tag(pack)
     db.add(attempt)
     db.commit()
     db.refresh(attempt)
