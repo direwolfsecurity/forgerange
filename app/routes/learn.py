@@ -1,7 +1,9 @@
 # app/routes/learn.py
 #
 # Learn (migration 020): browser activities from the learn repo.
-# PCAP exercises (migration 021) have their own routes in learn_pcap.py.
+# PCAP exercises (migration 021) have their own routes in learn_pcap.py,
+# network maps (migration 023) theirs in learn_netmap.py, the packet
+# builder (also 023) in learn_packets.py.
 #
 # Who may do what:
 #   - the Content library (see, check a release, upload a zip, load, hide):
@@ -45,11 +47,14 @@ from app.schemas.learn import (
     ProgressPackOut,
     ProgressRowOut,
     ReleaseOut,
+    SourceIn,
+    SourceOut,
 )
 from app.services.learn import library
 from app.services.learn.attempts import score
-from app.services.learn.packets.builder import TAG as PACKETS_TAG
 from app.services.learn.packs import MAX_ARCHIVE_BYTES
+from app.services.learn.netmap.model import TAG as NETMAP_TAG
+from app.services.learn.packets.builder import TAG as PACKETS_TAG
 from app.services.learn.pcap.exercise import random_seed
 from app.services.learn.pcap.registry import scenario_for
 from app.services.learn.pcap.scenarios import ScenarioError
@@ -129,6 +134,7 @@ def get_library(db: Session = Depends(get_db), user=Depends(get_current_user)):
     names = {u.id: u.username for u in db.query(User).filter(User.id.in_([p.loaded_by for p in packs if p.loaded_by]))}
     return LibraryOut(
         repo=settings.LEARN_REPO,
+        sources=library.sources(db),
         can_manage=has_capability(_caps(user), "content:write"),
         packs=[
             LibraryPackOut(
@@ -143,18 +149,39 @@ def get_library(db: Session = Depends(get_db), user=Depends(get_current_user)):
     )
 
 
-@router.get("/library/releases", response_model=list[ReleaseOut])
-def list_releases(user=Depends(get_current_user)):
+@router.get("/library/sources", response_model=list[SourceOut])
+def list_sources(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    _need(user, "content:read")
+    return library.sources(db)
+
+
+@router.post("/library/sources", response_model=SourceOut, status_code=201)
+def add_source(body: SourceIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Add a public GitHub repo of packs (a teacher's fork, a school's own)."""
     _need(user, "content:write")
-    return library.releases()
+    return library.add_source(db, body.repo, user.id)
+
+
+@router.delete("/library/sources/{owner}/{name}", status_code=204)
+def remove_source(owner: str, name: str, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Packs already loaded from it stay, with everyone's progress."""
+    _need(user, "content:write")
+    library.remove_source(db, f"{owner}/{name}")
+
+
+@router.get("/library/releases", response_model=list[ReleaseOut])
+def list_releases(repo: str | None = None, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    _need(user, "content:write")
+    return library.releases(library.known_repo(db, repo))
 
 
 @router.post("/library/check", response_model=PreviewOut)
 def check_release(body: CheckIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
-    """Download a release of the learn repo and show what it holds."""
+    """Download a release (or branch) of a source repo and show what it holds."""
     _need(user, "content:write")
-    data = library.download(body.ref)
-    return library.preview(db, data, "github", body.ref)
+    repo = library.known_repo(db, body.repo)
+    data = library.download(body.ref, repo)
+    return library.preview(db, data, "github", f"{repo}@{body.ref}")
 
 
 @router.post("/library/upload", response_model=PreviewOut)
@@ -245,6 +272,8 @@ def _generator_tag(pack: ContentPack) -> str:
     """Which engine version makes this pack's tries ("arp@1", "packets@1")."""
     if pack.type == "packets":
         return PACKETS_TAG
+    if pack.type == "netmap":
+        return NETMAP_TAG
     try:
         return scenario_for(pack.settings or {}).tag
     except ScenarioError as error:
@@ -259,8 +288,8 @@ def start_attempt(pack_id: UUID, db: Session = Depends(get_db), user=Depends(get
     attempt = LearnAttempt(content_pack_id=pack.id, user_id=user.id, pack_version=pack.version,
                            total=pack.item_count, answers={}, started_at=now, updated_at=now)
     if pack.type in SEEDED_TYPES:
-        # A new capture / new puzzle values every try: a fresh secret seed
-        # (see learn_pcap.py, learn_packets.py).
+        # New values every try: a fresh secret seed (see learn_pcap.py,
+        # learn_netmap.py, learn_packets.py).
         attempt.seed = random_seed()
         attempt.generator = _generator_tag(pack)
     db.add(attempt)

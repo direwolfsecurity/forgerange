@@ -17,6 +17,7 @@ import type { CardAnswer, FlashCard, LearnAttempt, LearnPackDetail } from "@/lib
 import { Panel, PanelBody } from "@/components/competition";
 import { PackCredits } from "@/components/learn/PackCredits";
 import { PcapExercise } from "@/components/learn/PcapExercise";
+import { NetmapExercise } from "@/components/learn/NetmapExercise";
 import { PacketBuilder } from "@/components/learn/PacketBuilder";
 import { ArrowLeft, RotateCcw, Shuffle } from "lucide-react";
 
@@ -119,6 +120,7 @@ export default function FlashCardPlayer() {
 
   if (error && !pack) return <div className="p-6 text-sm text-destructive">{error}</div>;
   if (pack && pack.type === "pcap") return <PcapExercise pack={pack} />;
+  if (pack && pack.type === "netmap") return <NetmapExercise pack={pack} />;
   if (pack && pack.type === "packets") return <PacketBuilder pack={pack} />;
   if (!pack || !attempt) return <div className="p-6 text-sm text-comp-text-dim">Loading…</div>;
 

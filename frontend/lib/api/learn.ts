@@ -3,7 +3,7 @@
 // Learn (/api/learn): the Content library, flash card packs, PCAP
 // exercises, attempts, teacher progress. Types mirror app/schemas/learn.py.
 
-import { API_BASE, apiFetch, get, normalizePath, post, put } from "./client";
+import { API_BASE, apiFetch, del, get, normalizePath, post, put } from "./client";
 
 export type PackLevel = "intro" | "core" | "advanced";
 
@@ -108,6 +108,12 @@ export interface LearnRelease {
   kind: "release" | "branch";
 }
 
+export interface LearnSource {
+  repo: string;
+  default: boolean;
+  added_at: string | null;
+}
+
 export interface PreviewPack {
   key: string;
   title: string;
@@ -116,7 +122,8 @@ export interface PreviewPack {
   loaded_version: string | null;
   loaded_active: boolean | null;
   items: number;
-  status: "new" | "update" | "same" | "older" | "invalid";
+  status: "new" | "update" | "same" | "older" | "invalid" | "elsewhere";
+  loaded_from: string | null;
   errors: string[];
   unknown_refs: string[];
   publisher: string | null;
@@ -191,6 +198,77 @@ export interface PcapExercise {
   frame_count: number;
   questions: PcapQuestion[];
   frames: PcapFrame[];
+}
+
+// ------------------------------------------------------------ network maps (pack type "netmap")
+
+export type MapDeviceKind =
+  | "internet" | "router" | "firewall" | "switch" | "wireless" | "server" | "pc" | "laptop" | "printer" | "iot";
+
+export interface MapZone {
+  id: string;
+  name: string;
+  area: [number, number, number, number]; // column, row, width, height
+}
+
+export interface MapDevice {
+  id: string;
+  kind: MapDeviceKind;
+  name: string;
+  at: [number, number] | null; // column, row; a part not placed yet has none
+  labels: string[];
+  you: boolean;
+  fixed: boolean;
+}
+
+export interface MapQuestion {
+  id: string;
+  ask: string;
+  kind: "ip" | "cidr" | "number" | "text" | "device";
+  choices: string[];
+  points: number;
+  state: "open" | "right" | "wrong";
+  tries_left: number;
+  has_hint: boolean;
+  hint: string | null;
+  given: string[];
+  earned: number;
+  answer: string | null;
+  answer_device: string | null;
+  explain: string | null;
+}
+
+export interface MapGoal {
+  id: string;
+  text: string;
+  points: number;
+  met: boolean | null;
+  has_hint: boolean;
+  hint: string | null;
+  earned: number;
+}
+
+export interface MapBoard {
+  at: Record<string, [number, number]>;
+  links: [string, string][];
+}
+
+export interface NetmapExercise {
+  attempt: Omit<LearnAttempt, "answers"> & { answers: Record<string, unknown> };
+  pack_title: string;
+  mode: "read" | "build";
+  intro: string | null;
+  cols: number;
+  rows: number;
+  zones: MapZone[];
+  devices: MapDevice[];
+  links: [string, string][];
+  questions: MapQuestion[];
+  goals: MapGoal[];
+  checks: number;
+  checks_max: number;
+  explain: string | null;
+  solution: MapBoard | null;
 }
 
 // ---------------------------------------------------------------- Packet builder
@@ -272,9 +350,17 @@ async function downloadCapture(attemptId: string, fileName: string): Promise<voi
 }
 
 export const learnApi = {
-  getLearnLibrary: () => get<{ repo: string; can_manage: boolean; packs: LibraryPack[] }>("/api/learn/library"),
-  listLearnReleases: () => get<LearnRelease[]>("/api/learn/library/releases"),
-  checkLearnRelease: (ref: string) => post<{ ref: string }, LibraryPreview>("/api/learn/library/check", { ref }),
+  getLearnLibrary: () =>
+    get<{ repo: string; can_manage: boolean; packs: LibraryPack[]; sources: LearnSource[] }>("/api/learn/library"),
+  listLearnSources: () => get<LearnSource[]>("/api/learn/library/sources"),
+  addLearnSource: (repo: string) => post<{ repo: string }, LearnSource>("/api/learn/library/sources", { repo }),
+  removeLearnSource: (repo: string) => del(`/api/learn/library/sources/${repo}`),
+  listLearnReleases: (repo?: string) =>
+    get<LearnRelease[]>(
+      repo ? `/api/learn/library/releases?repo=${encodeURIComponent(repo)}` : "/api/learn/library/releases",
+    ),
+  checkLearnRelease: (ref: string, repo?: string) =>
+    post<{ ref: string; repo?: string }, LibraryPreview>("/api/learn/library/check", repo ? { ref, repo } : { ref }),
   uploadLearnZip: (file: File) => {
     const form = new FormData();
     form.append("file", file);
@@ -306,6 +392,21 @@ export const learnApi = {
     ),
   downloadPcapCapture: downloadCapture,
 
+  getNetmap: (attemptId: string) => get<NetmapExercise>(`/api/learn/attempts/${attemptId}/map`),
+  showNetmapHint: (attemptId: string, questionId: string) =>
+    post<{ question_id: string }, NetmapExercise>(`/api/learn/attempts/${attemptId}/map/hint`, {
+      question_id: questionId,
+    }),
+  answerNetmapQuestion: (attemptId: string, questionId: string, answer: string) =>
+    post<{ question_id: string; answer: string }, { right: boolean; message: string; exercise: NetmapExercise }>(
+      `/api/learn/attempts/${attemptId}/map/answer`,
+      { question_id: questionId, answer },
+    ),
+  saveNetmapBoard: (attemptId: string, board: MapBoard) =>
+    put<MapBoard, NetmapExercise>(`/api/learn/attempts/${attemptId}/map/board`, board),
+  checkNetmapBoard: (attemptId: string, board: MapBoard) =>
+    post<MapBoard, NetmapExercise>(`/api/learn/attempts/${attemptId}/map/check`, board),
+
   getPacketBuilder: (attemptId: string) => get<PacketBuilder>(`/api/learn/attempts/${attemptId}/builder`),
   showBuilderHint: (attemptId: string, puzzleId: string) =>
     post<{ puzzle_id: string }, PacketBuilder>(`/api/learn/attempts/${attemptId}/builder/hint`, { puzzle_id: puzzleId }),
@@ -328,11 +429,12 @@ export const LEVEL_LABEL: Record<PackLevel, string> = {
 export const TYPE_LABEL: Record<string, string> = {
   flashcards: "Flash cards",
   pcap: "Packet captures",
+  netmap: "Network maps",
   packets: "Packet builder",
 };
 
 /** "12 cards" or "8 questions". */
 export function itemCount(type: string, n: number): string {
-  const word = type === "pcap" ? "question" : type === "packets" ? "puzzle" : "card";
+  const word = type === "pcap" ? "question" : type === "netmap" ? "task" : type === "packets" ? "puzzle" : "card";
   return `${n} ${word}${n === 1 ? "" : "s"}`;
 }

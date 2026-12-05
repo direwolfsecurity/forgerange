@@ -205,8 +205,11 @@ preview rows carry them; a preview row's `changes` are only those newer than the
 **Endpoints**
 
 * GET `/api/learn/library` — every loaded pack (hidden ones too) with students and tries; `can_manage`
-* GET `/api/learn/library/releases` — the learn repo's tags, plus main
-* POST `/api/learn/library/check` — `{ref}` (`tags/v0.1.0` or `heads/main`): download and preview
+* GET `/api/learn/library/sources` — the repos packs can come from: the default (`FORGERANGE_LEARN_REPO`) first, then added ones
+* POST `/api/learn/library/sources` — `{repo}` (`owner/name` or a github.com URL): add a public GitHub repo (`content:write`)
+* DELETE `/api/learn/library/sources/{owner}/{name}` — remove an added repo; packs loaded from it stay
+* GET `/api/learn/library/releases` — a source's tags, plus main and its other branches. Query `repo=owner/name`; the default repo if left out
+* POST `/api/learn/library/check` — `{ref, repo?}` (`tags/v0.1.0` or `heads/main`): download and preview. A pack id already loaded from another repo shows as `elsewhere` and can't be loaded from this one
 * POST `/api/learn/library/upload` — multipart `file` (a release zip): the same preview, offline
 * POST `/api/learn/library/load` — `{token, source, source_ref, keys}`: load the chosen packs from a preview
 * PUT `/api/learn/library/{pack_id}` — `{active}`: hide from students or show again
@@ -227,6 +230,14 @@ full points first time with no hint, half after a hint or a second try.
 * GET `/api/learn/attempts/{attempt_id}/capture.pcap` — my capture (`application/vnd.tcpdump.pcap`)
 * POST `/api/learn/attempts/{attempt_id}/hint` — `{question_id}`: show its hint
 * POST `/api/learn/attempts/{attempt_id}/answer` — `{question_id, answer}`: `{right, message, exercise}`; 422 if the answer is the wrong shape (no try used), 409 once closed
+
+Network map exercises (pack type `netmap`, migration 023; a try gets a secret seed, so a read map has new addresses every try):
+
+* GET `/api/learn/attempts/{attempt_id}/map` — the map (zones, devices with printed addresses, cables), then questions (read) or goals, my board and checks (build); answers only once a question closes, a working build only once the try is done
+* POST `/api/learn/attempts/{attempt_id}/map/hint` — `{question_id}` (a question or a goal): show its hint (half points)
+* POST `/api/learn/attempts/{attempt_id}/map/answer` — read maps: `{question_id, answer}` (a device answer is the device id): `{right, message, exercise}`; 422 wrong shape (no try used), 409 once closed
+* PUT `/api/learn/attempts/{attempt_id}/map/board` — build maps: `{at: {part: [col, row]}, links: [[a, b]]}`, kept without using a check; 422 if it can't be read
+* POST `/api/learn/attempts/{attempt_id}/map/check` — build maps: the same body; uses one check and marks every goal; 409 once done
 * 409 on all four if the pack or ForgeRange's scenario changed since the try started
 
 ## 5d. Framework catalogs (MITRE) and the Sync button
