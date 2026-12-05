@@ -182,8 +182,11 @@ addresses in (`API_ALLOW`), which is why this server has its second address ther
 Players see three menus: **Learn** (flash cards and other short activities in the browser), **Practice**
 (hands-on labs) and **Compete** (events).
 
-Learn's activities come from the public `learn` repo. **Content library** (under Content) lists its releases:
-pick one, **Check this release**, tick the packs and **Load**. On the air gap, download the release zip on
+Learn's activities come from the public `learn` repo. **Content library** (under Content) checks the newest
+release of every repo for you (again with **Check for updates**) and lists every pack in one list. Use **Show**
+(Installed, New, Updates, Has problems, Hidden), type, repo, search and sort to find what you need, tick the packs
+and **Load** (**Pick all shown** ticks every pack the filters show). To see an older release or a test branch,
+pick it and **Check this release**. On the air gap, download the release zip on
 another computer and use **Upload a release zip**. Packs are for every class. **Hide** takes one away from
 students without losing their progress. Students can redo an activity as often as they like; **Learning
 progress** (under Teams) shows each student's best and latest score and tries, for the school or one class.

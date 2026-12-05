@@ -6,6 +6,7 @@ from app.config import settings
 from app.models.enums import RoleType
 from app.models.learn import ContentPack, ContentPackFramework
 from app.models.school_class import ClassMember, SchoolClass
+from app.services.learn import library as learn_library
 
 from .helpers import PNG, cards, make_org, make_user, pack_meta, repo_zip
 
@@ -60,7 +61,10 @@ def test_the_whole_loop(client, db, auth_as, tmp_path):
     assert (tmp_path / "uploads/learn/test-ports/1.0.0/images/net.png").read_bytes() == PNG
     refs = {f.ref for f in db.query(ContentPackFramework).filter_by(content_pack_id=pack_id)}
     assert refs == {"attack:T1046"}
-    # The preview is used up.
+    # The preview stays for a day (more packs can be loaded from it); a gone one is refused.
+    assert load(client, preview, ["test-ports"]).status_code == 200
+    for path in learn_library._work_dir().glob(f"{preview['token']}.*"):
+        path.unlink()
     assert load(client, preview, ["test-ports"]).status_code == 409
 
     # Student: play it twice. Redo is always allowed.

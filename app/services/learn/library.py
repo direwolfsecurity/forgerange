@@ -37,6 +37,7 @@ from app.models.learn import ContentPack, ContentPackFramework, LearnSource
 from .packs import MAX_ARCHIVE_BYTES, ArchiveError, ParsedPack, read_archive, version_tuple
 
 TIMEOUT_SECONDS = 60
+PREVIEW_KEEP_SECONDS = 24 * 3600  # an unloaded preview's zip is deleted after a day
 TOKEN = re.compile(r"^[0-9a-f]{32}$")
 REF = re.compile(r"^[A-Za-z0-9._/-]{1,100}$")
 REPO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$")
@@ -48,6 +49,17 @@ def _work_dir() -> Path:
     path = Path(base) / "learn-previews"
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+def _clean_work_dir() -> None:
+    """Previews nobody loaded leave a zip behind; delete the old ones."""
+    cutoff = datetime.now(timezone.utc).timestamp() - PREVIEW_KEEP_SECONDS
+    for path in _work_dir().iterdir():
+        try:
+            if path.is_file() and path.stat().st_mtime < cutoff:
+                path.unlink()
+        except OSError:
+            pass
 
 
 def _get(url: str) -> requests.Response:
@@ -166,6 +178,34 @@ def releases(repo: str | None = None) -> list[dict]:
     return out
 
 
+def latest_ref(repo: str | None = None) -> str:
+    """The newest release tag, or main when the repo has no tags yet.
+    One GitHub call (tags only), so checking every repo stays cheap."""
+    repo = repo or default_repo()
+    response = _get(f"https://api.github.com/repos/{repo}/tags?per_page=100")
+    if response.status_code != 200:
+        raise HTTPException(status_code=502, detail=f"GitHub answered {response.status_code} for {repo}'s releases.")
+    tags = [t["name"] for t in response.json() if isinstance(t, dict) and t.get("name")]
+    tags = [name for name in tags if REF.match(f"tags/{name}") and ".." not in name]
+    if not tags:
+        return "heads/main"
+    return "tags/" + max(tags, key=lambda name: version_tuple(name.lstrip("v")))
+
+
+def check_latest(db: Session) -> dict:
+    """Check the newest release of every source repo. A repo GitHub won't
+    answer for is listed under errors; the others still come back."""
+    previews, errors = [], []
+    for row in sources(db):
+        repo = row["repo"]
+        try:
+            ref = latest_ref(repo)
+            previews.append(preview(db, download(ref, repo), "github", f"{repo}@{ref}"))
+        except HTTPException as error:
+            errors.append({"repo": repo, "detail": str(error.detail)})
+    return {"previews": previews, "errors": errors}
+
+
 def _test_branches(repo: str) -> list[dict]:
     """Other branches, so a teacher can try new packs before merging them
     into main. Optional: if GitHub won't list them, just main and tags."""
@@ -269,6 +309,7 @@ def preview(db: Session, data: bytes, source: str, source_ref: str) -> dict:
             "unknown_refs": unknown[:20],
         })
 
+    _clean_work_dir()
     token = uuid.uuid4().hex
     (_work_dir() / f"{token}.zip").write_bytes(data)
     (_work_dir() / f"{token}.json").write_text(json.dumps({"source": source, "source_ref": source_ref}))
@@ -368,8 +409,8 @@ def load(db: Session, token: str, keys: list[str], source: str, source_ref: str,
             db.add(ContentPackFramework(content_pack_id=row.id, ref=ref, card_id=card_id))
         loaded.append(row)
     db.commit()
-    path.unlink(missing_ok=True)
-    saved.unlink(missing_ok=True)
+    # The preview's zip stays (for a day, see _clean_work_dir), so the page
+    # can load more packs from the same check without checking again.
     for row in loaded:
         db.refresh(row)
     return loaded

@@ -27,6 +27,7 @@ import {
 } from "@/lib/learn/browse";
 import { PackTile } from "@/components/learn/PackTile";
 import { Shelf } from "@/components/learn/Shelf";
+import { Chips, Select } from "@/components/learn/BrowseControls";
 import { cn } from "@/lib/utils";
 
 const ALL = "all";
@@ -197,67 +198,3 @@ function LearnBrowse() {
   );
 }
 
-function Chips({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  options: Record<string, string>;
-  onChange: (v: string) => void;
-}) {
-  return (
-    <div className="flex items-center gap-2" role="group" aria-label={label}>
-      <span className="text-xs text-comp-text-faint">{label}</span>
-      <div className="flex gap-1">
-        {Object.entries(options).map(([k, text]) => (
-          <button
-            key={k}
-            type="button"
-            onClick={() => onChange(k)}
-            aria-pressed={value === k}
-            className={cn(
-              "rounded-sm border px-2 py-1 text-xs transition",
-              value === k
-                ? "border-comp-line-strong bg-comp-panel-alt text-comp-text"
-                : "border-transparent text-comp-text-dim hover:text-comp-text",
-            )}
-          >
-            {text}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function Select({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  options: Record<string, string>;
-  onChange: (v: string) => void;
-}) {
-  return (
-    <label className="flex items-center gap-2">
-      <span className="text-xs text-comp-text-faint">{label}</span>
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="rounded-sm border border-comp-line bg-comp-panel px-2 py-1 text-xs text-comp-text focus:border-comp-line-strong focus:outline-none"
-      >
-        {Object.entries(options).map(([k, text]) => (
-          <option key={k} value={k}>
-            {text}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
