@@ -55,6 +55,17 @@ class PreviewOut(BaseModel):
     packs: list[PreviewPackOut]
 
 
+class LatestErrorOut(BaseModel):
+    repo: str
+    detail: str
+
+
+class LatestOut(BaseModel):
+    """The newest release of every source repo, checked against what is loaded."""
+    previews: list[PreviewOut]
+    errors: list[LatestErrorOut]
+
+
 class CheckIn(BaseModel):
     ref: str = Field(..., max_length=100)
     repo: Optional[str] = Field(None, max_length=200)  # a source; left out = the default repo

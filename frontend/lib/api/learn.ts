@@ -138,6 +138,12 @@ export interface LibraryPreview {
   packs: PreviewPack[];
 }
 
+/** The newest release of every source repo, checked in one go. */
+export interface LatestCheck {
+  previews: LibraryPreview[];
+  errors: { repo: string; detail: string }[];
+}
+
 export interface ProgressCell {
   pack_id: string;
   tries: number; // finished tries
@@ -359,6 +365,7 @@ export const learnApi = {
     get<LearnRelease[]>(
       repo ? `/api/learn/library/releases?repo=${encodeURIComponent(repo)}` : "/api/learn/library/releases",
     ),
+  checkLatestLearn: () => post<Record<string, never>, LatestCheck>("/api/learn/library/check-latest", {}),
   checkLearnRelease: (ref: string, repo?: string) =>
     post<{ ref: string; repo?: string }, LibraryPreview>("/api/learn/library/check", repo ? { ref, repo } : { ref }),
   uploadLearnZip: (file: File) => {

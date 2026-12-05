@@ -35,6 +35,7 @@ from app.schemas.learn import (
     CardOut,
     CheckIn,
     LearnPackDetailOut,
+    LatestOut,
     LearnPackOut,
     LibraryOut,
     LibraryPackOut,
@@ -182,6 +183,14 @@ def check_release(body: CheckIn, db: Session = Depends(get_db), user=Depends(get
     repo = library.known_repo(db, body.repo)
     data = library.download(body.ref, repo)
     return library.preview(db, data, "github", f"{repo}@{body.ref}")
+
+
+@router.post("/library/check-latest", response_model=LatestOut)
+def check_latest(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """The newest release of every source repo at once, so the page can show
+    what is new and which loaded packs have updates."""
+    _need(user, "content:write")
+    return library.check_latest(db)
 
 
 @router.post("/library/upload", response_model=PreviewOut)

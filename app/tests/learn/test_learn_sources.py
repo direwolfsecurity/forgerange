@@ -133,3 +133,71 @@ def test_players_cant_manage_sources(client, db, auth_as, github):
     auth_as(make_user(db, RoleType.player, make_org(db)))
     assert client.post("/api/learn/library/sources", json={"repo": "teacherb/learn"}).status_code == 403
     assert client.delete("/api/learn/library/sources/teacherb/learn").status_code == 403
+
+
+def test_check_latest_checks_every_repo(client, db, auth_as, github, monkeypatch):
+    """One call checks the newest release of each repo; a repo GitHub won't
+    answer for is reported without hiding the others."""
+    auth_as(make_user(db, RoleType.instructor, make_org(db)))
+    assert client.post("/api/learn/library/sources", json={"repo": "teacherb/learn"}).status_code == 201
+    load(client, check(client, "tags/v1.0.0"), ["ports"])
+
+    r = client.post("/api/learn/library/check-latest")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["errors"] == []
+    by_ref = {p["source_ref"]: {x["key"]: x["status"] for x in p["packs"]} for p in body["previews"]}
+    assert by_ref == {
+        "direwolfsecurity/learn@tags/v1.0.0": {"ports": "same"},
+        "teacherb/learn@tags/v1.0.0": {"ports": "elsewhere", "http-basics": "new"},
+    }
+
+    # The fork is down: ours still comes back.
+    real = library._get
+
+    def fork_down(url):
+        if "teacherb" in url:
+            return Answer(503)
+        return real(url)
+
+    monkeypatch.setattr(library, "_get", fork_down)
+    body = client.post("/api/learn/library/check-latest").json()
+    assert [p["source_ref"] for p in body["previews"]] == ["direwolfsecurity/learn@tags/v1.0.0"]
+    assert body["errors"] == [{"repo": "teacherb/learn", "detail": "GitHub answered 503 for teacherb/learn's releases."}]
+
+
+def test_latest_ref_picks_the_highest_version(monkeypatch):
+    tags = [{"name": "v1.9.0"}, {"name": "v1.10.0"}, {"name": "v1.2.0"}]
+    monkeypatch.setattr(library, "_get", lambda url: Answer(200, tags))
+    assert library.latest_ref("a/b") == "tags/v1.10.0"
+    monkeypatch.setattr(library, "_get", lambda url: Answer(200, []))
+    assert library.latest_ref("a/b") == "heads/main"
+
+
+def test_old_preview_files_are_cleaned(client, db, auth_as, github):
+    import os
+    import time
+
+    auth_as(make_user(db, RoleType.instructor, make_org(db)))
+    first = check(client, "tags/v1.0.0")
+    old = library._work_dir() / f"{first['token']}.zip"
+    stale = time.time() - library.PREVIEW_KEEP_SECONDS - 60
+    os.utime(old, (stale, stale))
+    second = check(client, "tags/v1.0.0")
+    assert not old.exists()
+    assert (library._work_dir() / f"{second['token']}.zip").exists()
+
+
+def test_players_cant_check_latest(client, db, auth_as, github):
+    auth_as(make_user(db, RoleType.player, make_org(db)))
+    assert client.post("/api/learn/library/check-latest").status_code == 403
+
+
+def test_one_check_can_load_twice(client, db, auth_as, github):
+    """Loading some packs keeps the check, so the rest can be loaded later."""
+    auth_as(make_user(db, RoleType.instructor, make_org(db)))
+    assert client.post("/api/learn/library/sources", json={"repo": "teacherb/learn"}).status_code == 201
+    fork = check(client, "tags/v1.0.0", "teacherb/learn")
+    assert load(client, fork, ["http-basics"]).status_code == 200
+    assert load(client, fork, ["ports"]).status_code == 200
+    assert db.query(ContentPack).count() == 2
