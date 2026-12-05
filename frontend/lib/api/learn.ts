@@ -438,10 +438,12 @@ export const TYPE_LABEL: Record<string, string> = {
   pcap: "Packet captures",
   netmap: "Network maps",
   packets: "Packet builder",
+  lab: "Practice labs",
 };
 
 /** "12 cards" or "8 questions". */
 export function itemCount(type: string, n: number): string {
-  const word = type === "pcap" ? "question" : type === "netmap" ? "task" : type === "packets" ? "puzzle" : "card";
+  const word =
+    type === "pcap" ? "question" : type === "netmap" || type === "lab" ? "task" : type === "packets" ? "puzzle" : "card";
   return `${n} ${word}${n === 1 ? "" : "s"}`;
 }

@@ -1,0 +1,24 @@
+# ForgeRange Practice lab worker: builds labs on the practice Proxmox
+# servers when students press Play, removes them on Stop or when time is up,
+# and cleans up lab VMs nothing owns. Run exactly one.
+# Installed by deploy/classroom/install.sh.
+[Unit]
+Description=ForgeRange Practice lab worker
+After=network.target postgresql.service forgerange.service
+Wants=postgresql.service
+
+[Service]
+User=forgerange
+Group=forgerange
+WorkingDirectory=/opt/forgerange
+Environment="PATH=/opt/forgerange/venv/bin:/usr/bin:/bin"
+ExecStart=/opt/forgerange/venv/bin/python -m runtime.practice_worker
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

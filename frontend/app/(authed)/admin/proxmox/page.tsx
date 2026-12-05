@@ -255,7 +255,15 @@ export default function ProxmoxNodesPage() {
                 <td className="px-3 py-2 text-muted-foreground">
                   {fmt(n.last_checked)}
                 </td>
-                <td className="px-3 py-2 text-right">{n.max_concurrent_sessions}</td>
+                <td className="px-3 py-2 text-right">
+                  {n.practice_labs ? (
+                    <span title={`Practice labs: vmbr${n.practice_bridge_first} +${n.practice_bridge_count - 1}, pool ${n.practice_pool}`}>
+                      {n.practice_max_labs} labs
+                    </span>
+                  ) : (
+                    n.max_concurrent_sessions
+                  )}
+                </td>
                 <td className="px-3 py-2 text-right">
                   <div className="flex justify-end gap-2">
                     <Button

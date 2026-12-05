@@ -10,6 +10,7 @@ from app.schemas.proxmox import (
     ProxmoxNodeOut,
     ProxmoxNodeCreate,
     ProxmoxNodeUpdate,
+    PracticeSettings,
 )
 from app.core.security import get_current_user, fernet_encrypt
 from app.core.policies import assert_platform_admin
@@ -88,6 +89,7 @@ def create_node(data: ProxmoxNodeCreate, db: Session = Depends(get_db)):
         password_encrypted=encrypted_pw,
         status="unknown",
         max_concurrent_sessions=data.max_concurrent_sessions,
+        **data.model_dump(include=set(PracticeSettings.model_fields)),
     )
 
     db.add(node)
@@ -118,6 +120,11 @@ def update_node(node_id: str, data: ProxmoxNodeUpdate, db: Session = Depends(get
 
     if "api_url" in update_data:
         update_data["api_url"] = str(update_data["api_url"])
+
+    first = update_data.get("practice_bridge_first", node.practice_bridge_first)
+    count = update_data.get("practice_bridge_count", node.practice_bridge_count)
+    if first + count > 10000:
+        raise HTTPException(status_code=422, detail="Practice bridges must stay below vmbr10000")
 
     # Apply updates
     for key, value in update_data.items():

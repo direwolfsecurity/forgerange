@@ -1,7 +1,8 @@
 """The Content library: find releases of the learn repo, preview a release
 (or an uploaded zip) against what is loaded, load the chosen packs.
 
-Sources: the server's default learn repo (FORGERANGE_LEARN_REPO) plus any
+Sources: the server's default learn repo (FORGERANGE_LEARN_REPO), the
+default labs repo for Practice labs (FORGERANGE_LABS_REPO), plus any
 public GitHub repos an admin adds on the page (learn_sources, migration
 023). A pack loaded from GitHub remembers its repo in source_ref
 ("owner/name@tags/v1.0.0"; older rows have just the ref and came from the
@@ -79,12 +80,23 @@ def default_repo() -> str:
     return settings.LEARN_REPO
 
 
+def built_in_repos() -> list[str]:
+    """The learn repo, then the labs repo (Practice labs) unless it is turned off or the same."""
+    repos = [default_repo()]
+    labs = (settings.LABS_REPO or "").strip()
+    if labs and labs.lower() != default_repo().lower():
+        repos.append(labs)
+    return repos
+
+
 def sources(db: Session) -> list[dict]:
-    """The default repo first, then the ones an admin added, oldest first."""
+    """The built-in repos first, then the ones an admin added, oldest first."""
     rows = db.query(LearnSource).order_by(LearnSource.added_at.asc(), LearnSource.repo.asc()).all()
-    out = [{"repo": default_repo(), "default": True, "added_at": None}]
+    built_in = built_in_repos()
+    out = [{"repo": repo, "default": True, "added_at": None} for repo in built_in]
+    taken = {repo.lower() for repo in built_in}
     out += [{"repo": r.repo, "default": False, "added_at": r.added_at} for r in rows
-            if r.repo.lower() != default_repo().lower()]
+            if r.repo.lower() not in taken]
     return out
 
 
@@ -144,9 +156,9 @@ def add_source(db: Session, text: str, user_id) -> dict:
 
 def remove_source(db: Session, repo: str) -> None:
     """Packs already loaded from it stay loaded (and keep their progress)."""
-    if repo.lower() == default_repo().lower():
-        raise HTTPException(status_code=409, detail="The server's default repo can't be removed. "
-                                                    "Change FORGERANGE_LEARN_REPO for that.")
+    if repo.lower() in {r.lower() for r in built_in_repos()}:
+        raise HTTPException(status_code=409, detail="A built-in repo can't be removed. "
+                                                    "Change FORGERANGE_LEARN_REPO or FORGERANGE_LABS_REPO for that.")
     row = next((r for r in db.query(LearnSource).all() if r.repo.lower() == repo.lower()), None)
     if row is None:
         raise HTTPException(status_code=404, detail=f"{repo} is not a source.")

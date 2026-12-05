@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from urllib.parse import quote
 from uuid import UUID
 
 import websockets
@@ -115,6 +116,13 @@ async def console_socket(
         vmid = proxmox_vm.vm_id
         node_id = session.proxmox_node_id
 
+    await relay_console(websocket, node_id=node_id, vmid=vmid, label=f"session {session_id}")
+
+
+async def relay_console(websocket: WebSocket, *, node_id, vmid: int, label: str) -> None:
+    """Open the VM's Proxmox console with this app's stored login (a password
+    or an API token) and pipe it to the student's browser. Also used by the
+    Practice lab console (app/routes/practice.py)."""
     proxmox = ProxmoxClient(str(node_id))
     node_hostname = proxmox.discover_node_hostname()
 
@@ -126,13 +134,13 @@ async def console_socket(
     upstream_url = (
         f"wss://{proxmox.ssh_host}:8006"
         f"/api2/json/nodes/{node_hostname}/qemu/{vmid}/vncwebsocket"
-        f"?port={ticket_data['port']}&vncticket={ticket_data['ticket']}"
+        f"?port={ticket_data['port']}&vncticket={quote(str(ticket_data['ticket']), safe='')}"
     )
 
     try:
         async with websockets.connect(
             upstream_url,
-            additional_headers={"Cookie": f"PVEAuthCookie={proxmox.auth.pve_auth_cookie}"},
+            additional_headers=proxmox.websocket_auth_headers(),
             subprotocols=["binary"],
             # Pinned when the node has a fingerprint: checked inside the TLS
             # handshake, before the auth cookie and console ticket are sent.
@@ -140,7 +148,7 @@ async def console_socket(
         ) as upstream:
             await _relay(websocket, upstream)
     except Exception:
-        LOG.exception("Console relay failed for session %s", session_id)
+        LOG.exception("Console relay failed for %s", label)
         await websocket.close(code=1011)
 
 
