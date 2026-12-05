@@ -197,6 +197,29 @@ has the steps. Either fork the repo and set `FORGERANGE_LEARN_REPO=yourname/lear
 who put it out, who wrote it, its version and release date, and its license; an update shows its change notes
 before you load it.
 
+**Practice labs** come from the public `labs` repo, which the Content library also checks for you. A lab shows
+under Practice, never under Learn. A student picks a level (Novice to Expert) and presses **Play**: the lab is
+built on a practice Proxmox server, the Kali screen opens in its own tab, and **Stop** (or the end of the 60
+minutes, or 90 with **+30 min**) destroys the machines. One lab at a time per student. Writing your own: the
+labs repo's `LAB-PACKS.md` (set `FORGERANGE_LABS_REPO=yourname/labs` for a fork).
+
+To add a practice server:
+
+1. On the Proxmox box, run the range repo's `assets/white/practice-proxmox/setup.sh --go` (pool `practice`,
+   bridges vmbr1001-vmbr1020 with no uplink, and an API token limited to that pool), then
+   `build-templates.sh --go` (the `practice-kali` and `practice-target` templates). The token secret is shown
+   once: copy it straight into the next step, nowhere else.
+2. In ForgeRange, **Admin → Proxmox → Add node**: the box's address and API URL, username
+   `forgerange@pve!practice`, password = the token secret, and tick **Practice labs server**. Labs at once
+   (default 7) is about RAM: a lab is a 3 GB Kali plus a 1 GB target. Labs booting at once (default 2) is
+   about the disk: on a hard disk, more than two first boots at once is slow for everyone.
+3. **Test** the node to pin its certificate.
+
+The worker that builds and removes labs is `forgerange-practice` (`sudo systemctl status forgerange-practice`,
+log: `journalctl -u forgerange-practice`). Run only one. If it restarts while a lab is starting, that lab is
+removed and the student presses Play again. Lab VMs are numbered 100000 + bridge × 10 (vmbr1001 → 110010,
+110011, ...) and named `pr-<bridge>-<machine>`; the worker removes any it finds that no lab owns.
+
 ### MITRE frameworks
 
 **Frameworks** (under Content) loads the MITRE catalogs that learning content and labs map to: ATT&CK

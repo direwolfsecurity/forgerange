@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Optional
 import uuid
 
-from sqlalchemy import Text, DateTime, Integer, text
+from sqlalchemy import Boolean, Text, DateTime, Integer, text
 from sqlalchemy.dialects.postgresql import UUID, INET
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -35,6 +35,15 @@ class ProxmoxNode(Base):
     max_concurrent_sessions: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default=text("6")
     )
+
+    # Practice labs (migration 025). A practice server keeps its labs on
+    # bridges vmbr<first> .. vmbr<first+count-1>, all in one pool.
+    practice_labs: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    practice_pool: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'practice'"))
+    practice_bridge_first: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("1001"))
+    practice_bridge_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("20"))
+    practice_max_labs: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("7"))
+    practice_max_starting: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("2"))
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, nullable=False
