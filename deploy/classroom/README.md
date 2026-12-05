@@ -197,6 +197,11 @@ has the steps. Either fork the repo and set `FORGERANGE_LEARN_REPO=yourname/lear
 who put it out, who wrote it, its version and release date, and its license; an update shows its change notes
 before you load it.
 
+**Practice labs** come from the public `labs` repo, which the Content library also checks for you. A lab shows
+under Practice, never under Learn. For now students can open a lab and read its steps at each level (Novice to
+Expert); starting labs on the practice Proxmox servers comes in a later update. Writing your own: the labs
+repo's `LAB-PACKS.md` (set `FORGERANGE_LABS_REPO=yourname/labs` for a fork).
+
 ### MITRE frameworks
 
 **Frameworks** (under Content) loads the MITRE catalogs that learning content and labs map to: ATT&CK

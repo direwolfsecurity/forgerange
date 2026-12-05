@@ -24,6 +24,7 @@ def folders(tmp_path, monkeypatch):
     monkeypatch.setenv("FORGERANGE_WORK_DIR", str(tmp_path / "work"))
     monkeypatch.setattr(settings, "UPLOAD_DIR", str(tmp_path / "uploads"))
     monkeypatch.setattr(settings, "LEARN_REPO", "direwolfsecurity/learn")
+    monkeypatch.setattr(settings, "LABS_REPO", "")  # these tests are about one built-in repo
 
 
 @pytest.fixture(autouse=True)
@@ -201,3 +202,12 @@ def test_one_check_can_load_twice(client, db, auth_as, github):
     assert load(client, fork, ["http-basics"]).status_code == 200
     assert load(client, fork, ["ports"]).status_code == 200
     assert db.query(ContentPack).count() == 2
+
+
+def test_labs_repo_is_a_second_built_in_source(client, monkeypatch):
+    """Practice labs come from the labs repo: listed after learn, and it can't be removed."""
+    monkeypatch.setattr(settings, "LABS_REPO", "direwolfsecurity/labs")
+    sources = client.get("/api/learn/library").json()["sources"]
+    assert [(s["repo"], s["default"]) for s in sources] == [
+        ("direwolfsecurity/learn", True), ("direwolfsecurity/labs", True)]
+    assert client.delete("/api/learn/library/sources/direwolfsecurity/labs").status_code == 409

@@ -58,6 +58,7 @@ from app.routes.learn import router as learn_router
 from app.routes.learn_pcap import router as learn_pcap_router
 from app.routes.learn_netmap import router as learn_netmap_router
 from app.routes.learn_packets import router as learn_packets_router
+from app.routes.practice import router as practice_router
 from app.routes.team_equipment import router as team_equipment_router
 from app.routes.me import router as me_router
 from app.routes.roster import router as roster_router
@@ -147,6 +148,7 @@ app.include_router(learn_router)
 app.include_router(learn_pcap_router)
 app.include_router(learn_netmap_router)
 app.include_router(learn_packets_router)
+app.include_router(practice_router)
 app.include_router(team_equipment_router)
 app.include_router(me_router)
 app.include_router(roster_router)

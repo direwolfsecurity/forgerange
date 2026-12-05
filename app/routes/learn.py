@@ -63,6 +63,10 @@ from app.services.team_equipment import is_platform_admin
 
 router = APIRouter(prefix="/api/learn", tags=["Learn"])
 
+# Practice labs come through the same Content library but are played on the
+# Practice page (app/routes/practice.py), never under Learn.
+NOT_LEARN = "lab"
+
 
 # ------------------------------------------------------------ helpers
 
@@ -76,7 +80,8 @@ def _need(user, capability: str) -> None:
 
 def _pack_or_404(db: Session, pack_id: UUID, user, *, include_hidden: bool = False) -> ContentPack:
     pack = db.get(ContentPack, pack_id)
-    if pack is None or (not pack.active and not (include_hidden and has_capability(_caps(user), "content:read"))):
+    if pack is None or pack.type == NOT_LEARN or (
+            not pack.active and not (include_hidden and has_capability(_caps(user), "content:read"))):
         raise HTTPException(status_code=404, detail="No such activity")
     return pack
 
@@ -246,7 +251,8 @@ def set_active(pack_id: UUID, body: PackActiveIn, db: Session = Depends(get_db),
 
 @router.get("/packs", response_model=list[LearnPackOut])
 def list_packs(db: Session = Depends(get_db), user=Depends(get_current_user)):
-    packs = db.query(ContentPack).filter(ContentPack.active.is_(True)).order_by(ContentPack.title.asc()).all()
+    packs = (db.query(ContentPack).filter(ContentPack.active.is_(True), ContentPack.type != NOT_LEARN)
+             .order_by(ContentPack.title.asc()).all())
     attempts = (
         db.query(LearnAttempt)
         .filter(LearnAttempt.user_id == user.id)
@@ -373,7 +379,8 @@ def progress(class_id: UUID | None = None, db: Session = Depends(get_db), user=D
             query = query.filter(User.org_id == getattr(user, "org_id", None))
         students = query.order_by(User.username.asc()).all()
 
-    packs = db.query(ContentPack).filter(ContentPack.active.is_(True)).order_by(ContentPack.title.asc()).all()
+    packs = (db.query(ContentPack).filter(ContentPack.active.is_(True), ContentPack.type != NOT_LEARN)
+             .order_by(ContentPack.title.asc()).all())
     ids = [s.id for s in students]
     attempts = (
         db.query(LearnAttempt)

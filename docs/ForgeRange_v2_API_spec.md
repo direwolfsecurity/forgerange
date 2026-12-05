@@ -180,6 +180,21 @@ password or hash is refused. Migration `015_range_assets.sql`.
 One address belongs to one device: create, update and import refuse an address that another
 device already has (409, or an import row error naming the other device).
 
+## 5f. Practice labs (first step: list and read)
+
+Hands-on VM labs (pack type `lab`, migration `024_practice_lab_packs.sql`), loaded through the Content
+library from the labs repo (`FORGERANGE_LABS_REPO`, default `direwolfsecurity/labs`, a second built-in
+source; empty turns it off). Format: the labs repo's `LAB-PACKS.md`; checker and the five-level
+instruction markup: `app/services/practice/lab.py`. Lab packs never show under Learn (`/api/learn/packs`,
+progress, attempts: 404). Starting a lab on Proxmox, answering and scoring are the next steps.
+
+**Authorization:** anyone signed in (like Learn).
+
+* GET `/api/practice/labs` — active labs: tasks, questions, total points, machines, credits
+* GET `/api/practice/labs/{pack_id}` — query `level` (1..5, default 1): one lab's text at a Dreyfus level, addresses filled in
+  (10.13.13.0/24; attacker .10, targets .50+): objective, intro, machines, tasks (only the parts the level
+  shows), questions (`kind` text or flag), which levels offer hints. Never answers, hashes, setup or hint text.
+
 ## 5e. Learn: Content library, flash cards, progress
 
 Browser activities from the learn repo (`FORGERANGE_LEARN_REPO`, default
@@ -205,7 +220,7 @@ preview rows carry them; a preview row's `changes` are only those newer than the
 **Endpoints**
 
 * GET `/api/learn/library` — every loaded pack (hidden ones too) with students and tries; `can_manage`
-* GET `/api/learn/library/sources` — the repos packs can come from: the default (`FORGERANGE_LEARN_REPO`) first, then added ones
+* GET `/api/learn/library/sources` — the repos packs can come from: the built-in ones (`FORGERANGE_LEARN_REPO`, then `FORGERANGE_LABS_REPO`) first, then added ones
 * POST `/api/learn/library/sources` — `{repo}` (`owner/name` or a github.com URL): add a public GitHub repo (`content:write`)
 * DELETE `/api/learn/library/sources/{owner}/{name}` — remove an added repo; packs loaded from it stay
 * GET `/api/learn/library/releases` — a source's tags, plus main and its other branches. Query `repo=owner/name`; the default repo if left out

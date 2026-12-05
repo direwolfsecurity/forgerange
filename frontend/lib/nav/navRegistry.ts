@@ -147,8 +147,9 @@ const ALL_NAV_ITEMS: NavItem[] = [
     placement: "sidebar",
     order: 10,
     scope: "self",
-    requiredCapabilities: ["play:access"],
-    route: () => "/sessions/play",
+    // Like Learn: anyone signed in (play:access belongs to events).
+    requiredCapabilities: [],
+    route: () => "/practice",
   },
 
   {

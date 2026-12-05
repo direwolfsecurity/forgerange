@@ -53,6 +53,8 @@ class Settings:
     UPLOAD_DIR = os.getenv("FORGERANGE_UPLOAD_DIR", "/opt/forgerange/uploads")
     # The learn repo the Content library offers (owner/name on GitHub).
     LEARN_REPO = os.getenv("FORGERANGE_LEARN_REPO", "direwolfsecurity/learn")
+    # Practice labs (pack type "lab"). A second built-in Content library source; empty = none.
+    LABS_REPO = os.getenv("FORGERANGE_LABS_REPO", "direwolfsecurity/labs")
 
     # Config backup server (Oxidized's /v1/ API, range repo). Both unset =
     # the Range Inventory page shows no backup column. The token only needs
