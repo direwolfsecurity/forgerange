@@ -1,7 +1,8 @@
 # app/routes/learn.py
 #
 # Learn (migration 020): browser activities from the learn repo.
-# PCAP exercises (migration 021) have their own routes in learn_pcap.py.
+# PCAP exercises (migration 021) have their own routes in learn_pcap.py,
+# network maps (migration 023) theirs in learn_netmap.py.
 #
 # Who may do what:
 #   - the Content library (see, check a release, upload a zip, load, hide):
@@ -51,6 +52,7 @@ from app.schemas.learn import (
 from app.services.learn import library
 from app.services.learn.attempts import score
 from app.services.learn.packs import MAX_ARCHIVE_BYTES
+from app.services.learn.netmap.model import TAG as NETMAP_TAG
 from app.services.learn.pcap.exercise import random_seed
 from app.services.learn.pcap.registry import scenario_for
 from app.services.learn.pcap.scenarios import ScenarioError
@@ -275,6 +277,10 @@ def start_attempt(pack_id: UUID, db: Session = Depends(get_db), user=Depends(get
             raise HTTPException(status_code=409, detail=str(error)) from error
         attempt.seed = random_seed()
         attempt.generator = scenario.tag
+    elif pack.type == "netmap":
+        # New addresses every try: a fresh secret seed (see learn_netmap.py).
+        attempt.seed = random_seed()
+        attempt.generator = NETMAP_TAG
     db.add(attempt)
     db.commit()
     db.refresh(attempt)

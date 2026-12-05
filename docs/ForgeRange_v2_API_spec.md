@@ -230,6 +230,14 @@ full points first time with no hint, half after a hint or a second try.
 * GET `/api/learn/attempts/{attempt_id}/capture.pcap` — my capture (`application/vnd.tcpdump.pcap`)
 * POST `/api/learn/attempts/{attempt_id}/hint` — `{question_id}`: show its hint
 * POST `/api/learn/attempts/{attempt_id}/answer` — `{question_id, answer}`: `{right, message, exercise}`; 422 if the answer is the wrong shape (no try used), 409 once closed
+
+Network map exercises (pack type `netmap`, migration 023; a try gets a secret seed, so a read map has new addresses every try):
+
+* GET `/api/learn/attempts/{attempt_id}/map` — the map (zones, devices with printed addresses, cables), then questions (read) or goals, my board and checks (build); answers only once a question closes, a working build only once the try is done
+* POST `/api/learn/attempts/{attempt_id}/map/hint` — `{question_id}` (a question or a goal): show its hint (half points)
+* POST `/api/learn/attempts/{attempt_id}/map/answer` — read maps: `{question_id, answer}` (a device answer is the device id): `{right, message, exercise}`; 422 wrong shape (no try used), 409 once closed
+* PUT `/api/learn/attempts/{attempt_id}/map/board` — build maps: `{at: {part: [col, row]}, links: [[a, b]]}`, kept without using a check; 422 if it can't be read
+* POST `/api/learn/attempts/{attempt_id}/map/check` — build maps: the same body; uses one check and marks every goal; 409 once done
 * 409 on all four if the pack or ForgeRange's scenario changed since the try started
 
 ## 5d. Framework catalogs (MITRE) and the Sync button

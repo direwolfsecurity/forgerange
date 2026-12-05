@@ -200,6 +200,77 @@ export interface PcapExercise {
   frames: PcapFrame[];
 }
 
+// ------------------------------------------------------------ network maps (pack type "netmap")
+
+export type MapDeviceKind =
+  | "internet" | "router" | "firewall" | "switch" | "wireless" | "server" | "pc" | "laptop" | "printer" | "iot";
+
+export interface MapZone {
+  id: string;
+  name: string;
+  area: [number, number, number, number]; // column, row, width, height
+}
+
+export interface MapDevice {
+  id: string;
+  kind: MapDeviceKind;
+  name: string;
+  at: [number, number] | null; // column, row; a part not placed yet has none
+  labels: string[];
+  you: boolean;
+  fixed: boolean;
+}
+
+export interface MapQuestion {
+  id: string;
+  ask: string;
+  kind: "ip" | "cidr" | "number" | "text" | "device";
+  choices: string[];
+  points: number;
+  state: "open" | "right" | "wrong";
+  tries_left: number;
+  has_hint: boolean;
+  hint: string | null;
+  given: string[];
+  earned: number;
+  answer: string | null;
+  answer_device: string | null;
+  explain: string | null;
+}
+
+export interface MapGoal {
+  id: string;
+  text: string;
+  points: number;
+  met: boolean | null;
+  has_hint: boolean;
+  hint: string | null;
+  earned: number;
+}
+
+export interface MapBoard {
+  at: Record<string, [number, number]>;
+  links: [string, string][];
+}
+
+export interface NetmapExercise {
+  attempt: Omit<LearnAttempt, "answers"> & { answers: Record<string, unknown> };
+  pack_title: string;
+  mode: "read" | "build";
+  intro: string | null;
+  cols: number;
+  rows: number;
+  zones: MapZone[];
+  devices: MapDevice[];
+  links: [string, string][];
+  questions: MapQuestion[];
+  goals: MapGoal[];
+  checks: number;
+  checks_max: number;
+  explain: string | null;
+  solution: MapBoard | null;
+}
+
 /** Download a try's capture with the session cookie and save it as a file. */
 async function downloadCapture(attemptId: string, fileName: string): Promise<void> {
   const res = await fetch(`${API_BASE}${normalizePath(`/api/learn/attempts/${attemptId}/capture.pcap`)}`, {
@@ -259,6 +330,21 @@ export const learnApi = {
     ),
   downloadPcapCapture: downloadCapture,
 
+  getNetmap: (attemptId: string) => get<NetmapExercise>(`/api/learn/attempts/${attemptId}/map`),
+  showNetmapHint: (attemptId: string, questionId: string) =>
+    post<{ question_id: string }, NetmapExercise>(`/api/learn/attempts/${attemptId}/map/hint`, {
+      question_id: questionId,
+    }),
+  answerNetmapQuestion: (attemptId: string, questionId: string, answer: string) =>
+    post<{ question_id: string; answer: string }, { right: boolean; message: string; exercise: NetmapExercise }>(
+      `/api/learn/attempts/${attemptId}/map/answer`,
+      { question_id: questionId, answer },
+    ),
+  saveNetmapBoard: (attemptId: string, board: MapBoard) =>
+    put<MapBoard, NetmapExercise>(`/api/learn/attempts/${attemptId}/map/board`, board),
+  checkNetmapBoard: (attemptId: string, board: MapBoard) =>
+    post<MapBoard, NetmapExercise>(`/api/learn/attempts/${attemptId}/map/check`, board),
+
   getLearnProgress: (classId?: string) =>
     get<LearnProgress>(`/api/learn/progress${classId ? `?class_id=${encodeURIComponent(classId)}` : ""}`),
 };
@@ -272,10 +358,11 @@ export const LEVEL_LABEL: Record<PackLevel, string> = {
 export const TYPE_LABEL: Record<string, string> = {
   flashcards: "Flash cards",
   pcap: "Packet captures",
+  netmap: "Network maps",
 };
 
 /** "12 cards" or "8 questions". */
 export function itemCount(type: string, n: number): string {
-  const word = type === "pcap" ? "question" : "card";
+  const word = type === "pcap" ? "question" : type === "netmap" ? "task" : "card";
   return `${n} ${word}${n === 1 ? "" : "s"}`;
 }

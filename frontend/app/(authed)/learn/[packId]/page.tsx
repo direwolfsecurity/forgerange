@@ -17,6 +17,7 @@ import type { CardAnswer, FlashCard, LearnAttempt, LearnPackDetail } from "@/lib
 import { Panel, PanelBody } from "@/components/competition";
 import { PackCredits } from "@/components/learn/PackCredits";
 import { PcapExercise } from "@/components/learn/PcapExercise";
+import { NetmapExercise } from "@/components/learn/NetmapExercise";
 import { ArrowLeft, RotateCcw, Shuffle } from "lucide-react";
 
 function shuffled<T>(list: T[]): T[] {
@@ -118,6 +119,7 @@ export default function FlashCardPlayer() {
 
   if (error && !pack) return <div className="p-6 text-sm text-destructive">{error}</div>;
   if (pack && pack.type === "pcap") return <PcapExercise pack={pack} />;
+  if (pack && pack.type === "netmap") return <NetmapExercise pack={pack} />;
   if (!pack || !attempt) return <div className="p-6 text-sm text-comp-text-dim">Loading…</div>;
 
   const total = pack.cards.length;
