@@ -7,7 +7,8 @@
 // the tool; Competent and Proficient give the goal; Expert gives only the lab's objective. Some levels
 // offer a hint, which costs half that task's points.
 //
-// Starting the lab (Play), answering and scoring come in the next step; this page shows the lab so far.
+// Play starts the lab on a practice server (one lab at a time); the Kali screen opens in its own tab.
+// Answering and scoring come in the next step.
 
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
@@ -16,9 +17,11 @@ import { ArrowLeft, Flag, Lightbulb, Monitor, Play, Server } from "lucide-react"
 
 import { api } from "@/lib/api";
 import { LEVEL_LABEL } from "@/lib/api/learn";
-import type { LabTask, PracticeLabDetail } from "@/lib/api/practice";
+import { RUN_ACTIVE, type LabTask, type PracticeLabDetail } from "@/lib/api/practice";
 import { Panel, PanelBody } from "@/components/competition";
 import { PackCredits } from "@/components/learn/PackCredits";
+import { RunBar } from "@/components/practice/RunBar";
+import { useRun } from "@/components/practice/useRun";
 import { cn } from "@/lib/utils";
 
 export default function PracticeLabPage() {
@@ -43,6 +46,24 @@ function PracticeLab() {
 
   const [lab, setLab] = useState<PracticeLabDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { run, setRun, loaded, secondsLeft } = useRun();
+  const [starting, setStarting] = useState(false);
+  const [playError, setPlayError] = useState<string | null>(null);
+
+  const going = run && RUN_ACTIVE.includes(run.state) ? run : null;
+  const here = run && run.lab_id === labId ? run : null;
+
+  async function play() {
+    setStarting(true);
+    setPlayError(null);
+    try {
+      setRun(await api.playPracticeLab(labId, level));
+    } catch (err) {
+      setPlayError(err instanceof Error ? err.message : "Could not start the lab");
+    } finally {
+      setStarting(false);
+    }
+  }
 
   useEffect(() => {
     let live = true;
@@ -78,17 +99,30 @@ function PracticeLab() {
           </p>
           <PackCredits pack={lab} version={lab.version} className="mt-1" />
         </div>
-        <div className="flex flex-col items-end gap-1">
-          <button
-            type="button"
-            disabled
-            className="inline-flex items-center gap-2 rounded-sm border border-comp-line-strong px-4 py-2 text-sm font-semibold text-comp-text-dim opacity-60"
-          >
-            <Play className="h-4 w-4" aria-hidden /> Play at {lab.level_name}
-          </button>
-          <span className="text-xs text-comp-text-faint">Starting labs is coming soon.</span>
-        </div>
+        {!going && (
+          <div className="flex flex-col items-end gap-1">
+            <button
+              type="button"
+              disabled={!loaded || starting}
+              onClick={() => void play()}
+              className="inline-flex items-center gap-2 rounded-sm border border-comp-line-strong px-4 py-2 text-sm font-semibold hover:bg-comp-panel-alt disabled:opacity-60"
+            >
+              <Play className="h-4 w-4" aria-hidden /> Play at {lab.level_name}
+            </button>
+            <span className="text-xs text-comp-text-faint">
+              {playError ?? `${lab.minutes} min to work, one lab at a time. Stop removes the machines.`}
+            </span>
+          </div>
+        )}
       </div>
+
+      {here && (going || here.failed) && <RunBar run={here} secondsLeft={secondsLeft} onChange={setRun} />}
+      {going && going.lab_id !== labId && (
+        <p className="text-sm text-comp-text-dim">
+          You have another lab going: <Link className="underline" href={`/practice/${going.lab_id}`}>{going.title}</Link>.
+          Stop it there to play this one.
+        </p>
+      )}
 
       {/* Level picker */}
       <section aria-label="Your level" className="space-y-2">

@@ -68,3 +68,37 @@ class PracticeLabDetailOut(PracticeLabOut):
     lab_machines: list[MachineOut]
     lab_tasks: list[TaskOut]
     changes: list[dict] = Field(default_factory=list)
+
+
+class RunStartIn(BaseModel):
+    level: int = Field(1, ge=1, le=5)
+
+
+class RunMachineOut(BaseModel):
+    id: str
+    role: str
+    ip: str
+
+
+class RunOut(BaseModel):
+    """A student's lab run. Never holds the plan, flags, server, VMIDs or error detail."""
+
+    id: UUID
+    lab_id: Optional[UUID]
+    title: str
+    level: int
+    level_name: str
+    state: str
+    progress: str
+    failed: bool
+    stop_reason: Optional[str]
+    queue_position: Optional[int]
+    created_at: datetime
+    ready_at: Optional[datetime]
+    expires_at: Optional[datetime]
+    stopped_at: Optional[datetime]
+    seconds_left: Optional[int]
+    extended: bool
+    can_extend: bool
+    console: bool
+    machines: list[RunMachineOut]

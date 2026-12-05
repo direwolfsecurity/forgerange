@@ -312,9 +312,10 @@ as_app bash -c "cd '$APP_DIR/frontend' && NEXT_TELEMETRY_DISABLED=1 npm ci --no-
 say "systemd services"
 run install -m 644 "$APP_DIR/deploy/classroom/forgerange.service" /etc/systemd/system/forgerange.service
 run install -m 644 "$APP_DIR/deploy/classroom/forgerange-frontend.service" /etc/systemd/system/forgerange-frontend.service
+run install -m 644 "$APP_DIR/deploy/classroom/forgerange-practice.service" /etc/systemd/system/forgerange-practice.service
 run systemctl daemon-reload
-run systemctl enable forgerange.service forgerange-frontend.service
-run systemctl restart forgerange.service forgerange-frontend.service
+run systemctl enable forgerange.service forgerange-frontend.service forgerange-practice.service
+run systemctl restart forgerange.service forgerange-frontend.service forgerange-practice.service
 
 # ---------------------------------------------------------------- trust page
 # The range root and a page on how to install it, at /trust/ (plain HTTP too,

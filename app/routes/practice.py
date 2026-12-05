@@ -3,23 +3,33 @@
 # Practice: hands-on VM labs (pack type "lab", migration 024). Labs are loaded
 # through the Content library (app/routes/learn.py) from the labs repo.
 #
-# This first step only lists the labs and shows a lab's instructions at each
-# Dreyfus level. Starting a lab (Proxmox), answering and scoring come next.
+# Lists the labs, shows a lab's instructions at each Dreyfus level, and runs
+# a lab: Play queues a run, the Practice worker (runtime/practice_worker.py)
+# builds it on a practice Proxmox server, the student works in the Kali
+# console, and Stop (or the clock) removes it. Answering and scoring come next.
 #
 # Who may do what: anyone signed in sees the active labs and their
 # instructions (like Learn). play:access is an event-scoped capability, so
 # it is not used here: practice is outside events.
 
+from typing import Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, status
 from sqlalchemy.orm import Session
 
 from app.core.security import get_current_user
-from app.db import get_db
+from app.db import SessionLocal, get_db
 from app.models.learn import ContentPack
-from app.schemas.practice import LevelOut, PracticeLabDetailOut, PracticeLabOut
+from app.models.practice import PracticeRun
+from app.routes.console_proxy import _get_current_user_ws, relay_console
+from app.schemas.practice import (
+    LevelOut, PracticeLabDetailOut, PracticeLabOut, RunOut, RunStartIn,
+)
 from app.services.practice.lab import LEVEL_NAMES, LEVELS, render_for_player
+from app.services.practice.runs import (
+    RunError, active_run, extend_run, run_view, start_run, stop_run,
+)
 
 router = APIRouter(prefix="/api/practice", tags=["Practice"])
 
@@ -46,13 +56,18 @@ def list_labs(db: Session = Depends(get_db), user=Depends(get_current_user)):
     return [_lab_out(p) for p in packs]
 
 
+def _active_lab(db: Session, pack_id: UUID) -> ContentPack:
+    pack = db.get(ContentPack, pack_id)
+    if pack is None or pack.type != LAB or not pack.active:
+        raise HTTPException(status_code=404, detail="No such lab")
+    return pack
+
+
 @router.get("/labs/{pack_id}", response_model=PracticeLabDetailOut)
 def get_lab(pack_id: UUID, level: int = Query(1, ge=1, le=5),
             db: Session = Depends(get_db), user=Depends(get_current_user)):
     """A lab's instructions at one level (1 Novice ... 5 Expert), addresses filled in."""
-    pack = db.get(ContentPack, pack_id)
-    if pack is None or pack.type != LAB or not pack.active:
-        raise HTTPException(status_code=404, detail="No such lab")
+    pack = _active_lab(db, pack_id)
     settings = pack.settings or {}
     shown = render_for_player(settings, pack.items or [], level)
     hint_levels = set(settings.get("hint_levels") or [])
@@ -63,3 +78,91 @@ def get_lab(pack_id: UUID, level: int = Query(1, ge=1, le=5),
         shown_level=level, level_name=shown["level_name"], objective=shown["objective"], intro=shown["intro"],
         lab_machines=shown["machines"], lab_tasks=shown["tasks"], changes=pack.changes or [],
     )
+
+
+# -- runs -----------------------------------------------------------------------
+
+
+def _own_run(db: Session, run_id: UUID, user) -> PracticeRun:
+    """A student only ever sees their own runs."""
+    run = db.get(PracticeRun, run_id)
+    if run is None or run.user_id != user.id:
+        raise HTTPException(status_code=404, detail="No such lab run")
+    return run
+
+
+def _fail(error: RunError):
+    raise HTTPException(status_code=error.status, detail=error.message)
+
+
+@router.post("/labs/{pack_id}/runs", response_model=RunOut, status_code=status.HTTP_201_CREATED)
+def play(pack_id: UUID, body: RunStartIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Play: queue a run of this lab at the chosen level. One lab at a time."""
+    pack = _active_lab(db, pack_id)
+    try:
+        run = start_run(db, user, pack, body.level)
+    except RunError as e:
+        _fail(e)
+    db.commit()
+    return run_view(db, run)
+
+
+@router.get("/runs/current", response_model=Optional[RunOut])
+def current_run(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """The student's lab that is not over yet, or null."""
+    run = active_run(db, user.id)
+    return None if run is None else run_view(db, run)
+
+
+@router.get("/runs/{run_id}", response_model=RunOut)
+def get_run(run_id: UUID, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    return run_view(db, _own_run(db, run_id, user))
+
+
+@router.post("/runs/{run_id}/extend", response_model=RunOut)
+def extend(run_id: UUID, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """30 more minutes, once per run."""
+    run = _own_run(db, run_id, user)
+    try:
+        extend_run(db, run)
+    except RunError as e:
+        _fail(e)
+    db.commit()
+    return run_view(db, run)
+
+
+@router.post("/runs/{run_id}/stop", response_model=RunOut)
+def stop(run_id: UUID, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Stop: the lab's machines are destroyed. Stopping an ended run changes nothing."""
+    run = _own_run(db, run_id, user)
+    stop_run(db, run, reason="student")
+    db.commit()
+    return run_view(db, run)
+
+
+@router.websocket("/runs/{run_id}/console/socket")
+async def console(websocket: WebSocket, run_id: UUID) -> None:
+    """The student's Kali screen (noVNC). Only the run's own student, only while it runs,
+    and only the attacker machine: targets are reached from Kali, like a real test.
+    The database session is closed before the relay starts: a console can stay
+    open for an hour, and a class of them must not hold the connection pool."""
+    with SessionLocal() as db:
+        user = _get_current_user_ws(websocket, db)
+        run = db.get(PracticeRun, run_id) if user is not None else None
+        if user is None:
+            code = 4401
+        elif run is None or run.user_id != user.id:
+            code = 4404
+        elif run.state != "running" or run.node_id is None:
+            code = 4409
+        else:
+            code = 0
+            attacker = next((m["id"] for m in run.plan.get("machines") or [] if m.get("role") == "attacker"), None)
+            vmid = (run.vmids or {}).get(attacker) if attacker else None
+            node_id = run.node_id
+            if vmid is None:
+                code = 4404
+    if code:
+        await websocket.close(code=code)
+        return
+    await relay_console(websocket, node_id=node_id, vmid=int(vmid), label=f"practice run {run_id}")

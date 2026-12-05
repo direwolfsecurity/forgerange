@@ -180,13 +180,15 @@ password or hash is refused. Migration `015_range_assets.sql`.
 One address belongs to one device: create, update and import refuse an address that another
 device already has (409, or an import row error naming the other device).
 
-## 5f. Practice labs (first step: list and read)
+## 5f. Practice labs
 
 Hands-on VM labs (pack type `lab`, migration `024_practice_lab_packs.sql`), loaded through the Content
 library from the labs repo (`FORGERANGE_LABS_REPO`, default `direwolfsecurity/labs`, a second built-in
 source; empty turns it off). Format: the labs repo's `LAB-PACKS.md`; checker and the five-level
 instruction markup: `app/services/practice/lab.py`. Lab packs never show under Learn (`/api/learn/packs`,
-progress, attempts: 404). Starting a lab on Proxmox, answering and scoring are the next steps.
+progress, attempts: 404). Runs (migration `025_practice_runs.sql`): Play queues a run; the worker
+(`python -m runtime.practice_worker`, unit `forgerange-practice`) builds it on a node with `practice_labs`
+and removes it on Stop or at `expires_at`. Answering and scoring are the next step.
 
 **Authorization:** anyone signed in (like Learn).
 
@@ -194,6 +196,15 @@ progress, attempts: 404). Starting a lab on Proxmox, answering and scoring are t
 * GET `/api/practice/labs/{pack_id}` — query `level` (1..5, default 1): one lab's text at a Dreyfus level, addresses filled in
   (10.13.13.0/24; attacker .10, targets .50+): objective, intro, machines, tasks (only the parts the level
   shows), questions (`kind` text or flag), which levels offer hints. Never answers, hashes, setup or hint text.
+* POST `/api/practice/labs/{pack_id}/runs` — body `{"level": 1..5}`: Play. 201 a run (`queued`); 409 if the
+  student already has a lab going; 503 if no practice server is set up
+* GET `/api/practice/runs/current` — the student's run that is not over yet, or null
+* GET `/api/practice/runs/{run_id}` — one of the student's own runs (others: 404): state
+  (`queued`, `starting`, `running`, `stopping`, `stopped`, `error`), progress text, place in line, time left,
+  machines. Never flags, the server, VM numbers or error detail
+* POST `/api/practice/runs/{run_id}/extend` — 30 more minutes, once (409 otherwise)
+* POST `/api/practice/runs/{run_id}/stop` — Stop: the machines are destroyed
+* WebSocket `/api/practice/runs/{run_id}/console/socket` — the run's Kali screen (noVNC), own running run only
 
 ## 5e. Learn: Content library, flash cards, progress
 

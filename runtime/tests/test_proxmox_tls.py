@@ -21,6 +21,7 @@ from runtime.proxmox_client import (
     ProxmoxClient,
     ProxmoxTLSMismatch,
     ProxmoxUnreachable,
+    is_api_token_id,
 )
 from runtime.proxmox_tls import (
     CertificateMismatch,
@@ -72,6 +73,20 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(payload)
 
+    def do_GET(self):
+        # The API token check: GET /version with "Authorization: PVEAPIToken=...".
+        self.server.seen_auth = self.headers.get("Authorization")
+        if self.path.endswith("/version") and self.server.seen_auth == "PVEAPIToken=forgerange@pve!practice=pw":
+            code, body = 200, {"data": {"version": "9.1.1"}}
+        else:
+            code, body = 401, {}
+        payload = json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
     def log_message(self, *a):
         pass
 
@@ -91,11 +106,11 @@ def pve(tmp_path):
     server.server_close()
 
 
-def _client(url, fingerprint=None):
+def _client(url, fingerprint=None, username="root@pam"):
     """A ProxmoxClient built without the DB or a login, ready for _login()."""
     c = ProxmoxClient.__new__(ProxmoxClient)
     c.node_id, c.verify_tls, c.timeout_s = "n", False, 5
-    c.node_record = {"api_url": url, "username": "root@pam", "tls_fingerprint": fingerprint}
+    c.node_record = {"api_url": url, "username": username, "tls_fingerprint": fingerprint}
     c.password = "pw"
     c.tls_fingerprint = fingerprint
     c.session = requests.Session()
@@ -203,3 +218,40 @@ def test_login_to_a_closed_port_is_unreachable():
 def test_unpinned_login_still_works_for_now(pve):
     url, _, _ = pve
     assert _client(url, None)._login().csrf_token == "C"
+
+
+# --- API token login (practice servers) ----------------------------------------
+TOKEN_ID = "forgerange@pve!practice"
+
+
+def test_is_api_token_id():
+    assert is_api_token_id(TOKEN_ID)
+    assert not is_api_token_id("root@pam")
+    assert not is_api_token_id("")
+
+
+def test_token_login_sends_the_token_and_needs_no_ticket(pve):
+    url, fp, server = pve
+    client = _client(url, fp, username=TOKEN_ID)
+    auth = client._login()
+    assert server.seen_auth == "PVEAPIToken=forgerange@pve!practice=pw"
+    assert auth.api_token == "forgerange@pve!practice=pw" and auth.csrf_token == "" and auth.pve_auth_cookie == ""
+    client.auth = auth
+    # No CSRF header with a token, and the console relay sends the token too.
+    assert "CSRFPreventionToken" not in client._headers(include_csrf=True)
+    assert client.websocket_auth_headers() == {"Authorization": "PVEAPIToken=forgerange@pve!practice=pw"}
+
+
+def test_a_refused_token_is_auth_failed(pve):
+    url, fp, _ = pve
+    client = _client(url, fp, username="forgerange@pve!wrong")
+    with pytest.raises(ProxmoxAuthFailed):
+        client._login()
+
+
+def test_password_login_keeps_the_cookie_for_the_console(pve):
+    url, fp, _ = pve
+    client = _client(url, fp)
+    client.auth = client._login()
+    assert client.websocket_auth_headers() == {"Cookie": "PVEAuthCookie=T"}
+    assert client._headers(include_csrf=True)["CSRFPreventionToken"] == "C"

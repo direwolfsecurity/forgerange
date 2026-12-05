@@ -21,8 +21,15 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 @dataclass(frozen=True)
 class ProxmoxAuth:
     base_api_url: str
-    pve_auth_cookie: str
-    csrf_token: str
+    pve_auth_cookie: str          # "" when logged in with an API token
+    csrf_token: str               # "" when logged in with an API token
+    api_token: str = ""           # "USER@REALM!TOKENID=SECRET" when logged in with an API token
+
+
+def is_api_token_id(username: str) -> bool:
+    """An API token id looks like forgerange@pve!practice (user@realm!name).
+    A node stored with one uses token login: its "password" is the token's secret."""
+    return "!" in (username or "")
 
 
 class ProxmoxAPIError(RuntimeError):
@@ -149,8 +156,24 @@ class ProxmoxClient:
     def _login(self) -> ProxmoxAuth:
         """
         POST /access/ticket to obtain PVEAuthCookie + CSRFPreventionToken.
+
+        A node stored with an API token id (user@realm!name) instead logs in
+        with the token: every request carries "Authorization: PVEAPIToken=...",
+        and no ticket or CSRF token is needed. The practice servers use this
+        (range assets/white/practice-proxmox/setup.sh makes the token).
         """
         base = self._base_api_url()
+        if is_api_token_id(self.node_record["username"]):
+            token = f"{self.node_record['username']}={self.password}"
+            self.session.headers["Authorization"] = f"PVEAPIToken={token}"
+            # One cheap call, so a bad token fails here like a bad password does.
+            resp = self._send("GET", f"{base}/version", headers={"Accept": "application/json"})
+            if resp.status_code in (401, 403):
+                raise ProxmoxAuthFailed("Proxmox refused the stored API token")
+            if resp.status_code != 200:
+                raise ProxmoxAPIError(f"Proxmox token check failed: HTTP {resp.status_code} - {resp.text}")
+            return ProxmoxAuth(base_api_url=base, pve_auth_cookie="", csrf_token="", api_token=token)
+
         url = f"{base}/access/ticket"
 
         payload = {
@@ -186,9 +209,15 @@ class ProxmoxClient:
 
     def _headers(self, *, include_csrf: bool) -> dict[str, str]:
         headers: dict[str, str] = {"Accept": "application/json"}
-        if include_csrf:
+        if include_csrf and self.auth.csrf_token:
             headers["CSRFPreventionToken"] = self.auth.csrf_token
         return headers
+
+    def websocket_auth_headers(self) -> dict[str, str]:
+        """What the console relay sends when it opens Proxmox's vncwebsocket."""
+        if self.auth.api_token:
+            return {"Authorization": f"PVEAPIToken={self.auth.api_token}"}
+        return {"Cookie": f"PVEAuthCookie={self.auth.pve_auth_cookie}"}
 
     def _node(self, node_hostname: Optional[str]) -> str:
         return node_hostname or self.discover_node_hostname()
@@ -633,6 +662,7 @@ class ProxmoxClient:
         node_hostname: Optional[str] = None,
         full: bool = True,
         newid: Optional[int] = None,
+        pool: Optional[str] = None,
         wait: bool = True,
         timeout_s: int = 300,
     ) -> int:
@@ -647,6 +677,9 @@ class ProxmoxClient:
             "name": new_name,
             "full": 1 if full else 0,
         }
+        if pool:
+            # A token limited to a pool may only make VMs inside that pool.
+            payload["pool"] = pool
 
         upid = self._post(f"nodes/{node}/qemu/{template_vmid}/clone", data=payload)
 

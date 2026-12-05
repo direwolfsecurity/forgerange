@@ -2,7 +2,16 @@
 import { get, post, put, del } from "./client";
 import type { ProxmoxNode } from "../types";
 
-interface CreateProxmoxNode {
+export interface PracticeNodeSettings {
+  practice_labs?: boolean;
+  practice_pool?: string;
+  practice_bridge_first?: number;
+  practice_bridge_count?: number;
+  practice_max_labs?: number;
+  practice_max_starting?: number;
+}
+
+interface CreateProxmoxNode extends PracticeNodeSettings {
   name?: string | null;
   ip_address: string;
   api_url: string;
@@ -11,7 +20,7 @@ interface CreateProxmoxNode {
   max_concurrent_sessions?: number;
 }
 
-interface UpdateProxmoxNode {
+interface UpdateProxmoxNode extends PracticeNodeSettings {
   name?: string | null;
   ip_address?: string;
   api_url?: string;
