@@ -1,0 +1,292 @@
+# app/routes/practice_servers.py
+#
+# Admin -> Proxmox -> Set up a practice server: the root password is typed
+# once, ForgeRange sets the server up over the Proxmox API
+# (app/services/practice/server_setup.py) and saves it as a practice node
+# with its own API token. Plus the backup server that carries the lab
+# templates from one practice server to the next.
+#
+# A setup runs in a thread of this process and its progress lives in memory
+# (the backend runs as one process). The root password is only ever in that
+# thread's memory: never in the database, a file, a log or a reply.
+
+from __future__ import annotations
+
+import ipaddress
+import threading
+import uuid
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from app.core.policies import assert_platform_admin
+from app.core.security import fernet_decrypt, fernet_encrypt, get_current_user
+from app.db import SessionLocal, get_db
+from app.models import ProxmoxNode
+from app.models.practice import PracticeBackupServer
+from app.services.practice.server_setup import (
+    TOKEN_ID, BackupServer, PracticeServerSetup, ProxmoxRootApi, SetupError, SetupOptions,
+)
+from runtime.proxmox_tls import fetch_fingerprint, normalize_fingerprint
+
+router = APIRouter(prefix="/api/practice-servers", tags=["Proxmox"])
+
+PROXMOX_PORT = 8006
+
+
+def _platform_admin(user=Depends(get_current_user)):
+    assert_platform_admin(user)
+    return user
+
+
+def presented_fingerprint(host: str, port: int) -> str:
+    """Seam for tests: the certificate the server presents right now."""
+    return fetch_fingerprint(host, port)
+
+
+def make_root_api(api_url: str, fingerprint: str, username: str, password: str):
+    """Seam for tests: log in as root (or another admin) over the pinned connection."""
+    return ProxmoxRootApi(api_url, fingerprint, username, password)
+
+
+def start_thread(target, args, name: str) -> None:
+    """Seam for tests: run a setup in the background."""
+    threading.Thread(target=target, args=args, daemon=True, name=name).start()
+
+
+def _host(text: str) -> str:
+    host = text.strip()
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Give the server's IP address")
+    return host
+
+
+def api_url_for(host: str, port: int = PROXMOX_PORT) -> str:
+    shown = f"[{host}]" if ":" in host else host
+    return f"https://{shown}:{port}/api2/json"
+
+
+# -- certificate ------------------------------------------------------------------
+
+
+class FingerprintIn(BaseModel):
+    ip: str
+    port: int = Field(PROXMOX_PORT, ge=1, le=65535)
+
+
+@router.post("/fingerprint", dependencies=[Depends(_platform_admin)])
+def read_fingerprint(body: FingerprintIn):
+    """Step 1: the certificate the server presents, to compare with the Proxmox
+    page (the node -> System -> Certificates) before the password is sent."""
+    host = _host(body.ip)
+    try:
+        return {"fingerprint": presented_fingerprint(host, body.port), "api_url": api_url_for(host, body.port)}
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"Could not reach {host}:{body.port} ({e.__class__.__name__})")
+
+
+# -- setup jobs -------------------------------------------------------------------
+
+
+@dataclass
+class SetupJob:
+    id: str
+    ip: str
+    state: str = "running"            # running | done | failed
+    lines: list[str] = field(default_factory=list)
+    error: Optional[str] = None
+    node_id: Optional[str] = None
+    templates: dict = field(default_factory=dict)
+    started_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+JOBS: dict[str, SetupJob] = {}
+JOBS_LOCK = threading.Lock()
+
+
+class SetupIn(BaseModel):
+    ip: str
+    name: Optional[str] = None
+    username: str = "root@pam"
+    password: str = Field(..., min_length=1)
+    fingerprint: str
+    storage: str = Field("local-lvm", pattern=r"^[A-Za-z0-9_.-]+$")
+    bridge_first: int = Field(1001, ge=100, le=9999)
+    bridge_count: int = Field(20, ge=1, le=99)
+    max_labs: int = Field(7, ge=0, le=99)
+    max_starting: int = Field(2, ge=1, le=20)
+
+
+def backup_server(db: Session) -> PracticeBackupServer | None:
+    return db.query(PracticeBackupServer).order_by(PracticeBackupServer.updated_at.desc()).first()
+
+
+def _save_node(db: Session, body: SetupIn, host: str, fingerprint: str, node_name: str, secret: str) -> ProxmoxNode:
+    url = api_url_for(host)
+    node = (db.query(ProxmoxNode).filter(ProxmoxNode.api_url == url).first()
+            or db.query(ProxmoxNode).filter(ProxmoxNode.ip_address == host).first())
+    if node is None:
+        node = ProxmoxNode(ip_address=host, api_url=url, username=TOKEN_ID, password_encrypted="")
+        db.add(node)
+    node.name = (body.name or "").strip() or node.name or node_name
+    node.api_url = url
+    node.username = TOKEN_ID
+    node.password_encrypted = fernet_encrypt(secret)
+    node.tls_fingerprint = fingerprint
+    node.status = "online"
+    node.practice_labs = True
+    node.practice_pool = "practice"
+    node.practice_bridge_first = body.bridge_first
+    node.practice_bridge_count = body.bridge_count
+    node.practice_max_labs = body.max_labs
+    node.practice_max_starting = body.max_starting
+    db.flush()
+    return node
+
+
+def run_setup(job: SetupJob, body: SetupIn, host: str, fingerprint: str, backup: BackupServer | None,
+              session_factory=None) -> None:
+    session_factory = session_factory or SessionLocal
+
+    def say(text: str) -> None:
+        with JOBS_LOCK:
+            job.lines.append(text)
+
+    password = body.password
+    try:
+        say(f"Logging in to {host} as {body.username}")
+        api = make_root_api(api_url_for(host), fingerprint, body.username, password)
+        password = None
+        options = SetupOptions(storage=body.storage, bridge_first=body.bridge_first,
+                               bridge_count=body.bridge_count, backup=backup)
+        if backup is None:
+            say("No backup server is set in ForgeRange: templates are only checked, not copied")
+        result = PracticeServerSetup(api, options, say=say).run()
+        with session_factory() as db:
+            node = _save_node(db, body, host, fingerprint, result.node, result.token_secret)
+            db.commit()
+            node_id = str(node.id)
+        say("Saved in ForgeRange as a practice server")
+        with JOBS_LOCK:
+            job.node_id = node_id
+            job.templates = {str(k): v for k, v in result.templates.items()}
+            job.state = "done"
+    except SetupError as e:
+        with JOBS_LOCK:
+            job.error = str(e)
+            job.state = "failed"
+    except Exception as e:  # noqa: BLE001 - shown to the admin, never with the password
+        with JOBS_LOCK:
+            job.error = f"Setup stopped: {e.__class__.__name__}: {str(e)[:300]}"
+            job.state = "failed"
+    finally:
+        password = None
+        body.password = ""
+
+
+@router.post("", status_code=202, dependencies=[Depends(_platform_admin)])
+def start_setup(body: SetupIn, db: Session = Depends(get_db)):
+    """Step 2: set the server up. The fingerprint is the one the admin
+    confirmed; it must still be the one the server presents."""
+    host = _host(body.ip)
+    try:
+        confirmed = normalize_fingerprint(body.fingerprint)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    try:
+        now = presented_fingerprint(host, PROXMOX_PORT)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"Could not reach {host} ({e.__class__.__name__})")
+    if now != confirmed:
+        raise HTTPException(status_code=409, detail="The server now presents a different certificate. Check it again.")
+    with JOBS_LOCK:
+        if any(j.ip == host and j.state == "running" for j in JOBS.values()):
+            raise HTTPException(status_code=409, detail="A setup of this server is already running")
+
+    saved = backup_server(db)
+    backup = None
+    if saved is not None:
+        backup = BackupServer(server=saved.server, port=saved.port, datastore=saved.datastore,
+                              username=saved.username, secret=fernet_decrypt(saved.secret_encrypted),
+                              fingerprint=saved.fingerprint)
+    job = SetupJob(id=uuid.uuid4().hex, ip=host)
+    with JOBS_LOCK:
+        JOBS[job.id] = job
+    start_thread(run_setup, (job, body, host, confirmed, backup), f"practice-setup-{host}")
+    return {"job_id": job.id}
+
+
+@router.get("/jobs/{job_id}", dependencies=[Depends(_platform_admin)])
+def setup_status(job_id: str):
+    with JOBS_LOCK:
+        job = JOBS.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="No such setup (the backend may have restarted)")
+        return {"id": job.id, "ip": job.ip, "state": job.state, "lines": list(job.lines), "error": job.error,
+                "node_id": job.node_id, "templates": dict(job.templates)}
+
+
+# -- backup server ------------------------------------------------------------------
+
+
+class BackupServerIn(BaseModel):
+    server: str
+    port: int = Field(8007, ge=1, le=65535)
+    datastore: str = Field(..., pattern=r"^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$")
+    username: str = Field(..., pattern=r"^[^\s!]+@[^\s!]+![A-Za-z0-9._-]+$")
+    secret: Optional[str] = None      # blank on an update keeps the stored one
+    fingerprint: str
+
+
+def _backup_out(saved: PracticeBackupServer | None) -> dict:
+    if saved is None:
+        return {"configured": False}
+    return {"configured": True, "server": saved.server, "port": saved.port, "datastore": saved.datastore,
+            "username": saved.username, "fingerprint": saved.fingerprint, "updated_at": saved.updated_at}
+
+
+@router.get("/backup-server", dependencies=[Depends(_platform_admin)])
+def get_backup_server(db: Session = Depends(get_db)):
+    """Never returns the secret."""
+    return _backup_out(backup_server(db))
+
+
+@router.put("/backup-server", dependencies=[Depends(_platform_admin)])
+def put_backup_server(body: BackupServerIn, db: Session = Depends(get_db)):
+    from runtime.proxmox_client import clean_token_secret
+
+    host = _host(body.server)
+    try:
+        fingerprint = normalize_fingerprint(body.fingerprint)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    saved = backup_server(db)
+    secret = clean_token_secret(body.secret or "")
+    if saved is None and not secret:
+        raise HTTPException(status_code=422, detail="The token secret is needed")
+    if saved is None:
+        saved = PracticeBackupServer(server=host, port=body.port, datastore=body.datastore, username=body.username,
+                                     secret_encrypted=fernet_encrypt(secret), fingerprint=fingerprint)
+        db.add(saved)
+    else:
+        saved.server, saved.port, saved.datastore = host, body.port, body.datastore
+        saved.username, saved.fingerprint = body.username, fingerprint
+        if secret:
+            saved.secret_encrypted = fernet_encrypt(secret)
+        saved.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    return _backup_out(saved)
+
+
+@router.delete("/backup-server", dependencies=[Depends(_platform_admin)])
+def delete_backup_server(db: Session = Depends(get_db)):
+    for saved in db.query(PracticeBackupServer).all():
+        db.delete(saved)
+    db.commit()
+    return {"configured": False}
