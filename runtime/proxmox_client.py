@@ -32,6 +32,17 @@ def is_api_token_id(username: str) -> bool:
     return "!" in (username or "")
 
 
+# Characters that come along when a token secret is copied out of a terminal
+# table (pveum prints one with box-drawing borders): spaces, tabs, | and the
+# box-drawing block U+2500-U+257F. A real secret is a UUID and has none.
+_COPY_JUNK = " \t\r\n|" + "".join(chr(c) for c in range(0x2500, 0x2580))
+
+
+def clean_token_secret(secret: str) -> str:
+    """The token secret without the border characters a copy picks up."""
+    return (secret or "").strip(_COPY_JUNK)
+
+
 class ProxmoxAPIError(RuntimeError):
     pass
 
@@ -164,7 +175,7 @@ class ProxmoxClient:
         """
         base = self._base_api_url()
         if is_api_token_id(self.node_record["username"]):
-            token = f"{self.node_record['username']}={self.password}"
+            token = f"{self.node_record['username']}={clean_token_secret(self.password)}"
             self.session.headers["Authorization"] = f"PVEAPIToken={token}"
             # One cheap call, so a bad token fails here like a bad password does.
             resp = self._send("GET", f"{base}/version", headers={"Accept": "application/json"})

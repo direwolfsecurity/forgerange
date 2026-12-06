@@ -16,6 +16,16 @@ import { Label } from "@/components/ui/label";
 import { api } from "@/lib/api";
 import type { ProxmoxNode } from "@/lib/types";
 
+// What range assets/white/practice-proxmox/setup.sh makes.
+const PRACTICE_TOKEN_ID = "forgerange@pve!practice";
+const PASSWORD_USER = "root@pam";
+
+function apiUrlFor(ip: string): string {
+  const host = ip.trim();
+  if (!host) return "";
+  return `https://${host.includes(":") ? `[${host}]` : host}:8006/api2/json`;
+}
+
 export function NodeFormDialog({
   open,
   onOpenChange,
@@ -30,7 +40,9 @@ export function NodeFormDialog({
   const [name, setName] = useState("");
   const [ip, setIp] = useState("");
   const [apiUrl, setApiUrl] = useState("");
-  const [username, setUsername] = useState("root@pam");
+  // The API URL follows the IP address until someone types in it.
+  const [apiUrlTyped, setApiUrlTyped] = useState(false);
+  const [username, setUsername] = useState(PRACTICE_TOKEN_ID);
   const [password, setPassword] = useState("");
   const [maxSessions, setMaxSessions] = useState("6");
   const [practice, setPractice] = useState(false);
@@ -49,15 +61,31 @@ export function NodeFormDialog({
     setName(editing?.name ?? "");
     setIp(editing?.ip_address ?? "");
     setApiUrl(editing?.api_url ?? "");
-    setUsername(editing?.username ?? "root@pam");
+    setApiUrlTyped(!!editing && editing.api_url !== apiUrlFor(editing.ip_address ?? ""));
+    // A new node is most often a practice server made by setup.sh.
+    setUsername(editing?.username ?? PRACTICE_TOKEN_ID);
     setMaxSessions(String(editing?.max_concurrent_sessions ?? 6));
-    setPractice(editing?.practice_labs ?? false);
+    setPractice(editing ? editing.practice_labs : true);
     setPool(editing?.practice_pool ?? "practice");
     setBridgeFirst(String(editing?.practice_bridge_first ?? 1001));
     setBridgeCount(String(editing?.practice_bridge_count ?? 20));
     setMaxLabs(String(editing?.practice_max_labs ?? 7));
     setMaxStarting(String(editing?.practice_max_starting ?? 2));
   }, [open, editing]);
+
+  function changeIp(value: string) {
+    setIp(value);
+    if (!apiUrlTyped) setApiUrl(apiUrlFor(value));
+  }
+
+  function changePractice(on: boolean) {
+    setPractice(on);
+    // Swap the default login with it, but never a username someone typed.
+    if (on && (username === PASSWORD_USER || !username.trim())) setUsername(PRACTICE_TOKEN_ID);
+    if (!on && username === PRACTICE_TOKEN_ID) setUsername(PASSWORD_USER);
+  }
+
+  const tokenLogin = username.includes("!");
 
   async function save() {
     setError(null);
@@ -140,31 +168,49 @@ export function NodeFormDialog({
         </DialogHeader>
 
         <div className="space-y-3">
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={practice} onChange={(e) => changePractice(e.target.checked)} />
+            Practice labs server
+          </label>
           <div className="space-y-1">
             <Label htmlFor="px-name">Name</Label>
             <Input id="px-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="classroom-pve1" />
           </div>
           <div className="space-y-1">
             <Label htmlFor="px-ip">IP address</Label>
-            <Input id="px-ip" value={ip} onChange={(e) => setIp(e.target.value)} placeholder="192.168.100.71" />
+            <Input id="px-ip" value={ip} onChange={(e) => changeIp(e.target.value)} placeholder="10.10.35.206" />
           </div>
           <div className="space-y-1">
             <Label htmlFor="px-url">API URL</Label>
-            <Input id="px-url" value={apiUrl} onChange={(e) => setApiUrl(e.target.value)} placeholder="https://192.168.100.71:8006/api2/json" />
+            <Input
+              id="px-url"
+              value={apiUrl}
+              onChange={(e) => {
+                setApiUrl(e.target.value);
+                setApiUrlTyped(true);
+              }}
+            />
+            <p className="text-xs text-muted-foreground">Filled in from the IP address. Change it only if Proxmox is not on port 8006.</p>
           </div>
           <div className="space-y-1">
             <Label htmlFor="px-user">Username</Label>
             <Input id="px-user" value={username} onChange={(e) => setUsername(e.target.value)} />
           </div>
           <div className="space-y-1">
-            <Label htmlFor="px-pw">Password</Label>
+            <Label htmlFor="px-pw">{tokenLogin ? "Token secret" : "Password"}</Label>
             <Input
               id="px-pw"
               type="password"
               autoComplete="new-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder={editing ? "Leave blank to keep the current password" : ""}
+              placeholder={
+                editing
+                  ? `Leave blank to keep the current ${tokenLogin ? "secret" : "password"}`
+                  : tokenLogin
+                    ? "The line setup.sh showed once"
+                    : ""
+              }
             />
           </div>
           <div className="space-y-1">
@@ -172,15 +218,11 @@ export function NodeFormDialog({
             <Input id="px-max" inputMode="numeric" value={maxSessions} onChange={(e) => setMaxSessions(e.target.value)} />
           </div>
 
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={practice} onChange={(e) => setPractice(e.target.checked)} />
-            Practice labs server
-          </label>
           {practice && (
             <div className="space-y-3 rounded-md border px-3 py-3">
               <p className="text-xs text-muted-foreground">
-                Made by the range repo&apos;s practice-proxmox setup.sh. Username: the API token id
-                (forgerange@pve!practice). Password: the token secret it showed once.
+                Made by the range repo&apos;s practice-proxmox setup.sh. The username is its API token
+                ({PRACTICE_TOKEN_ID}) and the token secret goes in the box above.
               </p>
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
