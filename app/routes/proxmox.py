@@ -1,5 +1,7 @@
 # app/routes/proxmox.py
 
+import re
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -13,6 +15,7 @@ from app.schemas.proxmox import (
     PracticeSettings,
 )
 from app.core.security import get_current_user, fernet_encrypt
+from runtime.proxmox_client import clean_token_secret, is_api_token_id
 from app.core.policies import assert_platform_admin
 from pydantic import BaseModel
 
@@ -76,10 +79,29 @@ def get_node(node_id: str, db: Session = Depends(get_db)):
 # =======================================================
 # CREATE NODE  (FIXED: FORCE STRING CONVERSION)
 # =======================================================
+_TOKEN_SECRET = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+
+def _stored_secret(username: str, password: str) -> str:
+    """With an API token id as the username, the password is the token's
+    secret: drop what a copy from a terminal table brings along, and refuse
+    anything that is not shaped like a Proxmox token secret."""
+    if not is_api_token_id(username):
+        return password
+    secret = clean_token_secret(password)
+    if not _TOKEN_SECRET.match(secret):
+        raise HTTPException(
+            status_code=422,
+            detail="That does not look like an API token secret (it looks like "
+                   "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx). Copy just the secret line that setup.sh showed.",
+        )
+    return secret
+
+
 @router.post("", response_model=ProxmoxNodeOut, status_code=201, dependencies=[Depends(_platform_admin)])
 def create_node(data: ProxmoxNodeCreate, db: Session = Depends(get_db)):
 
-    encrypted_pw = fernet_encrypt(data.password)
+    encrypted_pw = fernet_encrypt(_stored_secret(data.username, data.password))
 
     node = ProxmoxNode(
         name=data.name,
@@ -112,7 +134,8 @@ def update_node(node_id: str, data: ProxmoxNodeUpdate, db: Session = Depends(get
 
     # Encrypt password if updated
     if "password" in update_data:
-        update_data["password_encrypted"] = fernet_encrypt(update_data.pop("password"))
+        username = update_data.get("username", node.username)
+        update_data["password_encrypted"] = fernet_encrypt(_stored_secret(username, update_data.pop("password")))
 
     # FIX: Convert IPvAnyAddress and AnyHttpUrl → strings
     if "ip_address" in update_data:

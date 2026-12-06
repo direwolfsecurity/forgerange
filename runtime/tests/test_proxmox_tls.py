@@ -21,6 +21,7 @@ from runtime.proxmox_client import (
     ProxmoxClient,
     ProxmoxTLSMismatch,
     ProxmoxUnreachable,
+    clean_token_secret,
     is_api_token_id,
 )
 from runtime.proxmox_tls import (
@@ -255,3 +256,17 @@ def test_password_login_keeps_the_cookie_for_the_console(pve):
     client.auth = client._login()
     assert client.websocket_auth_headers() == {"Cookie": "PVEAuthCookie=T"}
     assert client._headers(include_csrf=True)["CSRFPreventionToken"] == "C"
+
+
+def test_a_secret_copied_with_table_borders_still_logs_in(pve):
+    # pveum's table output puts a box-drawing border around the secret.
+    url, fp, server = pve
+    client = _client(url, fp, username=TOKEN_ID)
+    client.password = "│ pw   │"
+    assert client._login().api_token == "forgerange@pve!practice=pw"
+
+
+def test_clean_token_secret():
+    assert clean_token_secret(" │ 0f1e2d3c-1111-2222-3333-444455556666 │\n") == "0f1e2d3c-1111-2222-3333-444455556666"
+    assert clean_token_secret("| abc |") == "abc"
+    assert clean_token_secret("") == ""

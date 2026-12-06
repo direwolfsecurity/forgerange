@@ -158,6 +158,10 @@ def db():
 
 @pytest.fixture
 def world(db, auth_as):
+    # Only this test's practice servers count (rolled back at the end).
+    db.query(ProxmoxNode).update({ProxmoxNode.practice_labs: False})
+    db.query(PracticeRun).filter(PracticeRun.state.in_(("queued", "starting", "running", "stopping"))).update(
+        {PracticeRun.state: "stopped"}, synchronize_session=False)
     org = make_org(db)
     student = make_user(db, RoleType.player, org)
     auth_as(student)
