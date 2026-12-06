@@ -8,7 +8,10 @@ import { canManageInfrastructure } from "@/lib/capabilities/infrastructure";
 import type { ProxmoxNode } from "@/lib/types";
 
 import { Button } from "@/components/ui/button";
-import { Plus, Edit2, Trash2, Plug, ShieldCheck, ShieldOff } from "lucide-react";
+import { Plus, Edit2, Trash2, Plug, ShieldCheck, ShieldOff, Wand2 } from "lucide-react";
+import type { BackupServerInfo } from "@/lib/api/practiceServers";
+import { PracticeSetupDialog } from "./_components/PracticeSetupDialog";
+import { BackupServerPanel } from "./_components/BackupServerPanel";
 import { NodeFormDialog } from "./_components/NodeFormDialog";
 import { LiveInventory } from "./_components/LiveInventory";
 import { ProvisioningLog } from "./_components/ProvisioningLog";
@@ -41,6 +44,8 @@ export default function ProxmoxNodesPage() {
   } | null>(null);
 
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [backup, setBackup] = useState<BackupServerInfo | null>(null);
   const [editing, setEditing] = useState<ProxmoxNode | null>(null);
 
   const load = useCallback(async () => {
@@ -162,15 +167,22 @@ export default function ProxmoxNodesPage() {
             capacity is the number of sessions a node runs at once.
           </p>
         </div>
-        <Button
-          onClick={() => {
-            setEditing(null);
-            setDialogOpen(true);
-          }}
-        >
-          <Plus className="w-4 h-4 mr-1" />
-          Add node
-        </Button>
+        <div className="flex gap-2">
+          <Button onClick={() => setSetupOpen(true)}>
+            <Wand2 className="w-4 h-4 mr-1" />
+            Set up a practice server
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => {
+              setEditing(null);
+              setDialogOpen(true);
+            }}
+          >
+            <Plus className="w-4 h-4 mr-1" />
+            Add node
+          </Button>
+        </div>
       </div>
 
       {error && (
@@ -319,6 +331,9 @@ export default function ProxmoxNodesPage() {
         </table>
       </div>
 
+      <h2 className="text-xl font-semibold pt-4">Practice templates backup server</h2>
+      <BackupServerPanel onChange={setBackup} />
+
       <h2 className="text-xl font-semibold pt-4">Background services</h2>
       <ServicesPanel />
 
@@ -333,6 +348,13 @@ export default function ProxmoxNodesPage() {
 
       <h2 className="text-xl font-semibold pt-4">Provisioning log</h2>
       <ProvisioningLog />
+
+      <PracticeSetupDialog
+        open={setupOpen}
+        onOpenChange={setSetupOpen}
+        onDone={load}
+        backupConfigured={!!backup?.configured}
+      />
 
       <NodeFormDialog
         open={dialogOpen}

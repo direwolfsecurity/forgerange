@@ -1,0 +1,59 @@
+// lib/api/practiceServers.ts
+//
+// Admin -> Proxmox: set up a practice server with the root password typed once
+// (app/routes/practice_servers.py), and the backup server that carries the lab
+// templates between practice servers.
+
+import { get, post, put, del } from "./client";
+
+export interface SetupJob {
+  id: string;
+  ip: string;
+  state: "running" | "done" | "failed";
+  lines: string[];
+  error: string | null;
+  node_id: string | null;
+  templates: Record<string, "here" | "restored" | "missing">;
+}
+
+export interface BackupServerInfo {
+  configured: boolean;
+  server?: string;
+  port?: number;
+  datastore?: string;
+  username?: string;
+  fingerprint?: string;
+  updated_at?: string;
+}
+
+export interface PracticeSetupBody {
+  ip: string;
+  name?: string;
+  username: string;
+  password: string;
+  fingerprint: string;
+}
+
+export interface BackupServerBody {
+  server: string;
+  port: number;
+  datastore: string;
+  username: string;
+  secret?: string;
+  fingerprint: string;
+}
+
+export const practiceServersApi = {
+  readFingerprint: (ip: string, port = 8006) =>
+    post<{ ip: string; port: number }, { fingerprint: string; api_url: string }>(
+      "/api/practice-servers/fingerprint",
+      { ip, port },
+    ),
+  startPracticeSetup: (body: PracticeSetupBody) =>
+    post<PracticeSetupBody, { job_id: string }>("/api/practice-servers", body),
+  getPracticeSetup: (jobId: string) => get<SetupJob>(`/api/practice-servers/jobs/${jobId}`),
+  getBackupServer: () => get<BackupServerInfo>("/api/practice-servers/backup-server"),
+  saveBackupServer: (body: BackupServerBody) =>
+    put<BackupServerBody, BackupServerInfo>("/api/practice-servers/backup-server", body),
+  removeBackupServer: () => del<BackupServerInfo>("/api/practice-servers/backup-server"),
+};

@@ -206,6 +206,18 @@ and removes it on Stop or at `expires_at`. Answering and scoring are the next st
 * POST `/api/practice/runs/{run_id}/stop` — Stop: the machines are destroyed
 * WebSocket `/api/practice/runs/{run_id}/console/socket` — the run's Kali screen (noVNC), own running run only
 
+Practice servers (`app/routes/practice_servers.py`, migration `026_practice_backup_server.sql`). **Authorization:**
+platform admin only.
+
+* POST `/api/practice-servers/fingerprint` — body `{"ip", "port"}`: the certificate the server presents now
+* POST `/api/practice-servers` — body `{"ip", "name"?, "username", "password", "fingerprint", ...}`: set the
+  server up over the Proxmox API with that login, once (never stored); 202 `{"job_id"}`; 409 if the certificate
+  changed. Pool, bridges, role, user, ACLs, a new API token kept by ForgeRange, the backup server as storage,
+  templates backed up or restored; saves it as a practice node
+* GET `/api/practice-servers/jobs/{job_id}` — progress lines, `state` (running, done, failed), error, node id
+* GET / PUT / DELETE `/api/practice-servers/backup-server` — the Proxmox Backup Server for the templates
+  (`server`, `port`, `datastore`, `username` = PBS token id, `secret`, `fingerprint`); GET never returns the secret
+
 ## 5e. Learn: Content library, flash cards, progress
 
 Browser activities from the learn repo (`FORGERANGE_LEARN_REPO`, default
