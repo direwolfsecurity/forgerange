@@ -21,6 +21,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import secrets
+import threading
+import time
+from dataclasses import dataclass
 from urllib.parse import quote
 from uuid import UUID
 
@@ -119,22 +123,86 @@ async def console_socket(
     await relay_console(websocket, node_id=node_id, vmid=vmid, label=f"session {session_id}")
 
 
-async def relay_console(websocket: WebSocket, *, node_id, vmid: int, label: str) -> None:
-    """Open the VM's Proxmox console with this app's stored login (a password
-    or an API token) and pipe it to the student's browser. Also used by the
-    Practice lab console (app/routes/practice.py)."""
+# --- One-time console tickets -----------------------------------------------
+#
+# Proxmox's console asks for a VNC password once the socket is open. The
+# browser's noVNC must answer it, so it needs that password BEFORE it opens
+# the socket. mint_console() asks Proxmox for a console (a ticket plus a
+# one-time random password), keeps the ticket here for a minute, and hands
+# back an id and the password. The socket then takes the id (once only) and
+# opens the console that was minted. One backend process (uvicorn without
+# --workers), so a plain dict is enough.
+
+CONSOLE_TICKET_SECONDS = 60
+
+
+@dataclass
+class PendingConsole:
+    owner: str
+    node_id: str
+    node_hostname: str
+    vmid: int
+    port: str
+    ticket: str
+    expires: float
+
+
+_pending: dict[str, PendingConsole] = {}
+_pending_lock = threading.Lock()
+
+
+def mint_console(*, node_id, vmid: int, owner: str) -> tuple[str, str]:
+    """Ask Proxmox for a console of this VM. Returns (ticket_id, vnc_password).
+    `owner` is whatever the socket must match later (e.g. "practice:<run>:<user>")."""
     proxmox = ProxmoxClient(str(node_id))
     node_hostname = proxmox.discover_node_hostname()
+    data = proxmox.get_console_ticket(vmid, node_hostname=node_hostname, generate_password=True)
+    password = str(data.get("password") or data["ticket"])
+    ticket_id = secrets.token_urlsafe(24)
+    now = time.monotonic()
+    with _pending_lock:
+        for key in [k for k, p in _pending.items() if p.expires < now]:
+            del _pending[key]
+        _pending[ticket_id] = PendingConsole(
+            owner=owner, node_id=str(node_id), node_hostname=node_hostname, vmid=int(vmid),
+            port=str(data["port"]), ticket=str(data["ticket"]), expires=now + CONSOLE_TICKET_SECONDS,
+        )
+    return ticket_id, password
 
-    # Fresh ticket every connection — never cached.
-    ticket_data = proxmox.get_console_ticket(vmid, node_hostname=node_hostname)
 
-    await websocket.accept()
+def take_console(ticket_id: str | None, *, owner: str) -> PendingConsole | None:
+    """The minted console for this id, once only, only for its owner, only in time."""
+    if not ticket_id:
+        return None
+    with _pending_lock:
+        pending = _pending.pop(ticket_id, None)
+    if pending is None or pending.owner != owner or pending.expires < time.monotonic():
+        return None
+    return pending
+
+
+async def relay_console(
+    websocket: WebSocket, *, node_id, vmid: int, label: str, minted: PendingConsole | None = None
+) -> None:
+    """Open the VM's Proxmox console with this app's stored login (a password
+    or an API token) and pipe it to the student's browser. Also used by the
+    Practice lab console (app/routes/practice.py), which passes a console
+    already minted by mint_console() so the browser knows its VNC password."""
+    proxmox = ProxmoxClient(str(node_id))
+    if minted is not None:
+        node_hostname, port, ticket = minted.node_hostname, minted.port, minted.ticket
+    else:
+        node_hostname = proxmox.discover_node_hostname()
+        # Fresh ticket every connection — never cached.
+        ticket_data = proxmox.get_console_ticket(vmid, node_hostname=node_hostname)
+        port, ticket = ticket_data["port"], ticket_data["ticket"]
+
+    await websocket.accept(subprotocol="binary" if "binary" in websocket.scope.get("subprotocols", []) else None)
 
     upstream_url = (
         f"wss://{proxmox.ssh_host}:8006"
         f"/api2/json/nodes/{node_hostname}/qemu/{vmid}/vncwebsocket"
-        f"?port={ticket_data['port']}&vncticket={quote(str(ticket_data['ticket']), safe='')}"
+        f"?port={port}&vncticket={quote(str(ticket), safe='')}"
     )
 
     try:

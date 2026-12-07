@@ -22,9 +22,10 @@ from app.core.security import get_current_user
 from app.db import SessionLocal, get_db
 from app.models.learn import ContentPack
 from app.models.practice import PracticeRun
-from app.routes.console_proxy import _get_current_user_ws, relay_console
+from app.routes.console_proxy import _get_current_user_ws, mint_console, relay_console, take_console
+from runtime.proxmox_client import ProxmoxAPIError
 from app.schemas.practice import (
-    LevelOut, PracticeLabDetailOut, PracticeLabOut, RunOut, RunStartIn,
+    ConsoleTicketOut, LevelOut, PracticeLabDetailOut, PracticeLabOut, RunOut, RunStartIn,
 )
 from app.services.practice.lab import LEVEL_NAMES, LEVELS, render_for_player
 from app.services.practice.runs import (
@@ -140,12 +141,44 @@ def stop(run_id: UUID, db: Session = Depends(get_db), user=Depends(get_current_u
     return run_view(db, run)
 
 
+def _attacker_vmid(run: PracticeRun) -> Optional[int]:
+    attacker = next((m["id"] for m in run.plan.get("machines") or [] if m.get("role") == "attacker"), None)
+    vmid = (run.vmids or {}).get(attacker) if attacker else None
+    return int(vmid) if vmid is not None else None
+
+
+def _console_owner(run_id: UUID, user_id) -> str:
+    return f"practice:{run_id}:{user_id}"
+
+
+@router.post("/runs/{run_id}/console", response_model=ConsoleTicketOut)
+def open_console(run_id: UUID, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Step 1 of the Kali screen: ask Proxmox for a console and give the browser
+    its one-time VNC password and the socket to open (within a minute, once).
+    Only the run's own student, only while it runs, only the attacker machine:
+    targets are reached from Kali, like a real test."""
+    run = _own_run(db, run_id, user)
+    if run.state != "running" or run.node_id is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "This lab is not running.")
+    vmid = _attacker_vmid(run)
+    if vmid is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "This lab has no Kali machine.")
+    try:
+        ticket_id, password = mint_console(node_id=run.node_id, vmid=vmid, owner=_console_owner(run.id, user.id))
+    except ProxmoxAPIError as exc:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"The practice server refused the console: {exc}")
+    return ConsoleTicketOut(
+        ws_path=f"/api/practice/runs/{run_id}/console/socket?ticket={ticket_id}", password=password,
+    )
+
+
 @router.websocket("/runs/{run_id}/console/socket")
-async def console(websocket: WebSocket, run_id: UUID) -> None:
-    """The student's Kali screen (noVNC). Only the run's own student, only while it runs,
-    and only the attacker machine: targets are reached from Kali, like a real test.
-    The database session is closed before the relay starts: a console can stay
-    open for an hour, and a class of them must not hold the connection pool."""
+async def console(websocket: WebSocket, run_id: UUID, ticket: Optional[str] = None) -> None:
+    """Step 2: the console itself (noVNC), relayed through this app. Needs the
+    ticket from step 1. The database session is closed before the relay
+    starts: a console can stay open for an hour, and a class of them must not
+    hold the connection pool."""
+    minted = None
     with SessionLocal() as db:
         user = _get_current_user_ws(websocket, db)
         run = db.get(PracticeRun, run_id) if user is not None else None
@@ -156,13 +189,11 @@ async def console(websocket: WebSocket, run_id: UUID) -> None:
         elif run.state != "running" or run.node_id is None:
             code = 4409
         else:
-            code = 0
-            attacker = next((m["id"] for m in run.plan.get("machines") or [] if m.get("role") == "attacker"), None)
-            vmid = (run.vmids or {}).get(attacker) if attacker else None
+            minted = take_console(ticket, owner=_console_owner(run.id, user.id))
+            vmid = _attacker_vmid(run)
             node_id = run.node_id
-            if vmid is None:
-                code = 4404
+            code = 0 if minted is not None and minted.vmid == vmid else 4403
     if code:
         await websocket.close(code=code)
         return
-    await relay_console(websocket, node_id=node_id, vmid=int(vmid), label=f"practice run {run_id}")
+    await relay_console(websocket, node_id=node_id, vmid=minted.vmid, label=f"practice run {run_id}", minted=minted)
