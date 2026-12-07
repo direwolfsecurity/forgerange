@@ -12,6 +12,7 @@ import { Plus, Edit2, Trash2, Plug, ShieldCheck, ShieldOff, Wand2 } from "lucide
 import type { BackupServerInfo } from "@/lib/api/practiceServers";
 import { PracticeSetupDialog } from "./_components/PracticeSetupDialog";
 import { BackupServerPanel } from "./_components/BackupServerPanel";
+import { PracticeLabsPanel } from "./_components/PracticeLabsPanel";
 import { NodeFormDialog } from "./_components/NodeFormDialog";
 import { LiveInventory } from "./_components/LiveInventory";
 import { ProvisioningLog } from "./_components/ProvisioningLog";
@@ -330,6 +331,9 @@ export default function ProxmoxNodesPage() {
           </tbody>
         </table>
       </div>
+
+      <h2 className="text-xl font-semibold pt-4">Practice labs</h2>
+      <PracticeLabsPanel />
 
       <h2 className="text-xl font-semibold pt-4">Practice templates backup server</h2>
       <BackupServerPanel onChange={setBackup} />

@@ -40,6 +40,7 @@ LOG = logging.getLogger("practice_worker")
 
 BUSY_STATES = ("starting", "running", "stopping")
 RECONCILE_EVERY_S = 300
+TEMPLATE_CHECK_S = 60      # how long a server's list of templates is trusted
 FRIENDLY_FAILURE = "The lab could not start."
 
 
@@ -72,6 +73,9 @@ class PracticeWorker:
         self.in_flight: dict[UUID, Future] = {}
         self.lock = threading.Lock()
         self.last_reconcile = 0.0
+        # node id -> (when read, template names on it, or None when it could not be read)
+        self._templates: dict[UUID, tuple[float, set[str] | None]] = {}
+        self.not_ready_warned: set[tuple[UUID, frozenset[str]]] = set()
 
     # -- one pass ---------------------------------------------------------------
 
@@ -129,9 +133,13 @@ class PracticeWorker:
                       .order_by(PracticeRun.created_at.asc())
                       .with_for_update(skip_locked=True).all())
             for run in queued:
-                spot = self._free_spot(db, nodes)
+                needed = {m.get("template") for m in (run.plan or {}).get("machines") or [] if m.get("template")}
+                ready = [n for n in nodes if self._has_templates(n, needed)]
+                spot = self._free_spot(db, ready)
                 if spot is None:
-                    break
+                    # Wait in the queue: a lab that needs templates no server has
+                    # must not hold up a different lab behind it.
+                    continue
                 node, bridge = spot
                 run.state = "starting"
                 run.node_id = node.id
@@ -142,6 +150,41 @@ class PracticeWorker:
                 claimed.append(run.id)
             db.commit()
         return claimed
+
+    def templates_on(self, node_id: UUID) -> set[str] | None:
+        """Template names on a practice server (read at most once a minute).
+        None when the server cannot be read right now."""
+        cached = self._templates.get(node_id)
+        if cached is not None and time.monotonic() - cached[0] < TEMPLATE_CHECK_S:
+            return cached[1]
+        names: set[str] | None
+        try:
+            pve = self.pve_factory(node_id)
+            vms = pve.list_vms(node_hostname=pve.discover_node_hostname())
+            names = {str(vm.get("name")) for vm in vms if vm.get("template")}
+        except Exception as e:  # noqa: BLE001 - an unreachable server just gets no labs
+            LOG.warning("practice server %s cannot be read: %s", node_id, e)
+            names = None
+        self._templates[node_id] = (time.monotonic(), names)
+        return names
+
+    def _has_templates(self, node: ProxmoxNode, needed: set[str]) -> bool:
+        """Only send a lab to a server that has every template it is built from.
+        A server added but not given its templates yet gets no labs, instead of
+        failing every student sent to it."""
+        names = self.templates_on(node.id)
+        if names is None:
+            return False
+        missing = needed - names
+        if missing:
+            key = (node.id, frozenset(missing))
+            if key not in self.not_ready_warned:
+                self.not_ready_warned.add(key)
+                LOG.warning("practice server %s (%s) gets no labs: templates %s are not on it "
+                            "(Admin > Proxmox > Set up a practice server restores them from the backup server)",
+                            node.name, node.id, ", ".join(sorted(missing)))
+            return False
+        return True
 
     def _free_spot(self, db: Session, nodes: list[ProxmoxNode]) -> tuple[ProxmoxNode, str] | None:
         best: tuple[int, ProxmoxNode, str] | None = None

@@ -270,3 +270,21 @@ def test_clean_token_secret():
     assert clean_token_secret(" │ 0f1e2d3c-1111-2222-3333-444455556666 │\n") == "0f1e2d3c-1111-2222-3333-444455556666"
     assert clean_token_secret("| abc |") == "abc"
     assert clean_token_secret("") == ""
+
+
+def test_config_changes_wait_for_their_proxmox_task():
+    """POST config is asynchronous on Proxmox: the change runs as a task that
+    holds the VM's lock, so a lab must not start the VM before it ends."""
+    from runtime.proxmox_client import ProxmoxClient
+
+    client = ProxmoxClient.__new__(ProxmoxClient)
+    waited = []
+    client._node = lambda node_hostname: "pve"
+    client._post = lambda path, data=None: "UPID:pve:0001:task"
+    client.wait_for_task = lambda upid, **kw: waited.append(upid)
+    client.set_vm_net_bridge(110020, bridge_name="vmbr1002", node_hostname="pve", wait_after_s=0)
+    assert waited == ["UPID:pve:0001:task"]
+
+    client._post = lambda path, data=None: None     # older answer: no task
+    client.set_vm_cloudinit_ipconfig(110020, ip_address="10.13.13.10", prefix=24, node_hostname="pve", wait_after_s=0)
+    assert waited == ["UPID:pve:0001:task"]

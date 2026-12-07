@@ -273,7 +273,7 @@ def test_time_up_removes_the_lab(client, db, world):
     assert [vm for vm in world["pves"][node.id].vms if vm >= 100000] == []
 
 
-def test_a_failed_start_cleans_up_and_tells_the_student_plainly(client, db, world):
+def test_a_failed_start_cleans_up_and_tells_the_student_plainly(client, db, world, auth_as):
     node = make_node(db)
     world["pves"][node.id] = FakePve(fail_on="start")
     pack = make_lab(db)
@@ -286,6 +286,16 @@ def test_a_failed_start_cleans_up_and_tells_the_student_plainly(client, db, worl
     view = client.get(f"/api/practice/runs/{run_id}").json()
     assert view["failed"] and view["progress"] == "The lab could not start."
     assert "memory" not in str(view)
+
+    # The teacher sees the real reason in Admin > Proxmox; students may not.
+    assert client.get("/api/practice-servers/labs").status_code == 403
+    admin = make_user(db, RoleType.super_admin, world["org"])
+    auth_as(admin)
+    rows = client.get("/api/practice-servers/labs").json()
+    row = next(r for r in rows if r["id"] == run_id)
+    assert row["failed"] and row["state"] == "error" and "out of memory" in row["error"]
+    assert row["handle"] == world["student"].username and row["server"] == node.name
+    assert row["bridge"] == "vmbr1001" and row["lab"] == "Pop the box"
 
 
 def test_stop_while_queued_and_while_starting(client, db, world):
@@ -400,3 +410,33 @@ def test_a_student_sees_only_their_own_runs(client, db, world, auth_as):
     assert client.get(f"/api/practice/runs/{run_id}").status_code == 404
     assert client.post(f"/api/practice/runs/{run_id}/stop").status_code == 404
     assert client.get("/api/practice/runs/current").json() is None
+
+
+def test_a_server_without_the_templates_gets_no_labs(client, db, world, auth_as):
+    """A practice server added but not given its templates yet must not fail
+    the students sent to it: labs go to the servers that can build them."""
+    ready = make_node(db, name="pve-ready", practice_max_labs=1)
+    bare = make_node(db, name="pve-bare", ip_address="192.0.2.210", api_url="https://192.0.2.210:8006/api2/json")
+    world["pves"][bare.id] = FakePve()
+    world["pves"][bare.id].vms = {}
+    pack = make_lab(db)
+
+    first = play(client, pack).json()["id"]
+    world["worker"].run_once(wait=True)
+    run = db.get(PracticeRun, UUID(first))
+    assert run.state == "running" and run.node_id == ready.id
+
+    # The ready server is full, the bare one is empty: the next student waits, not fails.
+    other = make_user(db, RoleType.player, world["org"])
+    auth_as(other)
+    second = play(client, pack).json()["id"]
+    world["worker"].run_once(wait=True)
+    assert db.get(PracticeRun, UUID(second)).state == "queued"
+    assert world["pves"][bare.id].calls == []
+
+    # Once the templates are restored there (and the minute is up), it gets labs.
+    world["pves"][bare.id] = FakePve()
+    world["worker"]._templates.clear()
+    world["worker"].run_once(wait=True)
+    run = db.get(PracticeRun, UUID(second))
+    assert run.state == "running" and run.node_id == bare.id

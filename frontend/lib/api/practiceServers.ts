@@ -43,7 +43,25 @@ export interface BackupServerBody {
   fingerprint: string;
 }
 
+export interface PracticeLabRow {
+  id: string;
+  handle: string;
+  lab: string;
+  level: number;
+  state: "queued" | "starting" | "running" | "stopping" | "stopped" | "error";
+  failed: boolean;
+  server: string | null;
+  node_id: string | null;
+  bridge: string | null;
+  progress: string;
+  error: string | null;
+  created_at: string;
+  ready_at: string | null;
+  stopped_at: string | null;
+}
+
 export const practiceServersApi = {
+  listRecentPracticeLabs: () => get<PracticeLabRow[]>("/api/practice-servers/labs"),
   readFingerprint: (ip: string, port = 8006) =>
     post<{ ip: string; port: number }, { fingerprint: string; api_url: string }>(
       "/api/practice-servers/fingerprint",

@@ -218,6 +218,7 @@ platform admin only.
 * GET `/api/practice-servers/jobs/{job_id}` — progress lines, `state` (running, done, failed), error, node id
 * GET / PUT / DELETE `/api/practice-servers/backup-server` — the Proxmox Backup Server for the templates
   (`server`, `port`, `datastore`, `username` = PBS token id, `secret`, `fingerprint`); GET never returns the secret
+* GET `/api/practice-servers/labs` — labs going now plus the last 12 hours (newest first, at most 100): handle, lab, level, state, `failed`, server, bridge, progress and the real `error` students never see
 
 ## 5e. Learn: Content library, flash cards, progress
 

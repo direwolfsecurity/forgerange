@@ -16,7 +16,7 @@ import ipaddress
 import threading
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -26,8 +26,8 @@ from sqlalchemy.orm import Session
 from app.core.policies import assert_platform_admin
 from app.core.security import fernet_decrypt, fernet_encrypt, get_current_user
 from app.db import SessionLocal, get_db
-from app.models import ProxmoxNode
-from app.models.practice import PracticeBackupServer
+from app.models import ProxmoxNode, User
+from app.models.practice import PracticeBackupServer, PracticeRun
 from app.services.practice.server_setup import (
     TOKEN_ID, BackupServer, PracticeServerSetup, ProxmoxRootApi, SetupError, SetupOptions,
 )
@@ -290,3 +290,35 @@ def delete_backup_server(db: Session = Depends(get_db)):
         db.delete(saved)
     db.commit()
     return {"configured": False}
+
+
+# -- What the practice servers are doing --------------------------------------
+#
+# Students only ever see "The lab could not start." The real reason is on the
+# run (practice_runs.error); this shows it to the teacher, with the lab, the
+# student's handle and which server and bridge it was on.
+
+RECENT_HOURS = 12
+
+
+@router.get("/labs", dependencies=[Depends(_platform_admin)])
+def recent_labs(db: Session = Depends(get_db)):
+    """Labs that are going now, plus the last RECENT_HOURS hours of finished ones (newest first)."""
+    since = datetime.now(timezone.utc) - timedelta(hours=RECENT_HOURS)
+    rows = (db.query(PracticeRun, User.username, ProxmoxNode.name)
+            .join(User, User.id == PracticeRun.user_id)
+            .outerjoin(ProxmoxNode, ProxmoxNode.id == PracticeRun.node_id)
+            .filter((PracticeRun.state.in_(("queued", "starting", "running", "stopping")))
+                    | (PracticeRun.created_at >= since))
+            .order_by(PracticeRun.created_at.desc())
+            .limit(100).all())
+    return [
+        {
+            "id": str(run.id), "handle": handle, "lab": run.title, "level": run.level,
+            "state": run.state, "failed": run.stop_reason in ("failed", "worker"),
+            "server": server, "node_id": str(run.node_id) if run.node_id else None, "bridge": run.bridge,
+            "progress": run.progress, "error": run.error,
+            "created_at": run.created_at, "ready_at": run.ready_at, "stopped_at": run.stopped_at,
+        }
+        for run, handle, server in rows
+    ]

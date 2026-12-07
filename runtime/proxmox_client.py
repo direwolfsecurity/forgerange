@@ -845,7 +845,14 @@ class ProxmoxClient:
         if not payload:
             return
 
-        self._post(f"nodes/{node}/qemu/{vmid}/config", data=payload)
+        upid = self._post(f"nodes/{node}/qemu/{vmid}/config", data=payload)
+
+        # POST config is Proxmox's asynchronous form: it answers with a task
+        # and makes the change in the background, holding the VM's lock. Wait
+        # for it, or the next change or the start can find the VM locked, or
+        # boot it before cloud-init has its address.
+        if isinstance(upid, str) and upid.startswith("UPID:"):
+            self.wait_for_task(upid, node_hostname=node, timeout_s=120)
 
         if wait_after_s > 0:
             time.sleep(wait_after_s)
