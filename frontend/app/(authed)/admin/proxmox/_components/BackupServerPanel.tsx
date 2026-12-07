@@ -13,7 +13,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api } from "@/lib/api";
-import type { BackupServerInfo } from "@/lib/api/practiceServers";
+import type { BackupServerInfo, BackupServerLook } from "@/lib/api/practiceServers";
+
+const NEW = "__new__";
+
+function size(bytes: number): string {
+  const gb = bytes / 1024 ** 3;
+  return gb >= 1000 ? `${(gb / 1024).toFixed(1)} TB` : `${Math.round(gb)} GB`;
+}
 
 export function BackupServerPanel({ onChange }: { onChange: (info: BackupServerInfo) => void }) {
   const [info, setInfo] = useState<BackupServerInfo | null>(null);
@@ -28,6 +35,12 @@ export function BackupServerPanel({ onChange }: { onChange: (info: BackupServerI
   const [fingerprint, setFingerprint] = useState("");
   const [busy, setBusy] = useState(false);
   const [lines, setLines] = useState<string[]>([]);
+  const [look, setLook] = useState<BackupServerLook | null>(null);
+  const [choice, setChoice] = useState("");           // a datastore name, or NEW
+  const [newName, setNewName] = useState("forgerange");
+  const [newKind, setNewKind] = useState<"folder" | "disk">("folder");
+  const [newPath, setNewPath] = useState("");
+  const [newDisk, setNewDisk] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -54,6 +67,12 @@ export function BackupServerPanel({ onChange }: { onChange: (info: BackupServerI
     setSecret("");
     setFingerprint("");
     setLines([]);
+    setLook(null);
+    setChoice("");
+    setNewName("forgerange");
+    setNewKind("folder");
+    setNewPath("");
+    setNewDisk("");
     setError(null);
     setMode(next);
   }
@@ -67,17 +86,43 @@ export function BackupServerPanel({ onChange }: { onChange: (info: BackupServerI
     }
   }
 
+  function login() {
+    return { ip: server.trim(), port: Number(port), username: rootUser.trim(), password, fingerprint };
+  }
+
+  async function lookAtServer() {
+    setError(null);
+    setBusy(true);
+    try {
+      const found = await api.inspectBackupServer(login());
+      setLook(found);
+      // One datastore: use it. None: make one. More: let the admin pick.
+      setChoice(found.datastores.length === 1 ? found.datastores[0] : found.datastores.length === 0 ? NEW : "");
+      if (found.disks.length > 0) setNewDisk(found.disks[0].name);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not log in to the backup server");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function connect() {
     setError(null);
     setBusy(true);
     try {
+      const making = choice === NEW;
       const result = await api.connectBackupServer({
-        ip: server.trim(),
-        port: Number(port),
-        username: rootUser.trim(),
-        password,
-        fingerprint,
-        ...(datastore.trim() ? { datastore: datastore.trim() } : {}),
+        ...login(),
+        ...(making
+          ? {
+              create: {
+                name: newName.trim(),
+                kind: newKind,
+                ...(newKind === "folder" && newPath.trim() ? { path: newPath.trim() } : {}),
+                ...(newKind === "disk" ? { disk: newDisk } : {}),
+              },
+            }
+          : { datastore: choice }),
       });
       setPassword("");
       setLines(result.lines);
@@ -163,8 +208,8 @@ export function BackupServerPanel({ onChange }: { onChange: (info: BackupServerI
       {mode === "connect" && (
         <div className="space-y-3">
           <p className="text-xs text-muted-foreground">
-            Type the backup server&apos;s root login once. ForgeRange makes its own user and API token there, lets it back up
-            and restore on the datastore, and keeps the token secret. The password is not stored.
+            Type the backup server&apos;s root login once. ForgeRange looks at it, makes a datastore if you want one, makes its
+            own user and API token there, and keeps the token secret. The password is not stored.
           </p>
           <div className="grid grid-cols-2 gap-3">
             {addressFields}
@@ -176,20 +221,100 @@ export function BackupServerPanel({ onChange }: { onChange: (info: BackupServerI
               <Label htmlFor="pbs-pw">Password</Label>
               <Input id="pbs-pw" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
             </div>
-            <div className="col-span-2 space-y-1">
-              <Label htmlFor="pbs-store">Datastore</Label>
-              <Input id="pbs-store" value={datastore} onChange={(e) => setDatastore(e.target.value)} placeholder="Leave blank if it has only one" />
-            </div>
           </div>
           {certificate}
-          <div className="flex gap-2">
-            <Button size="sm" disabled={!fingerprint || !password || busy} onClick={() => void connect()}>
-              {busy ? "Connecting…" : "The certificate matches: connect"}
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => setMode("view")}>
-              Cancel
-            </Button>
-          </div>
+          {!look ? (
+            <div className="flex gap-2">
+              <Button size="sm" disabled={!fingerprint || !password || busy} onClick={() => void lookAtServer()}>
+                {busy ? "Logging in…" : "The certificate matches: log in"}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setMode("view")}>
+                Cancel
+              </Button>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <fieldset className="space-y-2">
+                <legend className="font-medium">Datastore (where the template backups go)</legend>
+                {look.datastores.map((store) => (
+                  <label key={store} className="flex items-center gap-2">
+                    <input type="radio" name="pbs-choice" checked={choice === store} onChange={() => setChoice(store)} />
+                    Use <span className="font-mono">{store}</span>
+                  </label>
+                ))}
+                <label className="flex items-center gap-2">
+                  <input type="radio" name="pbs-choice" checked={choice === NEW} onChange={() => setChoice(NEW)} />
+                  Make a new datastore
+                </label>
+              </fieldset>
+
+              {choice === NEW && (
+                <div className="space-y-3 rounded-md border px-3 py-3">
+                  <div className="space-y-1">
+                    <Label htmlFor="pbs-new-name">Name</Label>
+                    <Input id="pbs-new-name" value={newName} onChange={(e) => setNewName(e.target.value)} />
+                  </div>
+                  <label className="flex items-start gap-2">
+                    <input type="radio" name="pbs-kind" checked={newKind === "folder"} onChange={() => setNewKind("folder")} className="mt-1" />
+                    <span>
+                      A folder on a disk it already uses
+                      <span className="block text-xs text-muted-foreground">Nothing is erased. Fine for templates.</span>
+                    </span>
+                  </label>
+                  {newKind === "folder" && (
+                    <div className="space-y-1 pl-6">
+                      <Label htmlFor="pbs-new-path">Folder</Label>
+                      <Input
+                        id="pbs-new-path"
+                        value={newPath}
+                        onChange={(e) => setNewPath(e.target.value)}
+                        placeholder={`/mnt/datastore/${newName.trim() || "forgerange"}`}
+                      />
+                    </div>
+                  )}
+                  <label className="flex items-start gap-2">
+                    <input
+                      type="radio"
+                      name="pbs-kind"
+                      disabled={look.disks.length === 0}
+                      checked={newKind === "disk"}
+                      onChange={() => setNewKind("disk")}
+                      className="mt-1"
+                    />
+                    <span className={look.disks.length === 0 ? "text-muted-foreground" : ""}>
+                      A whole empty disk
+                      <span className="block text-xs text-muted-foreground">
+                        {look.disks.length === 0
+                          ? "This server has no empty disk."
+                          : "ForgeRange formats it (ext4) and mounts it. Only disks with nothing on them are listed."}
+                      </span>
+                    </span>
+                  </label>
+                  {newKind === "disk" && (
+                    <div className="space-y-1 pl-6">
+                      {look.disks.map((d) => (
+                        <label key={d.name} className="flex items-center gap-2">
+                          <input type="radio" name="pbs-disk" checked={newDisk === d.name} onChange={() => setNewDisk(d.name)} />
+                          <span className="font-mono">{d.name}</span> {size(d.size)} {d.type} {d.model}
+                        </label>
+                      ))}
+                      <p className="text-xs text-destructive">Everything on the disk you pick is erased.</p>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="flex gap-2">
+                <Button size="sm" disabled={!choice || busy || (choice === NEW && !newName.trim())} onClick={() => void connect()}>
+                  {busy ? "Working…" : choice === NEW ? "Make the datastore and connect" : "Connect"}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setMode("view")}>
+                  Cancel
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground">Proxmox Backup Server {look.version}</p>
+            </div>
+          )}
         </div>
       )}
 

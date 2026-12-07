@@ -17,7 +17,7 @@ import threading
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -29,8 +29,8 @@ from app.db import SessionLocal, get_db
 from app.models import ProxmoxNode, User
 from app.models.practice import PracticeBackupServer, PracticeRun
 from app.services.practice.server_setup import (
-    PBS_TOKEN_ID, TOKEN_ID, BackupServer, PbsRootApi, PracticeServerSetup, ProxmoxRootApi, SetupError,
-    SetupOptions, connect_backup_server,
+    PBS_TOKEN_ID, TOKEN_ID, BackupServer, NewDatastore, PbsRootApi, PracticeServerSetup, ProxmoxRootApi,
+    SetupError, SetupOptions, connect_backup_server, inspect_backup_server,
 )
 from runtime.proxmox_tls import fetch_fingerprint, normalize_fingerprint
 
@@ -294,20 +294,29 @@ def put_backup_server(body: BackupServerIn, db: Session = Depends(get_db)):
 PBS_PORT = 8007
 
 
-class BackupConnectIn(BaseModel):
+class NewDatastoreIn(BaseModel):
+    name: str = Field("forgerange", pattern=r"^[A-Za-z0-9_][A-Za-z0-9._-]{0,31}$")
+    kind: Literal["folder", "disk"] = "folder"
+    path: Optional[str] = Field(None, pattern=r"^/[A-Za-z0-9._/-]{1,200}$")
+    disk: Optional[str] = Field(None, pattern=r"^[A-Za-z0-9._-]{1,64}$")
+
+
+class BackupLoginIn(BaseModel):
     ip: str
     port: int = Field(PBS_PORT, ge=1, le=65535)
     username: str = "root@pam"
     password: str = Field(..., min_length=1)
     fingerprint: str
+
+
+class BackupConnectIn(BackupLoginIn):
     datastore: Optional[str] = Field(None, pattern=r"^$|^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$")
+    # Make this datastore first (a folder, or a whole empty disk: that disk is erased).
+    create: Optional[NewDatastoreIn] = None
 
 
-@router.post("/backup-server/connect", dependencies=[Depends(_platform_admin)])
-def connect_backup(body: BackupConnectIn, db: Session = Depends(get_db)):
-    """Connect the backup server with its root password typed once: ForgeRange
-    makes its own user and API token there and keeps the secret. The password
-    is never stored. Step 1 is POST /fingerprint with port 8007."""
+def _pbs_login(body: BackupLoginIn):
+    """Check the confirmed certificate, then log in. The password is dropped from the body."""
     host = _host(body.ip)
     try:
         confirmed = normalize_fingerprint(body.fingerprint)
@@ -319,19 +328,41 @@ def connect_backup(body: BackupConnectIn, db: Session = Depends(get_db)):
         raise HTTPException(status_code=502, detail=f"Could not reach {host}:{body.port} ({e.__class__.__name__})")
     if now != confirmed:
         raise HTTPException(status_code=409, detail="The server now presents a different certificate. Check it again.")
-
-    saved = backup_server(db)
-    keep = saved is not None and saved.server == host and saved.username == PBS_TOKEN_ID
     password = body.password
     body.password = ""
     try:
-        api = make_pbs_api(api_url_for(host, body.port), confirmed, body.username, password)
-        password = None
-        result = connect_backup_server(api, datastore=(body.datastore or None), keep_token=keep)
+        return host, confirmed, make_pbs_api(api_url_for(host, body.port), confirmed, body.username, password)
     except SetupError as e:
         raise HTTPException(status_code=422, detail=str(e))
     finally:
         password = None
+
+
+@router.post("/backup-server/inspect", dependencies=[Depends(_platform_admin)])
+def inspect_backup(body: BackupLoginIn):
+    """Look, change nothing: the backup server's datastores and its empty disks,
+    so the Connect form can offer to use one or make one."""
+    _, _, api = _pbs_login(body)
+    try:
+        return inspect_backup_server(api)
+    except SetupError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+
+@router.post("/backup-server/connect", dependencies=[Depends(_platform_admin)])
+def connect_backup(body: BackupConnectIn, db: Session = Depends(get_db)):
+    """Connect the backup server with its root password typed once: ForgeRange
+    makes its own user and API token there and keeps the secret (and, when
+    asked, makes the datastore first). The password is never stored. Step 1 is
+    POST /fingerprint with port 8007."""
+    host, confirmed, api = _pbs_login(body)
+    saved = backup_server(db)
+    keep = saved is not None and saved.server == host and saved.username == PBS_TOKEN_ID
+    create = NewDatastore(**body.create.model_dump()) if body.create else None
+    try:
+        result = connect_backup_server(api, datastore=(body.datastore or None), keep_token=keep, create=create)
+    except SetupError as e:
+        raise HTTPException(status_code=422, detail=str(e))
 
     if saved is None:
         saved = PracticeBackupServer(server=host, port=body.port, datastore=result.datastore,
