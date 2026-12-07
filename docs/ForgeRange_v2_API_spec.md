@@ -204,7 +204,8 @@ and removes it on Stop or at `expires_at`. Answering and scoring are the next st
   machines. Never flags, the server, VM numbers or error detail
 * POST `/api/practice/runs/{run_id}/extend` — 30 more minutes, once (409 otherwise)
 * POST `/api/practice/runs/{run_id}/stop` — Stop: the machines are destroyed
-* WebSocket `/api/practice/runs/{run_id}/console/socket` — the run's Kali screen (noVNC), own running run only
+* POST `/api/practice/runs/{run_id}/console` — asks Proxmox for the Kali console: `{ws_path, password}`. The socket path carries a one-time ticket good for 60 s; `password` is the one-time VNC password the console asks for (Proxmox `generate-password`, or the ticket on older Proxmox). Own running run only (409 when not running, 502 when Proxmox refuses)
+* WebSocket `/api/practice/runs/{run_id}/console/socket?ticket=…` — the run's Kali screen (noVNC), relayed; needs the ticket from the POST above (4403 without it), negotiates the `binary` subprotocol
 
 Practice servers (`app/routes/practice_servers.py`, migration `026_practice_backup_server.sql`). **Authorization:**
 platform admin only.

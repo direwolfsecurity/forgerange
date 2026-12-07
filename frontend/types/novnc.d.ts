@@ -22,6 +22,7 @@ declare module "@novnc/novnc" {
     constructor(target: Element, url: string, options?: RFBOptions);
     disconnect(): void;
     sendCtrlAltDel(): void;
+    sendCredentials(credentials: RFBCredentials): void;
     focus(): void;
     blur(): void;
     viewOnly: boolean;

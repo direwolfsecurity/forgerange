@@ -107,9 +107,13 @@ export const practiceApi = {
   getPracticeRun: (runId: string) => get<PracticeRun>(`/api/practice/runs/${runId}`),
   extendPracticeRun: (runId: string) => post<undefined, PracticeRun>(`/api/practice/runs/${runId}/extend`, undefined),
   stopPracticeRun: (runId: string) => post<undefined, PracticeRun>(`/api/practice/runs/${runId}/stop`, undefined),
+  /** Ask for the Kali console: a one-time socket path and the VNC password it asks for. */
+  openPracticeConsole: (runId: string) =>
+    post<undefined, PracticeConsoleTicket>(`/api/practice/runs/${runId}/console`, undefined),
 };
 
-/** The relay path for a run's Kali console (pass it to buildConsoleWsUrl). */
-export function practiceConsolePath(runId: string): string {
-  return `/api/practice/runs/${runId}/console/socket`;
-}
+export type PracticeConsoleTicket = {
+  ws_path: string;
+  password: string;
+};
+

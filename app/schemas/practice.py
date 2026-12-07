@@ -102,3 +102,10 @@ class RunOut(BaseModel):
     can_extend: bool
     console: bool
     machines: list[RunMachineOut]
+
+
+class ConsoleTicketOut(BaseModel):
+    """The Kali screen: the socket to open (within a minute, once) and the
+    one-time VNC password the console asks for."""
+    ws_path: str
+    password: str

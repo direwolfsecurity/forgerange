@@ -595,9 +595,15 @@ class ProxmoxClient:
         vmid: int,
         *,
         node_hostname: Optional[str] = None,
+        generate_password: bool = False,
     ) -> dict[str, Any]:
         """
         POST /nodes/{node}/qemu/{vmid}/vncproxy (websocket=1)
+
+        The console asks the browser for a VNC password once the socket is
+        open. With generate_password, Proxmox makes a one-time random one
+        ("password" in the answer) so the browser never sees the ticket.
+        Older Proxmox without that option: the ticket itself is the password.
 
         Mints a short-lived, single-use ticket for the noVNC websocket
         console. Returns {"ticket", "port", "upid", "user", ...}. Callers
@@ -605,10 +611,16 @@ class ProxmoxClient:
         PVE vnc tickets are meant for one websocket handshake, not reuse.
         """
         node = self._node(node_hostname)
-        data = self._post(
-            f"nodes/{node}/qemu/{vmid}/vncproxy",
-            data={"websocket": 1},
-        )
+        path = f"nodes/{node}/qemu/{vmid}/vncproxy"
+        if generate_password:
+            try:
+                data = self._post(path, data={"websocket": 1, "generate-password": 1})
+            except ProxmoxAPIError as exc:
+                if "generate-password" not in str(exc):
+                    raise
+                data = self._post(path, data={"websocket": 1})
+        else:
+            data = self._post(path, data={"websocket": 1})
 
         if not isinstance(data, dict) or not data.get("ticket"):
             raise ProxmoxAPIError(
