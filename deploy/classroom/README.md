@@ -143,8 +143,9 @@ a `super_admin`. Add `--role instructor` for another teacher.
 1. **Users, Import roster**: a CSV with `alias,team,role,class` (aliases only, no real names; `class` names a class
    from step 0 and is optional). It shows what it will do
    first. "Make N logins" then shows each player's **setup code once**: download or write them down.
-2. A player opens `https://10.10.35.8/`, logs in with their alias and setup code, and must choose their own
-   password before anything else. A lost code: the key button next to the player makes a new one.
+2. A player opens `https://10.10.35.8/start` (write it on the board; the login page also has a "Start here"
+   link), types their alias and setup code, and must choose their own password before anything else. The code
+   is forgiving about capitals and dashes, and it is filled in for them on the password form. A lost code: the key button next to the player makes a new one.
 3. **Teams, a team, Choose equipment**: tick the seat firewalls the team uses. A device belongs to one team.
 4. **Teams, teams.csv for rangeplay**: copy it to `/etc/direwolf-ansible/teams.csv` on the Oxidized server
    (`range` repo, `assets/white/ansible/`). Then `sudo rangeplay hosts` shows the `team_` groups.
