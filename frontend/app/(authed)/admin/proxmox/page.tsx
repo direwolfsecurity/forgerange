@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 
 import { api } from "@/lib/api";
 import { useAppShell } from "@/components/shell/AppShellContext";
 import { canManageInfrastructure } from "@/lib/capabilities/infrastructure";
 import type { ProxmoxNode } from "@/lib/types";
+import { ROLE_LABEL, ROLE_ORDER } from "@/lib/proxmox/roles";
 
 import { Button } from "@/components/ui/button";
 import { Plus, Edit2, Trash2, Plug, ShieldCheck, ShieldOff, Wand2 } from "lucide-react";
@@ -232,7 +233,17 @@ export default function ProxmoxNodesPage() {
             </tr>
           </thead>
           <tbody>
-            {nodes.map((n) => (
+            {ROLE_ORDER.map((role) => {
+              const group = nodes.filter((n) => (n.role ?? (n.practice_labs ? "practice" : "infrastructure")) === role);
+              if (group.length === 0) return null;
+              return (
+                <Fragment key={role}>
+                  <tr className="border-t bg-muted/20">
+                    <td colSpan={8} className="px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      {ROLE_LABEL[role]} <span className="font-normal">({group.length})</span>
+                    </td>
+                  </tr>
+                  {group.map((n) => (
               <tr key={n.id} className="border-t">
                 <td className="px-3 py-2">{n.name ?? "—"}</td>
                 <td className="px-3 py-2 text-muted-foreground">
@@ -320,7 +331,10 @@ export default function ProxmoxNodesPage() {
                   </div>
                 </td>
               </tr>
-            ))}
+                  ))}
+                </Fragment>
+              );
+            })}
             {nodes.length === 0 && (
               <tr>
                 <td colSpan={8} className="px-3 py-4 text-center text-muted-foreground">

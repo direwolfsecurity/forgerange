@@ -82,6 +82,8 @@ export interface ProxmoxNode {
   // Pinned TLS certificate (SHA-256). Null: connections are not verified.
   tls_fingerprint?: string | null;
   max_concurrent_sessions: number;
+  // What the server is for (migration 027)
+  role: "practice" | "infrastructure" | "red" | "blue";
   // Practice labs (migration 025)
   practice_labs: boolean;
   practice_pool: string;

@@ -36,6 +36,10 @@ class ProxmoxNode(Base):
         Integer, nullable=False, server_default=text("6")
     )
 
+    # What the server is for (migration 027): practice, infrastructure, red, blue.
+    # practice_labs is kept equal to (role == "practice") by the API.
+    role: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'infrastructure'"))
+
     # Practice labs (migration 025). A practice server keeps its labs on
     # bridges vmbr<first> .. vmbr<first+count-1>, all in one pool.
     practice_labs: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
