@@ -292,6 +292,7 @@ export default function RunningNowPage() {
                 <th className="px-3 py-2">State</th>
                 <th className="px-3 py-2">Started</th>
                 <th className="px-3 py-2">Time left</th>
+                <th className="px-3 py-2">Score</th>
                 <th className="px-3 py-2 text-right">Actions</th>
               </tr>
             </thead>
@@ -325,6 +326,17 @@ export default function RunningNowPage() {
                     {lab.state === "running" ? timeLeft(lab.expires_at, now) : ""}
                     {lab.extended && lab.state === "running" && (
                       <div className="text-xs text-muted-foreground">extended</div>
+                    )}
+                  </td>
+                  <td className="px-3 py-2 whitespace-nowrap">
+                    {lab.state === "running" && lab.total_points > 0 && (
+                      <>
+                        {lab.score} of {lab.total_points}
+                        <div className="text-xs text-muted-foreground">
+                          {lab.answered} of {lab.questions} right · {lab.tries} tr{lab.tries === 1 ? "y" : "ies"}
+                          {lab.hints ? ` · ${lab.hints} hint${lab.hints === 1 ? "" : "s"}` : ""}
+                        </div>
+                      </>
                     )}
                   </td>
                   <td className="px-3 py-2">
@@ -364,7 +376,7 @@ export default function RunningNowPage() {
               ))}
               {data && labs.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-3 py-4 text-center text-muted-foreground">
+                  <td colSpan={8} className="px-3 py-4 text-center text-muted-foreground">
                     No labs running.
                   </td>
                 </tr>

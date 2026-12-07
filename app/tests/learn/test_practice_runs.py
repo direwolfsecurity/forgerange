@@ -255,7 +255,7 @@ def test_the_whole_run(client, db, world):
     assert client.get("/api/practice/runs/current").json() is None
     ended = (db.query(LearningStatement)
              .filter(LearningStatement.practice_run_id == stored.id, LearningStatement.verb.like("%terminated")).one())
-    assert ended.result == {"duration": "PT1200S"} and ended.context["reason"] == "student"
+    assert ended.result == {"duration": "PT1200S", "score": {"raw": 0, "max": 30}} and ended.context["reason"] == "student"
 
     # And Play works again.
     assert play(client, pack).status_code == 201

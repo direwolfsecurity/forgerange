@@ -80,6 +80,12 @@ class RunMachineOut(BaseModel):
     ip: str
 
 
+class QuestionStateOut(BaseModel):
+    correct: bool
+    tries: int
+    points: int
+
+
 class RunOut(BaseModel):
     """A student's lab run. Never holds the plan, flags, server, VMIDs or error detail."""
 
@@ -102,6 +108,39 @@ class RunOut(BaseModel):
     can_extend: bool
     console: bool
     machines: list[RunMachineOut]
+    # Step 5: answers and hints. answers: question id -> how it went (never the
+    # text typed); hints: task id -> the hint text, for hints already taken.
+    score: int = 0
+    total_points: int = 0
+    answers: dict[str, QuestionStateOut] = {}
+    hints: dict[str, str] = {}
+    done: bool = False
+
+
+class AnswerIn(BaseModel):
+    question: str = Field(..., min_length=1, max_length=80)
+    answer: str = Field(..., max_length=400)
+
+
+class AnswerOut(BaseModel):
+    question: str
+    correct: bool
+    already: bool
+    tries: int
+    points: int
+    score: int
+    total_points: int
+    done: bool
+
+
+class HintIn(BaseModel):
+    task: str = Field(..., min_length=1, max_length=80)
+
+
+class HintOut(BaseModel):
+    task: str
+    hint: str
+    first: bool
 
 
 class ConsoleTicketOut(BaseModel):

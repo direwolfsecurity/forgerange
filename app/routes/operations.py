@@ -36,6 +36,7 @@ from app.models.practice import ACTIVE_STATES, PracticeRun
 from app.routes.console_proxy import _get_current_user_ws, mint_console, relay_console, take_console
 from app.services.operations.admin_log import log_admin
 from app.services.practice.runs import EXTEND_MINUTES, now_utc, stop_run
+from app.services.practice.scoring import run_tasks, teacher_summary
 from runtime.proxmox_client import ProxmoxAPIError
 
 router = APIRouter(prefix="/api/operations", tags=["Operations"])
@@ -71,8 +72,9 @@ def _machines(run: PracticeRun) -> list[dict]:
     return out
 
 
-def _lab_row(run: PracticeRun, handle: str, server: Optional[str]) -> dict:
+def _lab_row(db: Session, run: PracticeRun, handle: str, server: Optional[str]) -> dict:
     return {
+        **teacher_summary(run, run_tasks(db, run)),
         "id": str(run.id), "handle": handle, "lab": run.title, "level": run.level, "state": run.state,
         "server": server, "node_id": str(run.node_id) if run.node_id else None, "bridge": run.bridge,
         "machines": _machines(run), "progress": run.progress,
@@ -89,7 +91,7 @@ def running(db: Session = Depends(get_db)):
             .outerjoin(ProxmoxNode, ProxmoxNode.id == PracticeRun.node_id)
             .filter(PracticeRun.state.in_(ACTIVE_STATES))
             .order_by(PracticeRun.created_at.asc()).all())
-    labs = [_lab_row(run, handle, server) for run, handle, server in rows]
+    labs = [_lab_row(db, run, handle, server) for run, handle, server in rows]
 
     sessions = db.execute(text("""
         SELECT s.id, s.state, s.created_at, s.started_at, e.name AS experience, n.name AS server,
@@ -156,7 +158,7 @@ def admin_stop(run_id: UUID, db: Session = Depends(get_db), user=Depends(_platfo
     log_admin(db, actor_id=user.id, kind="lab.stop", server=server, target=handle,
               detail=f"Stopped {run.title} (level {run.level})")
     db.commit()
-    return _lab_row(run, handle, server)
+    return _lab_row(db, run, handle, server)
 
 
 @router.post("/labs/{run_id}/extend")
@@ -172,7 +174,7 @@ def admin_extend(run_id: UUID, db: Session = Depends(get_db), user=Depends(_plat
     log_admin(db, actor_id=user.id, kind="lab.extend", server=server, target=handle,
               detail=f"{run.title}: {EXTEND_MINUTES} more minutes")
     db.commit()
-    return _lab_row(run, handle, server)
+    return _lab_row(db, run, handle, server)
 
 
 @router.post("/servers/{node_id}/stop-labs")
@@ -272,10 +274,19 @@ def _lab_lines(db: Session, since: datetime) -> list[dict]:
             detail = STOP_WORDS.get(run.stop_reason or "", "Ended")
             if run.ready_at and run.stopped_at:
                 detail += f" after {max(1, round((run.stopped_at - run.ready_at).total_seconds() / 60))} min"
+        summary = teacher_summary(run, run_tasks(db, run)) if run.ready_at is not None else None
+        if summary is not None:
+            if summary["total_points"]:
+                detail += (f" · score {summary['score']} of {summary['total_points']},"
+                           f" {summary['answered']} of {summary['questions']} right")
+                if summary["hints"]:
+                    detail += f", {summary['hints']} hint{'s' if summary['hints'] != 1 else ''}"
         lines.append({
             "id": f"lab:{run.id}", "at": _iso(run.created_at), "kind": "lab",
             "what": f"{run.title} · level {run.level}", "handle": handle, "server": server,
             "where": run.bridge, "state": run.state, "ok": not failed, "detail": detail,
+            "score": summary["score"] if summary else None,
+            "total_points": summary["total_points"] if summary else None,
         })
     return lines
 
@@ -372,7 +383,7 @@ def _cell(value) -> str:
     return "'" + shown if shown[:1] in ("=", "+", "-", "@") else shown
 
 
-CSV_COLUMNS = ["at", "kind", "what", "handle", "server", "where", "state", "ok", "detail"]
+CSV_COLUMNS = ["at", "kind", "what", "handle", "server", "where", "state", "ok", "score", "total_points", "detail"]
 
 
 @router.get("/log", dependencies=[Depends(_platform_admin)])

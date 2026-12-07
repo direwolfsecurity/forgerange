@@ -36,6 +36,12 @@ export interface RunningLab {
   expires_at: string | null;
   extended: boolean;
   stop_requested: boolean;
+  score: number;
+  total_points: number;
+  answered: number;
+  questions: number;
+  hints: number;
+  tries: number;
 }
 
 export interface RunningSession {
@@ -70,6 +76,9 @@ export interface LogLine {
   state: string | null;
   ok: boolean;
   detail: string;
+  /** Lab lines of labs that got going. */
+  score?: number | null;
+  total_points?: number | null;
 }
 
 export interface LogQuery {

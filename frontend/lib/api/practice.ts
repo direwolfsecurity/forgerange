@@ -93,6 +93,29 @@ export interface PracticeRun {
   can_extend: boolean;
   console: boolean;
   machines: LabMachine[];
+  /** Points so far, of total_points. */
+  score: number;
+  total_points: number;
+  /** Question id -> how it went. The text typed is never kept. */
+  answers: Record<string, QuestionState>;
+  /** Task id -> hint text, for hints already taken. */
+  hints: Record<string, string>;
+  /** Every question answered right. */
+  done: boolean;
+}
+
+export interface QuestionState {
+  correct: boolean;
+  tries: number;
+  points: number;
+}
+
+export interface AnswerResult extends QuestionState {
+  question: string;
+  already: boolean;
+  score: number;
+  total_points: number;
+  done: boolean;
 }
 
 export const RUN_ACTIVE: RunState[] = ["queued", "starting", "running", "stopping"];
@@ -107,6 +130,12 @@ export const practiceApi = {
   getPracticeRun: (runId: string) => get<PracticeRun>(`/api/practice/runs/${runId}`),
   extendPracticeRun: (runId: string) => post<undefined, PracticeRun>(`/api/practice/runs/${runId}/extend`, undefined),
   stopPracticeRun: (runId: string) => post<undefined, PracticeRun>(`/api/practice/runs/${runId}/stop`, undefined),
+  /** Check one answer (or flag). Unlimited tries; a right answer counts once. */
+  answerPracticeQuestion: (runId: string, question: string, answer: string) =>
+    post<{ question: string; answer: string }, AnswerResult>(`/api/practice/runs/${runId}/answers`, { question, answer }),
+  /** Show a task's hint. The first time, its unanswered questions drop to half points. */
+  takePracticeHint: (runId: string, task: string) =>
+    post<{ task: string }, { task: string; hint: string; first: boolean }>(`/api/practice/runs/${runId}/hints`, { task }),
   /** Ask for the Kali console: a one-time socket path and the VNC password it asks for. */
   openPracticeConsole: (runId: string) =>
     post<undefined, PracticeConsoleTicket>(`/api/practice/runs/${runId}/console`, undefined),
