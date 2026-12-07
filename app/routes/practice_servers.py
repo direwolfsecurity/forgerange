@@ -28,6 +28,7 @@ from app.core.security import fernet_decrypt, fernet_encrypt, get_current_user
 from app.db import SessionLocal, get_db
 from app.models import ProxmoxNode, User
 from app.models.practice import PracticeBackupServer, PracticeRun
+from app.services.operations.admin_log import log_admin
 from app.services.practice.server_setup import (
     PBS_TOKEN_ID, TOKEN_ID, BackupServer, NewDatastore, PbsRootApi, PracticeServerSetup, ProxmoxRootApi,
     SetupError, SetupOptions, connect_backup_server, inspect_backup_server,
@@ -110,6 +111,8 @@ class SetupJob:
     node_id: Optional[str] = None
     templates: dict = field(default_factory=dict)
     started_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    actor_id: Optional[uuid.UUID] = None   # who started it, for the admin log
+    name: Optional[str] = None
 
 
 JOBS: dict[str, SetupJob] = {}
@@ -195,10 +198,27 @@ def run_setup(job: SetupJob, body: SetupIn, host: str, fingerprint: str, backup:
     finally:
         password = None
         body.password = ""
+        _log_setup(job, session_factory)
 
 
-@router.post("", status_code=202, dependencies=[Depends(_platform_admin)])
-def start_setup(body: SetupIn, db: Session = Depends(get_db)):
+def _log_setup(job: SetupJob, session_factory) -> None:
+    """One line in the admin log for a finished setup. Never stops the setup."""
+    try:
+        with session_factory() as db:
+            ok = job.state == "done"
+            node = db.get(ProxmoxNode, uuid.UUID(job.node_id)) if job.node_id else None
+            server = node.name if node is not None else (job.name or job.ip)
+            got = ", ".join(f"{k}: {v}" for k, v in sorted(job.templates.items()))
+            log_admin(db, actor_id=job.actor_id, kind="server.setup", server=server, target=job.ip, ok=ok,
+                      detail=(f"Set up as a practice server. Templates {got}" if ok and got
+                              else "Set up as a practice server" if ok else job.error or "Setup failed"))
+            db.commit()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+@router.post("", status_code=202)
+def start_setup(body: SetupIn, db: Session = Depends(get_db), user=Depends(_platform_admin)):
     """Step 2: set the server up. The fingerprint is the one the admin
     confirmed; it must still be the one the server presents."""
     host = _host(body.ip)
@@ -222,7 +242,8 @@ def start_setup(body: SetupIn, db: Session = Depends(get_db)):
         backup = BackupServer(server=saved.server, port=saved.port, datastore=saved.datastore,
                               username=saved.username, secret=fernet_decrypt(saved.secret_encrypted),
                               fingerprint=saved.fingerprint)
-    job = SetupJob(id=uuid.uuid4().hex, ip=host)
+    job = SetupJob(id=uuid.uuid4().hex, ip=host, actor_id=getattr(user, "id", None),
+                   name=(body.name or "").strip() or None)
     with JOBS_LOCK:
         JOBS[job.id] = job
     start_thread(run_setup, (job, body, host, confirmed, backup), f"practice-setup-{host}")
@@ -349,8 +370,8 @@ def inspect_backup(body: BackupLoginIn):
         raise HTTPException(status_code=422, detail=str(e))
 
 
-@router.post("/backup-server/connect", dependencies=[Depends(_platform_admin)])
-def connect_backup(body: BackupConnectIn, db: Session = Depends(get_db)):
+@router.post("/backup-server/connect")
+def connect_backup(body: BackupConnectIn, db: Session = Depends(get_db), user=Depends(_platform_admin)):
     """Connect the backup server with its root password typed once: ForgeRange
     makes its own user and API token there and keeps the secret (and, when
     asked, makes the datastore first). The password is never stored. Step 1 is
@@ -362,6 +383,8 @@ def connect_backup(body: BackupConnectIn, db: Session = Depends(get_db)):
     try:
         result = connect_backup_server(api, datastore=(body.datastore or None), keep_token=keep, create=create)
     except SetupError as e:
+        log_admin(db, actor_id=getattr(user, "id", None), kind="backup.connect", server=host, ok=False, detail=str(e))
+        db.commit()
         raise HTTPException(status_code=422, detail=str(e))
 
     if saved is None:
@@ -375,6 +398,9 @@ def connect_backup(body: BackupConnectIn, db: Session = Depends(get_db)):
         if result.secret:
             saved.secret_encrypted = fernet_encrypt(result.secret)
         saved.updated_at = datetime.now(timezone.utc)
+    log_admin(db, actor_id=getattr(user, "id", None), kind="backup.connect", server=host,
+              target=result.datastore, detail=f"Connected, datastore {result.datastore}"
+              + (", new token" if result.secret else ""))
     db.commit()
     lines = list(result.lines)
     practice = db.query(ProxmoxNode).filter(ProxmoxNode.practice_labs.is_(True)).count()
@@ -383,9 +409,11 @@ def connect_backup(body: BackupConnectIn, db: Session = Depends(get_db)):
     return {**_backup_out(saved), "lines": lines, "new_token": bool(result.secret)}
 
 
-@router.delete("/backup-server", dependencies=[Depends(_platform_admin)])
-def delete_backup_server(db: Session = Depends(get_db)):
+@router.delete("/backup-server")
+def delete_backup_server(db: Session = Depends(get_db), user=Depends(_platform_admin)):
     for saved in db.query(PracticeBackupServer).all():
+        log_admin(db, actor_id=getattr(user, "id", None), kind="backup.forget", server=saved.server,
+                  detail="Forgotten by ForgeRange (nothing changed on the backup server)")
         db.delete(saved)
     db.commit()
     return {"configured": False}

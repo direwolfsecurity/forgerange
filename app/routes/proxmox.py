@@ -24,6 +24,11 @@ from datetime import datetime
 from runtime.node_health import check_node
 from runtime.proxmox_tls import fetch_fingerprint, host_port, normalize_fingerprint
 
+from app.services.operations.admin_log import log_admin
+
+ROLE_WORDS = {"practice": "a practice server", "infrastructure": "an infrastructure server",
+              "red": "a red player server", "blue": "a blue player server"}
+
 router = APIRouter(
     prefix="/api/proxmox",
     tags=["Proxmox"],
@@ -98,8 +103,8 @@ def _stored_secret(username: str, password: str) -> str:
     return secret
 
 
-@router.post("", response_model=ProxmoxNodeOut, status_code=201, dependencies=[Depends(_platform_admin)])
-def create_node(data: ProxmoxNodeCreate, db: Session = Depends(get_db)):
+@router.post("", response_model=ProxmoxNodeOut, status_code=201)
+def create_node(data: ProxmoxNodeCreate, db: Session = Depends(get_db), user=Depends(_platform_admin)):
 
     encrypted_pw = fernet_encrypt(_stored_secret(data.username, data.password))
     role = data.role or ("practice" if data.practice_labs else "infrastructure")
@@ -117,6 +122,8 @@ def create_node(data: ProxmoxNodeCreate, db: Session = Depends(get_db)):
     )
 
     db.add(node)
+    log_admin(db, actor_id=getattr(user, "id", None), kind="server.add", server=node.name,
+              target=node.ip_address, detail=f"Added as {ROLE_WORDS.get(role, role)}")
     db.commit()
     db.refresh(node)
     return node
@@ -125,8 +132,9 @@ def create_node(data: ProxmoxNodeCreate, db: Session = Depends(get_db)):
 # =======================================================
 # UPDATE NODE  (FIXED: STRINGIFY URL + IP)
 # =======================================================
-@router.put("/{node_id}", response_model=ProxmoxNodeOut, dependencies=[Depends(_platform_admin)])
-def update_node(node_id: str, data: ProxmoxNodeUpdate, db: Session = Depends(get_db)):
+@router.put("/{node_id}", response_model=ProxmoxNodeOut)
+def update_node(node_id: str, data: ProxmoxNodeUpdate, db: Session = Depends(get_db),
+                user=Depends(_platform_admin)):
 
     node = db.query(ProxmoxNode).filter(ProxmoxNode.id == node_id).first()
     if not node:
@@ -163,9 +171,13 @@ def update_node(node_id: str, data: ProxmoxNodeUpdate, db: Session = Depends(get
         raise HTTPException(status_code=422, detail="Practice bridges must stay below vmbr10000")
 
     # Apply updates
+    changed = sorted(k for k, v in update_data.items() if getattr(node, k, None) != v)
     for key, value in update_data.items():
         setattr(node, key, value)
 
+    shown = [("login secret" if k == "password_encrypted" else k.replace("_", " ")) for k in changed]
+    log_admin(db, actor_id=getattr(user, "id", None), kind="server.edit", server=node.name,
+              target=node.ip_address, detail=("Changed " + ", ".join(shown)) if shown else "Saved, nothing changed")
     db.commit()
     db.refresh(node)
     return node
@@ -174,8 +186,8 @@ def update_node(node_id: str, data: ProxmoxNodeUpdate, db: Session = Depends(get
 # =======================================================
 # DELETE NODE
 # =======================================================
-@router.delete("/{node_id}", dependencies=[Depends(_platform_admin)])
-def delete_node(node_id: str, db: Session = Depends(get_db)):
+@router.delete("/{node_id}")
+def delete_node(node_id: str, db: Session = Depends(get_db), user=Depends(_platform_admin)):
 
     node = db.query(ProxmoxNode).filter(ProxmoxNode.id == node_id).first()
     if not node:
@@ -200,6 +212,8 @@ def delete_node(node_id: str, db: Session = Depends(get_db)):
             ),
         )
 
+    log_admin(db, actor_id=getattr(user, "id", None), kind="server.remove", server=node.name,
+              target=node.ip_address, detail="Removed from ForgeRange (nothing changed on the server)")
     db.delete(node)
     db.commit()
     return {"detail": "Deleted"}

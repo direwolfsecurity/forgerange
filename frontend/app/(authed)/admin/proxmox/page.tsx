@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 
 import { api } from "@/lib/api";
 import { useAppShell } from "@/components/shell/AppShellContext";
@@ -13,11 +14,7 @@ import { Plus, Edit2, Trash2, Plug, ShieldCheck, ShieldOff, Wand2 } from "lucide
 import type { BackupServerInfo } from "@/lib/api/practiceServers";
 import { PracticeSetupDialog } from "./_components/PracticeSetupDialog";
 import { BackupServerPanel } from "./_components/BackupServerPanel";
-import { PracticeLabsPanel } from "./_components/PracticeLabsPanel";
 import { NodeFormDialog } from "./_components/NodeFormDialog";
-import { LiveInventory } from "./_components/LiveInventory";
-import { ProvisioningLog } from "./_components/ProvisioningLog";
-import { ServicesPanel } from "./_components/ServicesPanel";
 import { HostAndNetwork } from "./_components/HostAndNetwork";
 
 function fmt(ts?: string | null) {
@@ -370,26 +367,17 @@ export default function ProxmoxNodesPage() {
         </table>
       </div>
 
-      <h2 className="text-xl font-semibold pt-4">Practice labs</h2>
-      <PracticeLabsPanel />
+      <p className="text-sm text-muted-foreground">
+        What the servers are doing now (labs, usage, stopping a lab) is on{" "}
+        <Link className="underline" href="/admin/running">Running now</Link>; lab failures and what admins did are on{" "}
+        <Link className="underline" href="/admin/logs">Logs</Link>.
+      </p>
 
       <h2 className="text-xl font-semibold pt-4">Practice templates backup server</h2>
       <BackupServerPanel onChange={setBackup} />
 
-      <h2 className="text-xl font-semibold pt-4">Background services</h2>
-      <ServicesPanel />
-
       <h2 className="text-xl font-semibold pt-4">Host and network</h2>
       <HostAndNetwork nodes={nodes} />
-
-      <h2 className="text-xl font-semibold pt-4">Live inventory</h2>
-      <p className="text-sm text-muted-foreground -mt-4">
-        Read from Proxmox each time you open or refresh this page.
-      </p>
-      <LiveInventory nodes={nodes} />
-
-      <h2 className="text-xl font-semibold pt-4">Provisioning log</h2>
-      <ProvisioningLog />
 
       <PracticeSetupDialog
         open={setupOpen}
