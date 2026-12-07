@@ -32,6 +32,11 @@ export interface PracticeSetupBody {
   username: string;
   password: string;
   fingerprint: string;
+  // Running setup again on a server ForgeRange has: keep its own settings.
+  bridge_first?: number;
+  bridge_count?: number;
+  max_labs?: number;
+  max_starting?: number;
 }
 
 export interface BackupLoginBody {

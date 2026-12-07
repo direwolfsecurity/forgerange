@@ -36,6 +36,9 @@ export default function ProxmoxNodesPage() {
 
   const [nodes, setNodes] = useState<ProxmoxNode[]>([]);
   const [loading, setLoading] = useState(true);
+  // After the first load, refreshes happen in the background: replacing the
+  // page with "Loading" would close (and reset) any open dialog.
+  const [loadedOnce, setLoadedOnce] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [testing, setTesting] = useState<string | null>(null);
@@ -47,6 +50,8 @@ export default function ProxmoxNodesPage() {
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
+  // Set: run setup again on this server; null: set up a new one.
+  const [setupServer, setSetupServer] = useState<ProxmoxNode | null>(null);
   const [backup, setBackup] = useState<BackupServerInfo | null>(null);
   const [editing, setEditing] = useState<ProxmoxNode | null>(null);
 
@@ -63,6 +68,7 @@ export default function ProxmoxNodesPage() {
       setError(err instanceof Error ? err.message : "Failed to load nodes");
     } finally {
       setLoading(false);
+      setLoadedOnce(true);
     }
   }, [allowed]);
 
@@ -155,7 +161,7 @@ export default function ProxmoxNodesPage() {
     );
   }
 
-  if (loading) {
+  if (loading && !loadedOnce) {
     return <div className="p-6 text-sm text-muted-foreground">Loading nodes…</div>;
   }
 
@@ -170,7 +176,12 @@ export default function ProxmoxNodesPage() {
           </p>
         </div>
         <div className="flex gap-2">
-          <Button onClick={() => setSetupOpen(true)}>
+          <Button
+            onClick={() => {
+              setSetupServer(null);
+              setSetupOpen(true);
+            }}
+          >
             <Wand2 className="w-4 h-4 mr-1" />
             Set up a practice server
           </Button>
@@ -290,6 +301,19 @@ export default function ProxmoxNodesPage() {
                 </td>
                 <td className="px-3 py-2 text-right">
                   <div className="flex justify-end gap-2">
+                    {n.practice_labs && (
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        title="Run setup again (bridges, login, backup server, templates)"
+                        onClick={() => {
+                          setSetupServer(n);
+                          setSetupOpen(true);
+                        }}
+                      >
+                        <Wand2 className="w-4 h-4" />
+                      </Button>
+                    )}
                     <Button
                       size="icon"
                       variant="ghost"
@@ -372,6 +396,7 @@ export default function ProxmoxNodesPage() {
         onOpenChange={setSetupOpen}
         onDone={load}
         backupConfigured={!!backup?.configured}
+        server={setupServer}
       />
 
       <NodeFormDialog
