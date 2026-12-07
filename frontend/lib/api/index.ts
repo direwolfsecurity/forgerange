@@ -14,6 +14,7 @@ import { classesApi } from "./classes";
 import { frameworkCatalogsApi } from "./frameworkCatalogs";
 import { learnApi } from "./learn";
 import { practiceApi } from "./practice";
+import { practiceServersApi } from "./practiceServers";
 import { targetInstancesApi } from "./targetInstances";
 import { readAnchorsApi } from "./readAnchors";
 import { experiencesApi } from "./experiences";
@@ -47,6 +48,7 @@ export const api = {
   ...frameworkCatalogsApi,
   ...learnApi,
   ...practiceApi,
+  ...practiceServersApi,
   ...targetInstancesApi,
   ...readAnchorsApi,
   ...experiencesApi,

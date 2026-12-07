@@ -1,0 +1,377 @@
+# app/services/practice/server_setup.py
+#
+# Set up a practice Proxmox server from ForgeRange, with the root password
+# typed once (Admin -> Proxmox -> Set up a practice server). It does over the
+# Proxmox API what the range repo's assets/white/practice-proxmox/setup.sh
+# does in a shell, and then gets the lab templates there:
+#
+#   1. checks the version (8.0 or newer) and the lab storage
+#   2. pool "practice", private bridges vmbr1001.. with no network card
+#   3. role ForgeRangePractice, user forgerange@pve, its permissions
+#   4. a NEW API token: ForgeRange keeps its secret, nobody copies it
+#   5. the backup server as storage (if one is set in ForgeRange)
+#   6. templates: if this server has them and the backup server does not,
+#      back them up there; if this server lacks them, restore them from there
+#
+# The root password lives only in memory for the length of the setup: it is
+# never written to the database, a file or a log. Every step is safe to run
+# again (it only adds what is missing), so a server set up by setup.sh can be
+# run through this too, to give it the backup server and a fresh token.
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+from typing import Any, Callable, Protocol
+
+POOL = "practice"
+ROLE = "ForgeRangePractice"
+PVE_USER = "forgerange@pve"
+TOKEN_NAME = "practice"
+TOKEN_ID = f"{PVE_USER}!{TOKEN_NAME}"
+BACKUP_STORAGE = "forgerange-pbs"
+BRIDGE_NOTE = "ForgeRange practice lab (private, no uplink)"
+# The templates build-templates.sh makes: VMID and name.
+TEMPLATES = {9001: "practice-kali", 9002: "practice-target"}
+
+BASE_PRIVS = [
+    "VM.Allocate", "VM.Clone", "VM.Audit", "VM.Console", "VM.PowerMgmt",
+    "VM.Config.CPU", "VM.Config.Memory", "VM.Config.Network", "VM.Config.Options",
+    "VM.Config.Cloudinit", "VM.Config.Disk", "VM.Config.HWType",
+    "Datastore.AllocateSpace", "Datastore.Audit", "Pool.Audit",
+]
+# Proxmox 9 split VM.Monitor into VM.GuestAgent.* privileges.
+AGENT_PRIVS_9 = ["VM.GuestAgent.Audit", "VM.GuestAgent.FileRead", "VM.GuestAgent.FileWrite",
+                 "VM.GuestAgent.Unrestricted"]
+AGENT_PRIVS_8 = ["VM.Monitor"]
+
+
+class SetupError(RuntimeError):
+    """Setup stopped. The message says what to do, in plain words."""
+
+
+class RootApi(Protocol):
+    def get(self, path: str, **params) -> Any: ...
+    def post(self, path: str, data: dict | None = None) -> Any: ...
+    def put(self, path: str, data: dict | None = None) -> Any: ...
+    def delete(self, path: str, **params) -> Any: ...
+    def wait_task(self, node: str, upid: str, timeout_s: int) -> None: ...
+
+
+@dataclass
+class BackupServer:
+    server: str
+    port: int
+    datastore: str
+    username: str
+    secret: str
+    fingerprint: str
+
+
+@dataclass
+class SetupOptions:
+    storage: str = "local-lvm"
+    bridge_first: int = 1001
+    bridge_count: int = 20
+    backup: BackupServer | None = None
+
+
+@dataclass
+class SetupResult:
+    node: str
+    version: str
+    token_secret: str
+    templates: dict[int, str] = field(default_factory=dict)   # vmid -> "here" | "restored" | "missing"
+    backed_up: list[int] = field(default_factory=list)
+
+
+def bridge_names(options: SetupOptions) -> list[str]:
+    return [f"vmbr{n}" for n in range(options.bridge_first, options.bridge_first + options.bridge_count)]
+
+
+class PracticeServerSetup:
+    def __init__(self, api: RootApi, options: SetupOptions, *, say: Callable[[str], None] = lambda text: None,
+                 task_timeout_s: int = 3600):
+        self.api = api
+        self.options = options
+        self.say = say
+        self.task_timeout_s = task_timeout_s
+
+    # -- the whole run ----------------------------------------------------------
+
+    def run(self) -> SetupResult:
+        version, major = self.version()
+        node = self.node_name()
+        self.say(f"Proxmox {version} on node {node}")
+        self.check_storage(node)
+        self.pool()
+        self.bridges(node)
+        self.role(major)
+        self.user()
+        self.permissions(node)
+        secret = self.token()
+        result = SetupResult(node=node, version=version, token_secret=secret)
+        if self.options.backup:
+            self.backup_storage(node)
+        self.templates(node, result)
+        self.say("Done")
+        return result
+
+    # -- steps --------------------------------------------------------------------
+
+    def version(self) -> tuple[str, int]:
+        info = self.api.get("version") or {}
+        version = str(info.get("version") or "")
+        try:
+            major = int(version.split(".")[0])
+        except ValueError:
+            raise SetupError(f"Could not read the Proxmox version ({version!r})")
+        if major < 8:
+            raise SetupError(f"Proxmox {version} is too old: practice labs need 8.0 or newer")
+        return version, major
+
+    def node_name(self) -> str:
+        nodes = self.api.get("nodes") or []
+        if len(nodes) != 1:
+            raise SetupError(
+                f"This Proxmox answers for {len(nodes)} nodes. A practice server is one standalone node, not a cluster."
+            )
+        return str(nodes[0]["node"])
+
+    def check_storage(self, node: str) -> None:
+        names = {s.get("storage") for s in self.api.get(f"nodes/{node}/storage") or []}
+        if self.options.storage not in names:
+            raise SetupError(
+                f"There is no storage called {self.options.storage} on {node} "
+                f"(it has: {', '.join(sorted(n for n in names if n))})"
+            )
+        self.say(f"Lab disks go on {self.options.storage}")
+
+    def pool(self) -> None:
+        pools = {p.get("poolid") for p in self.api.get("pools") or []}
+        if POOL in pools:
+            self.say(f"Pool {POOL}: already there")
+            return
+        self.api.post("pools", {"poolid": POOL, "comment": "ForgeRange practice labs: templates and lab clones"})
+        self.say(f"Pool {POOL}: made")
+
+    def bridges(self, node: str) -> None:
+        existing = {i.get("iface"): i for i in self.api.get(f"nodes/{node}/network") or []}
+        wanted = bridge_names(self.options)
+        made = 0
+        for name in wanted:
+            iface = existing.get(name)
+            if iface is not None:
+                if iface.get("bridge_ports"):
+                    raise SetupError(
+                        f"{name} already exists and is connected to {iface['bridge_ports']}. "
+                        "A lab bridge must have no network card: pick another first bridge number."
+                    )
+                continue
+            self.api.post(f"nodes/{node}/network",
+                          {"iface": name, "type": "bridge", "autostart": 1, "comments": BRIDGE_NOTE})
+            made += 1
+        if made:
+            # The same as "Apply Configuration" in the Proxmox web page.
+            upid = self.api.put(f"nodes/{node}/network")
+            if upid:
+                self.api.wait_task(node, str(upid), 120)
+            self.say(f"Bridges {wanted[0]}-{wanted[-1]}: made {made}")
+        else:
+            self.say(f"Bridges {wanted[0]}-{wanted[-1]}: already there")
+
+    def role(self, major: int) -> None:
+        privs = ",".join(BASE_PRIVS + (AGENT_PRIVS_9 if major >= 9 else AGENT_PRIVS_8))
+        roles = {r.get("roleid") for r in self.api.get("access/roles") or []}
+        if ROLE in roles:
+            # Set it every time, so a newer ForgeRange can change the list.
+            self.api.put(f"access/roles/{ROLE}", {"privs": privs})
+            self.say(f"Role {ROLE}: updated")
+        else:
+            self.api.post("access/roles", {"roleid": ROLE, "privs": privs})
+            self.say(f"Role {ROLE}: made")
+
+    def user(self) -> None:
+        users = {u.get("userid") for u in self.api.get("access/users") or []}
+        if PVE_USER in users:
+            self.say(f"User {PVE_USER}: already there")
+            return
+        self.api.post("access/users", {"userid": PVE_USER, "comment": "ForgeRange practice labs (API token only)"})
+        self.say(f"User {PVE_USER}: made (no password: token only)")
+
+    def permissions(self, node: str) -> None:
+        have = {(a.get("path"), a.get("roleid"), a.get("ugid")) for a in self.api.get("access/acl") or []}
+        grants = [(f"/pool/{POOL}", ROLE, 1), (f"/storage/{self.options.storage}", "PVEDatastoreUser", 0),
+                  (f"/nodes/{node}", "PVEAuditor", 0)]
+        grants += [(f"/sdn/zones/localnetwork/{b}", "PVESDNUser", 0) for b in bridge_names(self.options)]
+        added = 0
+        for path, role, propagate in grants:
+            if (path, role, PVE_USER) in have:
+                continue
+            self.api.put("access/acl", {"path": path, "roles": role, "users": PVE_USER, "propagate": propagate})
+            added += 1
+        self.say(f"Permissions: {added} added, {len(grants) - added} already there")
+
+    def token(self) -> str:
+        tokens = {t.get("tokenid") for t in self.api.get(f"access/users/{PVE_USER}/token") or []}
+        if TOKEN_NAME in tokens:
+            self.api.delete(f"access/users/{PVE_USER}/token/{TOKEN_NAME}")
+        answer = self.api.post(f"access/users/{PVE_USER}/token/{TOKEN_NAME}",
+                               {"privsep": 0, "comment": "ForgeRange practice labs"}) or {}
+        secret = answer.get("value")
+        if not secret:
+            raise SetupError("Proxmox made the token but did not return its secret")
+        self.say(f"API token {TOKEN_ID}: {'replaced' if TOKEN_NAME in tokens else 'made'} (ForgeRange keeps it)")
+        return str(secret)
+
+    def backup_storage(self, node: str) -> None:
+        backup = self.options.backup
+        stores = {s.get("storage"): s for s in self.api.get("storage") or []}
+        settings = {"server": backup.server, "port": backup.port, "datastore": backup.datastore,
+                    "username": backup.username, "password": backup.secret, "fingerprint": backup.fingerprint,
+                    "content": "backup", "nodes": node}
+        current = stores.get(BACKUP_STORAGE)
+        if current is not None and (current.get("server") != backup.server
+                                    or current.get("datastore") != backup.datastore):
+            # Server and datastore cannot be changed on a Proxmox storage: remove it and add it again.
+            self.api.delete(f"storage/{BACKUP_STORAGE}")
+            current = None
+        if current is not None:
+            update = {k: settings[k] for k in ("username", "password", "fingerprint", "nodes")}
+            self.api.put(f"storage/{BACKUP_STORAGE}", update)
+            self.say(f"Backup server: storage {BACKUP_STORAGE} updated")
+        else:
+            self.api.post("storage", {"storage": BACKUP_STORAGE, "type": "pbs", **settings})
+            self.say(f"Backup server: storage {BACKUP_STORAGE} added ({backup.server}, {backup.datastore})")
+
+    def _newest_backups(self, node: str) -> dict[int, str]:
+        """vmid -> the newest backup's volid on the backup server, for the template VMIDs."""
+        newest: dict[int, tuple[int, str]] = {}
+        for item in self.api.get(f"nodes/{node}/storage/{BACKUP_STORAGE}/content", content="backup") or []:
+            vmid = item.get("vmid")
+            if vmid is None:
+                continue
+            vmid = int(vmid)
+            if vmid in TEMPLATES and (vmid not in newest or int(item.get("ctime") or 0) > newest[vmid][0]):
+                newest[vmid] = (int(item.get("ctime") or 0), str(item["volid"]))
+        return {vmid: volid for vmid, (_, volid) in newest.items()}
+
+    def templates(self, node: str, result: SetupResult) -> None:
+        vms = {int(vm["vmid"]): vm for vm in self.api.get(f"nodes/{node}/qemu") or []}
+        here = {}
+        for vmid, name in TEMPLATES.items():
+            vm = vms.get(vmid)
+            if vm is None:
+                continue
+            if vm.get("name") != name or not vm.get("template"):
+                raise SetupError(
+                    f"VM {vmid} on {node} is {vm.get('name') or 'unnamed'}, not the template {name}. "
+                    f"Move it to another number first."
+                )
+            here[vmid] = name
+
+        backups = self._newest_backups(node) if self.options.backup else {}
+
+        for vmid, name in TEMPLATES.items():
+            if vmid in here:
+                result.templates[vmid] = "here"
+                if self.options.backup and vmid not in backups:
+                    self.say(f"Backing up {name} to the backup server (a few minutes)")
+                    upid = self.api.post(
+                        f"nodes/{node}/vzdump",
+                        {"vmid": str(vmid), "storage": BACKUP_STORAGE, "mode": "stop",
+                         "notes-template": "ForgeRange practice template {{guestname}}"})
+                    self.api.wait_task(node, str(upid), self.task_timeout_s)
+                    result.backed_up.append(vmid)
+                    self.say(f"{name}: backed up")
+                else:
+                    self.say(f"{name}: already here")
+                continue
+            if vmid not in backups:
+                result.templates[vmid] = "missing"
+                self.say(f"{name}: not here and no backup of it yet. Set up a server that has it first "
+                         "(with the backup server set), or run build-templates.sh on this one.")
+                continue
+            self.say(f"Restoring {name} from the backup server (a few minutes on a hard disk)")
+            upid = self.api.post(f"nodes/{node}/qemu", {"vmid": vmid, "archive": backups[vmid],
+                                                        "storage": self.options.storage, "pool": POOL})
+            self.api.wait_task(node, str(upid), self.task_timeout_s)
+            config = self.api.get(f"nodes/{node}/qemu/{vmid}/config") or {}
+            if not config.get("template"):
+                self.api.post(f"nodes/{node}/qemu/{vmid}/template")
+            result.templates[vmid] = "restored"
+            self.say(f"{name}: restored")
+
+
+# -- the real API, logged in as root with a ticket ------------------------------------
+
+
+class RootLoginFailed(SetupError):
+    pass
+
+
+class ProxmoxRootApi:
+    """Proxmox's REST API as root, over a pinned TLS connection. The password
+    is used for the ticket and then dropped; the ticket lasts two hours."""
+
+    def __init__(self, api_url: str, fingerprint: str, username: str, password: str, *, timeout_s: int = 30):
+        import requests
+
+        from runtime.proxmox_tls import PinnedAdapter, normalize_fingerprint
+
+        self.base = api_url.rstrip("/")
+        self.timeout_s = timeout_s
+        self.session = requests.Session()
+        self.session.mount("https://", PinnedAdapter(normalize_fingerprint(fingerprint)))
+        resp = self._send("POST", "access/ticket", data={"username": username, "password": password})
+        del password
+        if resp.status_code in (401, 403):
+            raise RootLoginFailed("Proxmox refused that username and password")
+        body = self._json(resp, "log in")
+        if body.get("NeedTFA") or str(body.get("ticket", "")).startswith("PVE:!tfa!"):
+            raise RootLoginFailed("This login uses two-factor sign-in, which this setup cannot answer. "
+                                  "Use a user without it, or run setup.sh on the server instead.")
+        self.session.cookies.set("PVEAuthCookie", body["ticket"])
+        self.session.headers["CSRFPreventionToken"] = body["CSRFPreventionToken"]
+
+    def _send(self, method: str, path: str, **kwargs):
+        import requests
+
+        try:
+            return self.session.request(method, f"{self.base}/{path}", timeout=self.timeout_s, verify=False, **kwargs)
+        except requests.exceptions.SSLError as e:
+            raise SetupError(f"The server's certificate is not the one you confirmed ({e.__class__.__name__})")
+        except requests.exceptions.RequestException as e:
+            raise SetupError(f"Could not reach Proxmox: {e.__class__.__name__}")
+
+    @staticmethod
+    def _json(resp, what: str) -> Any:
+        if resp.status_code >= 400:
+            detail = resp.text.strip()[:300]
+            raise SetupError(f"Proxmox refused to {what}: HTTP {resp.status_code} {detail}")
+        return (resp.json() or {}).get("data")
+
+    def get(self, path: str, **params) -> Any:
+        return self._json(self._send("GET", path, params=params), f"read {path}")
+
+    def post(self, path: str, data: dict | None = None) -> Any:
+        return self._json(self._send("POST", path, data=data or {}), f"change {path}")
+
+    def put(self, path: str, data: dict | None = None) -> Any:
+        return self._json(self._send("PUT", path, data=data or {}), f"change {path}")
+
+    def delete(self, path: str, **params) -> Any:
+        return self._json(self._send("DELETE", path, params=params), f"remove {path}")
+
+    def wait_task(self, node: str, upid: str, timeout_s: int) -> None:
+        from urllib.parse import quote
+
+        deadline = time.monotonic() + timeout_s
+        while time.monotonic() < deadline:
+            status = self.get(f"nodes/{node}/tasks/{quote(upid, safe='')}/status") or {}
+            if status.get("status") == "stopped":
+                if status.get("exitstatus") != "OK":
+                    raise SetupError(f"A Proxmox task failed: {status.get('exitstatus')}")
+                return
+            time.sleep(2)
+        raise SetupError("A Proxmox task took too long")
