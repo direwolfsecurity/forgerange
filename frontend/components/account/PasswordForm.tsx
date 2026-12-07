@@ -6,6 +6,7 @@ import { api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { forgetSetupCode, recallSetupCode } from "@/lib/auth/setupCode";
 
 const MIN = 10;
 
@@ -18,7 +19,8 @@ export function PasswordForm({
   firstLogin?: boolean;
   onDone?: () => void;
 }) {
-  const [current, setCurrent] = useState("");
+  // First login from /start: the setup code is already typed in.
+  const [current, setCurrent] = useState(() => (firstLogin ? recallSetupCode() : ""));
   const [next, setNext] = useState("");
   const [again, setAgain] = useState("");
   const [saving, setSaving] = useState(false);
@@ -40,6 +42,7 @@ export function PasswordForm({
     try {
       await api.changeMyPassword(current, next);
       setDone(true);
+      forgetSetupCode();
       setCurrent("");
       setNext("");
       setAgain("");
