@@ -314,6 +314,8 @@ class ProxmoxRootApi:
     """Proxmox's REST API as root, over a pinned TLS connection. The password
     is used for the ticket and then dropped; the ticket lasts two hours."""
 
+    COOKIE = "PVEAuthCookie"
+
     def __init__(self, api_url: str, fingerprint: str, username: str, password: str, *, timeout_s: int = 30):
         import requests
 
@@ -328,10 +330,10 @@ class ProxmoxRootApi:
         if resp.status_code in (401, 403):
             raise RootLoginFailed("Proxmox refused that username and password")
         body = self._json(resp, "log in")
-        if body.get("NeedTFA") or str(body.get("ticket", "")).startswith("PVE:!tfa!"):
+        if body.get("NeedTFA") or "!tfa!" in str(body.get("ticket", "")):
             raise RootLoginFailed("This login uses two-factor sign-in, which this setup cannot answer. "
                                   "Use a user without it, or run setup.sh on the server instead.")
-        self.session.cookies.set("PVEAuthCookie", body["ticket"])
+        self.session.cookies.set(self.COOKIE, body["ticket"])
         self.session.headers["CSRFPreventionToken"] = body["CSRFPreventionToken"]
 
     def _send(self, method: str, path: str, **kwargs):
@@ -375,3 +377,85 @@ class ProxmoxRootApi:
                 return
             time.sleep(2)
         raise SetupError("A Proxmox task took too long")
+
+
+class PbsRootApi(ProxmoxRootApi):
+    """The Proxmox Backup Server's REST API (port 8007) as root: the same
+    ticket login as Proxmox VE, with its own cookie."""
+
+    COOKIE = "PBSAuthCookie"
+
+
+# -- The backup server, connected with the root password typed once --------------
+#
+# Admin -> Proxmox -> Practice templates backup server -> Connect: like a
+# practice server, the root password is used once over the PBS API and dropped.
+# On the backup server this makes the user forgerange@pbs, lets its API token
+# back up and read the chosen datastore, and makes the token; ForgeRange keeps
+# the secret. Nobody copies a certificate, a fingerprint or a secret.
+
+PBS_USER = "forgerange@pbs"
+PBS_TOKEN_NAME = "practice"
+PBS_TOKEN_ID = f"{PBS_USER}!{PBS_TOKEN_NAME}"
+# DatastoreBackup: back up and restore; DatastoreReader: see and restore every
+# backup in the datastore, also ones another login made.
+PBS_ROLES = ("DatastoreBackup", "DatastoreReader")
+
+
+@dataclass
+class BackupConnectResult:
+    datastore: str
+    version: str
+    secret: str | None            # None: the token was kept, use the secret ForgeRange has
+    lines: list[str] = field(default_factory=list)
+
+
+def connect_backup_server(api: RootApi, *, datastore: str | None, keep_token: bool) -> BackupConnectResult:
+    """Prepare a Proxmox Backup Server for ForgeRange. keep_token: ForgeRange
+    already has this server's token secret, so an existing token is kept (the
+    practice servers keep working). Safe to run again."""
+    lines: list[str] = []
+    info = api.get("version") or {}
+    version = str(info.get("version") or "")
+    lines.append(f"Proxmox Backup Server {version}".strip())
+
+    stores = sorted(str(d.get("store") or d.get("name")) for d in api.get("admin/datastore") or [])
+    if not stores:
+        raise SetupError("This backup server has no datastore yet. Add one in its web page (Datastore > Add), then connect again.")
+    if datastore:
+        if datastore not in stores:
+            raise SetupError(f"There is no datastore {datastore} here. It has: {', '.join(stores)}")
+    elif len(stores) == 1:
+        datastore = stores[0]
+    else:
+        raise SetupError(f"This backup server has {len(stores)} datastores: {', '.join(stores)}. Type the one to use.")
+    lines.append(f"Datastore {datastore}")
+
+    users = {str(u.get("userid")) for u in api.get("access/users") or []}
+    if PBS_USER not in users:
+        api.post("access/users", {"userid": PBS_USER, "comment": "ForgeRange practice lab templates"})
+        lines.append(f"User {PBS_USER} added")
+
+    tokens = {str(t.get("tokenid")) for t in api.get(f"access/users/{PBS_USER}/token") or []}
+    secret: str | None = None
+    if PBS_TOKEN_ID in tokens and keep_token:
+        lines.append(f"Token {PBS_TOKEN_ID} kept (ForgeRange has its secret)")
+    else:
+        if PBS_TOKEN_ID in tokens:
+            api.delete(f"access/users/{PBS_USER}/token/{PBS_TOKEN_NAME}")
+            lines.append(f"Old token {PBS_TOKEN_ID} replaced (its secret was not in ForgeRange)")
+        made = api.post(f"access/users/{PBS_USER}/token/{PBS_TOKEN_NAME}",
+                        {"comment": "ForgeRange practice servers"}) or {}
+        secret = str(made.get("value") or "")
+        if not secret:
+            raise SetupError("The backup server made the token but did not return its secret")
+        lines.append(f"Token {PBS_TOKEN_ID} made")
+
+    have = {(a.get("path"), a.get("roleid"), a.get("ugid")) for a in api.get("access/acl") or []}
+    path = f"/datastore/{datastore}"
+    for auth_id in (PBS_USER, PBS_TOKEN_ID):
+        for role in PBS_ROLES:
+            if (path, role, auth_id) not in have:
+                api.put("access/acl", {"path": path, "role": role, "auth-id": auth_id, "propagate": 1})
+    lines.append(f"{PBS_TOKEN_ID} may back up and restore on {datastore}")
+    return BackupConnectResult(datastore=datastore, version=version, secret=secret, lines=lines)

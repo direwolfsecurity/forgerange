@@ -144,6 +144,11 @@ Clear the `session` cookie.
 * `infra:read`
 * `infra:write`
 
+Every node has a `role` (migration `027_proxmox_node_role.sql`), asked when it
+is added: `practice` (labs on demand), `infrastructure` (grey and white core),
+`red` or `blue` (player servers). `practice_labs` is kept equal to
+`role == "practice"`; a client that sends only `practice_labs` moves the role.
+
 ---
 
 ## 5a. Range Assets (inventory)
@@ -218,6 +223,7 @@ platform admin only.
 * GET `/api/practice-servers/jobs/{job_id}` — progress lines, `state` (running, done, failed), error, node id
 * GET / PUT / DELETE `/api/practice-servers/backup-server` — the Proxmox Backup Server for the templates
   (`server`, `port`, `datastore`, `username` = PBS token id, `secret`, `fingerprint`); GET never returns the secret
+* POST `/api/practice-servers/backup-server/connect` — connect the backup server with its root password typed once (`ip`, `port` 8007, `username`, `password`, `fingerprint` confirmed through POST `/fingerprint` with port 8007, optional `datastore` when it has more than one). Makes user `forgerange@pbs` and token `forgerange@pbs!practice` there (DatastoreBackup + DatastoreReader on the datastore), keeps the secret encrypted; an existing token is kept when ForgeRange already has its secret. Answers the saved server plus `lines` and `new_token`. 422 with a plain reason when the backup server refuses
 * GET `/api/practice-servers/labs` — labs going now plus the last 12 hours (newest first, at most 100): handle, lab, level, state, `failed`, server, bridge, progress and the real `error` students never see
 
 ## 5e. Learn: Content library, flash cards, progress

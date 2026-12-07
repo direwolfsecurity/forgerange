@@ -29,7 +29,8 @@ from app.db import SessionLocal, get_db
 from app.models import ProxmoxNode, User
 from app.models.practice import PracticeBackupServer, PracticeRun
 from app.services.practice.server_setup import (
-    TOKEN_ID, BackupServer, PracticeServerSetup, ProxmoxRootApi, SetupError, SetupOptions,
+    PBS_TOKEN_ID, TOKEN_ID, BackupServer, PbsRootApi, PracticeServerSetup, ProxmoxRootApi, SetupError,
+    SetupOptions, connect_backup_server,
 )
 from runtime.proxmox_tls import fetch_fingerprint, normalize_fingerprint
 
@@ -51,6 +52,11 @@ def presented_fingerprint(host: str, port: int) -> str:
 def make_root_api(api_url: str, fingerprint: str, username: str, password: str):
     """Seam for tests: log in as root (or another admin) over the pinned connection."""
     return ProxmoxRootApi(api_url, fingerprint, username, password)
+
+
+def make_pbs_api(api_url: str, fingerprint: str, username: str, password: str):
+    """Seam for tests: log in to the backup server as root over the pinned connection."""
+    return PbsRootApi(api_url, fingerprint, username, password)
 
 
 def start_thread(target, args, name: str) -> None:
@@ -141,6 +147,7 @@ def _save_node(db: Session, body: SetupIn, host: str, fingerprint: str, node_nam
     node.tls_fingerprint = fingerprint
     node.status = "online"
     node.practice_labs = True
+    node.role = "practice"
     node.practice_pool = "practice"
     node.practice_bridge_first = body.bridge_first
     node.practice_bridge_count = body.bridge_count
@@ -282,6 +289,67 @@ def put_backup_server(body: BackupServerIn, db: Session = Depends(get_db)):
         saved.updated_at = datetime.now(timezone.utc)
     db.commit()
     return _backup_out(saved)
+
+
+PBS_PORT = 8007
+
+
+class BackupConnectIn(BaseModel):
+    ip: str
+    port: int = Field(PBS_PORT, ge=1, le=65535)
+    username: str = "root@pam"
+    password: str = Field(..., min_length=1)
+    fingerprint: str
+    datastore: Optional[str] = Field(None, pattern=r"^$|^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$")
+
+
+@router.post("/backup-server/connect", dependencies=[Depends(_platform_admin)])
+def connect_backup(body: BackupConnectIn, db: Session = Depends(get_db)):
+    """Connect the backup server with its root password typed once: ForgeRange
+    makes its own user and API token there and keeps the secret. The password
+    is never stored. Step 1 is POST /fingerprint with port 8007."""
+    host = _host(body.ip)
+    try:
+        confirmed = normalize_fingerprint(body.fingerprint)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    try:
+        now = presented_fingerprint(host, body.port)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"Could not reach {host}:{body.port} ({e.__class__.__name__})")
+    if now != confirmed:
+        raise HTTPException(status_code=409, detail="The server now presents a different certificate. Check it again.")
+
+    saved = backup_server(db)
+    keep = saved is not None and saved.server == host and saved.username == PBS_TOKEN_ID
+    password = body.password
+    body.password = ""
+    try:
+        api = make_pbs_api(api_url_for(host, body.port), confirmed, body.username, password)
+        password = None
+        result = connect_backup_server(api, datastore=(body.datastore or None), keep_token=keep)
+    except SetupError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    finally:
+        password = None
+
+    if saved is None:
+        saved = PracticeBackupServer(server=host, port=body.port, datastore=result.datastore,
+                                     username=PBS_TOKEN_ID, secret_encrypted=fernet_encrypt(result.secret or ""),
+                                     fingerprint=confirmed)
+        db.add(saved)
+    else:
+        saved.server, saved.port, saved.datastore = host, body.port, result.datastore
+        saved.username, saved.fingerprint = PBS_TOKEN_ID, confirmed
+        if result.secret:
+            saved.secret_encrypted = fernet_encrypt(result.secret)
+        saved.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    lines = list(result.lines)
+    practice = db.query(ProxmoxNode).filter(ProxmoxNode.practice_labs.is_(True)).count()
+    if practice and result.secret:
+        lines.append(f"Run Set up again on your {practice} practice server(s) so they use this backup server's new token")
+    return {**_backup_out(saved), "lines": lines, "new_token": bool(result.secret)}
 
 
 @router.delete("/backup-server", dependencies=[Depends(_platform_admin)])

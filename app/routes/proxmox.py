@@ -102,6 +102,7 @@ def _stored_secret(username: str, password: str) -> str:
 def create_node(data: ProxmoxNodeCreate, db: Session = Depends(get_db)):
 
     encrypted_pw = fernet_encrypt(_stored_secret(data.username, data.password))
+    role = data.role or ("practice" if data.practice_labs else "infrastructure")
 
     node = ProxmoxNode(
         name=data.name,
@@ -111,7 +112,8 @@ def create_node(data: ProxmoxNodeCreate, db: Session = Depends(get_db)):
         password_encrypted=encrypted_pw,
         status="unknown",
         max_concurrent_sessions=data.max_concurrent_sessions,
-        **data.model_dump(include=set(PracticeSettings.model_fields)),
+        **{**data.model_dump(include=set(PracticeSettings.model_fields)), "practice_labs": role == "practice"},
+        role=role,
     )
 
     db.add(node)
@@ -143,6 +145,17 @@ def update_node(node_id: str, data: ProxmoxNodeUpdate, db: Session = Depends(get
 
     if "api_url" in update_data:
         update_data["api_url"] = str(update_data["api_url"])
+
+    # The role decides practice_labs; an older client that only sends practice_labs moves the role.
+    if "role" in update_data:
+        if update_data["role"] is None:
+            update_data.pop("role")
+        else:
+            update_data["practice_labs"] = update_data["role"] == "practice"
+    elif update_data.get("practice_labs") is True:
+        update_data["role"] = "practice"
+    elif update_data.get("practice_labs") is False and node.role == "practice":
+        update_data["role"] = "infrastructure"
 
     first = update_data.get("practice_bridge_first", node.practice_bridge_first)
     count = update_data.get("practice_bridge_count", node.practice_bridge_count)

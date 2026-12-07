@@ -15,6 +15,7 @@ import { Label } from "@/components/ui/label";
 
 import { api } from "@/lib/api";
 import type { ProxmoxNode } from "@/lib/types";
+import { NODE_ROLES, type NodeRole } from "@/lib/proxmox/roles";
 
 // What range assets/white/practice-proxmox/setup.sh makes.
 const PRACTICE_TOKEN_ID = "forgerange@pve!practice";
@@ -45,7 +46,8 @@ export function NodeFormDialog({
   const [username, setUsername] = useState(PRACTICE_TOKEN_ID);
   const [password, setPassword] = useState("");
   const [maxSessions, setMaxSessions] = useState("6");
-  const [practice, setPractice] = useState(false);
+  const [role, setRole] = useState<NodeRole | null>(null);
+  const practice = role === "practice";
   const [pool, setPool] = useState("practice");
   const [bridgeFirst, setBridgeFirst] = useState("1001");
   const [bridgeCount, setBridgeCount] = useState("20");
@@ -62,10 +64,11 @@ export function NodeFormDialog({
     setIp(editing?.ip_address ?? "");
     setApiUrl(editing?.api_url ?? "");
     setApiUrlTyped(!!editing && editing.api_url !== apiUrlFor(editing.ip_address ?? ""));
-    // A new node is most often a practice server made by setup.sh.
-    setUsername(editing?.username ?? PRACTICE_TOKEN_ID);
+    // A new practice server is most often one made by setup.sh (its token); others log in as root.
+    setUsername(editing?.username ?? PASSWORD_USER);
     setMaxSessions(String(editing?.max_concurrent_sessions ?? 6));
-    setPractice(editing ? editing.practice_labs : true);
+    // A new server: asked where it goes (no default).
+    setRole(editing ? (editing.role ?? (editing.practice_labs ? "practice" : "infrastructure")) : null);
     setPool(editing?.practice_pool ?? "practice");
     setBridgeFirst(String(editing?.practice_bridge_first ?? 1001));
     setBridgeCount(String(editing?.practice_bridge_count ?? 20));
@@ -78,8 +81,9 @@ export function NodeFormDialog({
     if (!apiUrlTyped) setApiUrl(apiUrlFor(value));
   }
 
-  function changePractice(on: boolean) {
-    setPractice(on);
+  function changeRole(next: NodeRole) {
+    setRole(next);
+    const on = next === "practice";
     // Swap the default login with it, but never a username someone typed.
     if (on && (username === PASSWORD_USER || !username.trim())) setUsername(PRACTICE_TOKEN_ID);
     if (!on && username === PRACTICE_TOKEN_ID) setUsername(PASSWORD_USER);
@@ -93,6 +97,10 @@ export function NodeFormDialog({
     const max = Number(maxSessions);
     if (!Number.isInteger(max) || max < 1 || max > 200) {
       setError("Max concurrent sessions must be a whole number from 1 to 200.");
+      return;
+    }
+    if (!role) {
+      setError("Pick where this server goes.");
       return;
     }
     if (!ip.trim() || !apiUrl.trim() || !username.trim()) {
@@ -129,6 +137,7 @@ export function NodeFormDialog({
         api_url: apiUrl.trim(),
         username: username.trim(),
         max_concurrent_sessions: max,
+        role,
         practice_labs: practice,
         ...(practice
           ? {
@@ -168,10 +177,29 @@ export function NodeFormDialog({
         </DialogHeader>
 
         <div className="space-y-3">
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={practice} onChange={(e) => changePractice(e.target.checked)} />
-            Practice labs server
-          </label>
+          <fieldset className="space-y-1">
+            <legend className="text-sm font-medium">Where does this server go?</legend>
+            <div className="grid grid-cols-2 gap-2" role="radiogroup">
+              {NODE_ROLES.map((r) => (
+                <label
+                  key={r.value}
+                  className={`cursor-pointer rounded-md border px-3 py-2 text-sm ${
+                    role === r.value ? "border-primary bg-primary/10" : "hover:border-foreground/40"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="px-role"
+                    className="sr-only"
+                    checked={role === r.value}
+                    onChange={() => changeRole(r.value)}
+                  />
+                  <span className="font-medium">{r.label}</span>
+                  <span className="block text-xs text-muted-foreground">{r.help}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
           <div className="space-y-1">
             <Label htmlFor="px-name">Name</Label>
             <Input id="px-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="classroom-pve1" />

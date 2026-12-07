@@ -1,7 +1,11 @@
 from uuid import UUID
 from datetime import datetime
 from typing import Optional
+from typing import Literal
 from pydantic import BaseModel, Field, IPvAnyAddress, AnyHttpUrl, model_validator
+
+# What a Proxmox server is for (migration 027).
+NodeRole = Literal["practice", "infrastructure", "red", "blue"]
 
 
 class ProxmoxNodeBase(BaseModel):
@@ -32,6 +36,8 @@ class PracticeSettings(BaseModel):
 
 class ProxmoxNodeCreate(ProxmoxNodeBase, PracticeSettings):
     password: str
+    # Omitted by older clients: then practice_labs decides.
+    role: Optional[NodeRole] = None
     max_concurrent_sessions: int = Field(6, ge=1, le=200)
 
 
@@ -43,6 +49,7 @@ class ProxmoxNodeUpdate(BaseModel):
     password: Optional[str] = None
     status: Optional[str] = None
     max_concurrent_sessions: Optional[int] = Field(None, ge=1, le=200)
+    role: Optional[NodeRole] = None
     practice_labs: Optional[bool] = None
     practice_pool: Optional[str] = Field(None, pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$")
     practice_bridge_first: Optional[int] = Field(None, ge=1, le=9999)
@@ -53,6 +60,7 @@ class ProxmoxNodeUpdate(BaseModel):
 
 class ProxmoxNodeOut(ProxmoxNodeBase, PracticeSettings):
     id: UUID
+    role: NodeRole = "infrastructure"
     status: Optional[str] = None
     max_concurrent_sessions: int = 6
     last_checked: Optional[datetime] = None

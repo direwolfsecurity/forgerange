@@ -319,7 +319,7 @@ def test_the_whole_setup_from_the_admin_page(client, db, fakes):
 
     node = db.get(ProxmoxNode, job["node_id"])
     assert node.username == "forgerange@pve!practice" and fernet_decrypt(node.password_encrypted) == "secret-1"
-    assert node.practice_labs and node.tls_fingerprint == FP and node.name == "opti1"
+    assert node.practice_labs and node.role == "practice" and node.tls_fingerprint == FP and node.name == "opti1"
     assert ROOT_PASSWORD not in node.password_encrypted
 
     # Again (a new token): the same node is updated, not a second one made.
