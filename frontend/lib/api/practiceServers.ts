@@ -34,13 +34,30 @@ export interface PracticeSetupBody {
   fingerprint: string;
 }
 
-export interface BackupConnectBody {
+export interface BackupLoginBody {
   ip: string;
   port: number;
   username: string;
   password: string;
   fingerprint: string;
+}
+
+export interface NewDatastore {
+  name: string;
+  kind: "folder" | "disk";
+  path?: string;
+  disk?: string;
+}
+
+export interface BackupConnectBody extends BackupLoginBody {
   datastore?: string;
+  create?: NewDatastore;
+}
+
+export interface BackupServerLook {
+  version: string;
+  datastores: string[];
+  disks: { name: string; size: number; model: string; type: string }[];
 }
 
 export interface BackupConnectResult extends BackupServerInfo {
@@ -87,6 +104,8 @@ export const practiceServersApi = {
   getBackupServer: () => get<BackupServerInfo>("/api/practice-servers/backup-server"),
   saveBackupServer: (body: BackupServerBody) =>
     put<BackupServerBody, BackupServerInfo>("/api/practice-servers/backup-server", body),
+  inspectBackupServer: (body: BackupLoginBody) =>
+    post<BackupLoginBody, BackupServerLook>("/api/practice-servers/backup-server/inspect", body),
   connectBackupServer: (body: BackupConnectBody) =>
     post<BackupConnectBody, BackupConnectResult>("/api/practice-servers/backup-server/connect", body),
   removeBackupServer: () => del<BackupServerInfo>("/api/practice-servers/backup-server"),

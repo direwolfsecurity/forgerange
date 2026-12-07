@@ -410,18 +410,95 @@ class BackupConnectResult:
     lines: list[str] = field(default_factory=list)
 
 
-def connect_backup_server(api: RootApi, *, datastore: str | None, keep_token: bool) -> BackupConnectResult:
+PBS_NODE = "localhost"          # the backup server's API names its own node this way
+DATASTORE_NAME = r"^[A-Za-z0-9_][A-Za-z0-9._-]{0,31}$"
+DATASTORE_PATH = r"^/(?!.*\.\.)[A-Za-z0-9._/-]{1,200}$"
+DEFAULT_DATASTORE = "forgerange"
+
+
+@dataclass
+class NewDatastore:
+    """A datastore ForgeRange makes on the backup server.
+    kind "folder": a folder on a disk the server already has (path).
+    kind "disk": a whole empty disk, formatted ext4 and mounted at /mnt/datastore/<name>.
+    The disk is ERASED; only a disk the server reports as unused can be picked."""
+    name: str = DEFAULT_DATASTORE
+    kind: str = "folder"
+    path: str | None = None
+    disk: str | None = None
+
+
+def datastore_names(api: RootApi) -> list[str]:
+    return sorted(str(d.get("store") or d.get("name")) for d in api.get("admin/datastore") or [])
+
+
+def unused_disks(api: RootApi) -> list[dict]:
+    """Disks with nothing on them (no partitions, LVM, ZFS or filesystem): name, size in bytes, model."""
+    disks = api.get(f"nodes/{PBS_NODE}/disks/list", skipsmart=1) or []
+    return [
+        {"name": str(d.get("name")), "size": int(d.get("size") or 0), "model": str(d.get("model") or ""),
+         "type": str(d.get("disk-type") or "")}
+        for d in disks if str(d.get("used") or "") == "unused"
+    ]
+
+
+def inspect_backup_server(api: RootApi) -> dict:
+    """What the Connect form needs to offer: version, datastores, empty disks."""
+    info = api.get("version") or {}
+    return {"version": str(info.get("version") or ""), "datastores": datastore_names(api),
+            "disks": unused_disks(api)}
+
+
+def make_datastore(api: RootApi, new: NewDatastore, *, task_timeout_s: int = 1800) -> str:
+    """Make the datastore and wait for the backup server to finish. Returns a line for the admin."""
+    import re
+
+    if not re.match(DATASTORE_NAME, new.name or ""):
+        raise SetupError("A datastore name may use letters, digits, . _ and -, up to 32 characters.")
+    if new.name in datastore_names(api):
+        return f"Datastore {new.name} is already there: using it"
+    if new.kind == "folder":
+        path = new.path or f"/mnt/datastore/{new.name}"
+        if not re.match(DATASTORE_PATH, path):
+            raise SetupError("The folder must be a full path like /mnt/datastore/forgerange.")
+        upid = api.post("config/datastore", {"name": new.name, "path": path,
+                                             "comment": "ForgeRange practice lab templates"})
+        where = f"folder {path}"
+    elif new.kind == "disk":
+        names = {d["name"] for d in unused_disks(api)}
+        if not new.disk or new.disk not in names:
+            raise SetupError(f"Disk {new.disk or '(none)'} is not an empty disk on this server. "
+                             f"Empty disks: {', '.join(sorted(names)) or 'none'}")
+        upid = api.post(f"nodes/{PBS_NODE}/disks/directory",
+                        {"disk": new.disk, "name": new.name, "filesystem": "ext4", "add-datastore": 1})
+        where = f"disk {new.disk} (formatted ext4, /mnt/datastore/{new.name})"
+    else:
+        raise SetupError(f"Unknown kind of datastore {new.kind!r}")
+    if isinstance(upid, str) and upid.startswith("UPID:"):
+        api.wait_task(PBS_NODE, upid, task_timeout_s)
+    if new.name not in datastore_names(api):
+        raise SetupError(f"The backup server did not make datastore {new.name}. Look at its Tasks list for why.")
+    return f"Datastore {new.name} made on {where}"
+
+
+def connect_backup_server(api: RootApi, *, datastore: str | None, keep_token: bool,
+                          create: NewDatastore | None = None) -> BackupConnectResult:
     """Prepare a Proxmox Backup Server for ForgeRange. keep_token: ForgeRange
     already has this server's token secret, so an existing token is kept (the
-    practice servers keep working). Safe to run again."""
+    practice servers keep working). create: make this datastore first.
+    Safe to run again."""
     lines: list[str] = []
     info = api.get("version") or {}
     version = str(info.get("version") or "")
     lines.append(f"Proxmox Backup Server {version}".strip())
 
-    stores = sorted(str(d.get("store") or d.get("name")) for d in api.get("admin/datastore") or [])
+    if create is not None:
+        lines.append(make_datastore(api, create))
+        datastore = create.name
+
+    stores = datastore_names(api)
     if not stores:
-        raise SetupError("This backup server has no datastore yet. Add one in its web page (Datastore > Add), then connect again.")
+        raise SetupError("This backup server has no datastore yet. Choose Make a new datastore, then connect again.")
     if datastore:
         if datastore not in stores:
             raise SetupError(f"There is no datastore {datastore} here. It has: {', '.join(stores)}")

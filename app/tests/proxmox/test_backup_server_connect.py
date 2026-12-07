@@ -6,14 +6,19 @@ import pytest
 from app.core.security import fernet_decrypt
 from app.models.practice import PracticeBackupServer
 from app.routes import practice_servers
-from app.services.practice.server_setup import SetupError, connect_backup_server
+from app.services.practice.server_setup import NewDatastore, SetupError, connect_backup_server
 
 from .test_practice_server_setup import PBS_FP, ROOT_PASSWORD, Reply, db  # noqa: F401  (db fixture)
 
 
 class FakePbs:
-    def __init__(self, stores=("labs",)):
+    def __init__(self, stores=("labs",), disks=None):
         self.stores = list(stores)
+        self.disks = disks if disks is not None else [
+            {"name": "sda", "size": 512 * 1024 ** 3, "used": "partitions", "model": "System"},
+            {"name": "sdb", "size": 1024 ** 4, "used": "unused", "model": "Big", "disk-type": "hdd"},
+        ]
+        self.tasks_waited: list[str] = []
         self.users = {"root@pam"}
         self.tokens: dict[str, str] = {}
         self.acl: set[tuple] = set()
@@ -31,7 +36,13 @@ class FakePbs:
             return [{"tokenid": t} for t in self.tokens]
         if path == "access/acl":
             return [{"path": p, "roleid": r, "ugid": u} for p, r, u in self.acl]
+        if path == "nodes/localhost/disks/list":
+            return [dict(d) for d in self.disks]
         raise AssertionError(f"unexpected GET {path}")
+
+    def wait_task(self, node, upid, timeout_s):
+        assert node == "localhost"
+        self.tasks_waited.append(upid)
 
     def post(self, path, data=None):
         self.calls.append(("POST", path, data))
@@ -44,6 +55,16 @@ class FakePbs:
             value = f"pbs-secret-{self.made}"
             self.tokens["forgerange@pbs!practice"] = value
             return {"tokenid": "forgerange@pbs!practice", "value": value}
+        if path == "config/datastore":
+            self.stores.append(data["name"])
+            return "UPID:localhost:create-datastore"
+        if path == "nodes/localhost/disks/directory":
+            assert data["filesystem"] == "ext4" and data["add-datastore"] == 1
+            for d in self.disks:
+                if d["name"] == data["disk"]:
+                    d["used"] = "filesystem"
+            self.stores.append(data["name"])
+            return "UPID:localhost:dircreate"
         raise AssertionError(f"unexpected POST {path}")
 
     def put(self, path, data=None):
@@ -146,3 +167,59 @@ def test_pbs_login_uses_its_own_cookie(monkeypatch):
     api = PbsRootApi("https://10.10.35.7:8007/api2/json", PBS_FP, "root@pam", ROOT_PASSWORD)
     assert api.session.cookies.get("PBSAuthCookie") == "PBS:root@pam:T"
     assert api.session.headers["CSRFPreventionToken"] == "C"
+
+
+def test_a_datastore_is_made_in_a_folder():
+    pbs = FakePbs(stores=())
+    result = connect_backup_server(pbs, datastore=None, keep_token=False, create=NewDatastore())
+    assert result.datastore == "forgerange"
+    assert ("POST", "config/datastore", {"name": "forgerange", "path": "/mnt/datastore/forgerange",
+                                         "comment": "ForgeRange practice lab templates"}) in pbs.calls
+    assert pbs.tasks_waited == ["UPID:localhost:create-datastore"]
+    assert "Datastore forgerange made on folder /mnt/datastore/forgerange" in result.lines
+    assert ("/datastore/forgerange", "DatastoreBackup", "forgerange@pbs!practice") in pbs.acl
+
+
+def test_a_datastore_is_made_on_an_empty_disk_only():
+    pbs = FakePbs(stores=())
+    with pytest.raises(SetupError, match="sda is not an empty disk"):
+        connect_backup_server(pbs, datastore=None, keep_token=False,
+                              create=NewDatastore(name="labs", kind="disk", disk="sda"))
+    result = connect_backup_server(pbs, datastore=None, keep_token=False,
+                                   create=NewDatastore(name="labs", kind="disk", disk="sdb"))
+    assert result.datastore == "labs" and pbs.tasks_waited == ["UPID:localhost:dircreate"]
+
+
+def test_an_existing_datastore_of_that_name_is_used_not_made_again():
+    pbs = FakePbs(stores=("forgerange",))
+    result = connect_backup_server(pbs, datastore=None, keep_token=False, create=NewDatastore())
+    assert "already there" in result.lines[1] and not any(c[1] == "config/datastore" for c in pbs.calls)
+
+
+@pytest.mark.parametrize("new, message", [
+    (NewDatastore(name="bad name"), "may use letters"),
+    (NewDatastore(path="/mnt/../etc"), "full path"),
+    (NewDatastore(path="relative/dir"), "full path"),
+])
+def test_bad_datastore_requests_are_refused(new, message):
+    with pytest.raises(SetupError, match=message):
+        connect_backup_server(FakePbs(stores=()), datastore=None, keep_token=False, create=new)
+
+
+def test_inspect_and_make_from_the_admin_page(client, db, pbs):
+    fake, seen = pbs
+    fake.stores = []
+    db.query(PracticeBackupServer).delete()
+    login = {"ip": "10.10.35.7", "password": ROOT_PASSWORD, "fingerprint": PBS_FP}
+
+    looked = client.post("/api/practice-servers/backup-server/inspect", json=login)
+    assert looked.status_code == 200, looked.text
+    assert looked.json() == {"version": "4.1.0", "datastores": [],
+                             "disks": [{"name": "sdb", "size": 1024 ** 4, "model": "Big", "type": "hdd"}]}
+    assert fake.calls == []      # looking changes nothing
+
+    r = client.post("/api/practice-servers/backup-server/connect",
+                    json=dict(login, create={"name": "labs", "kind": "disk", "disk": "sdb"}))
+    assert r.status_code == 200, r.text
+    assert r.json()["datastore"] == "labs" and any("made on disk sdb" in line for line in r.json()["lines"])
+    assert ROOT_PASSWORD not in r.text
