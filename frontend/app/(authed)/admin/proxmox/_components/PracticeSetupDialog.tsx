@@ -3,6 +3,10 @@
 // Set up a practice server: the IP, a look at its certificate, then the root
 // password once. ForgeRange does the rest over the Proxmox API and shows each
 // step. The password goes to the backend for this setup only and is never saved.
+//
+// With `server`, it runs setup again on a server ForgeRange already has (from
+// that server's row): the address is known, the certificate is read at once and
+// compared with the pinned one, and the server's own lab settings are kept.
 
 import { useEffect, useState } from "react";
 
@@ -12,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api } from "@/lib/api";
 import type { SetupJob } from "@/lib/api/practiceServers";
+import type { ProxmoxNode } from "@/lib/types";
 
 type Step = "address" | "login" | "running";
 
@@ -20,11 +25,14 @@ export function PracticeSetupDialog({
   onOpenChange,
   onDone,
   backupConfigured,
+  server,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onDone: () => void;
   backupConfigured: boolean;
+  /** Run setup again on this server instead of a new one. */
+  server?: ProxmoxNode | null;
 }) {
   const [step, setStep] = useState<Step>("address");
   const [ip, setIp] = useState("");
@@ -39,14 +47,17 @@ export function PracticeSetupDialog({
   useEffect(() => {
     if (!open) return;
     setStep("address");
-    setIp("");
-    setName("");
+    setIp(server?.ip_address ?? "");
+    setName(server?.name ?? "");
     setFingerprint("");
     setUsername("root@pam");
     setPassword("");
     setJob(null);
     setError(null);
-  }, [open]);
+    if (server) void readCertificate(server.ip_address);
+    // readCertificate only uses its argument and setters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, server]);
 
   // Follow the setup until it ends.
   useEffect(() => {
@@ -63,11 +74,11 @@ export function PracticeSetupDialog({
     return () => clearInterval(timer);
   }, [job, onDone]);
 
-  async function readCertificate() {
+  async function readCertificate(address: string = ip) {
     setBusy(true);
     setError(null);
     try {
-      const res = await api.readFingerprint(ip.trim());
+      const res = await api.readFingerprint(address.trim());
       setFingerprint(res.fingerprint);
       setStep("login");
     } catch (err) {
@@ -87,6 +98,14 @@ export function PracticeSetupDialog({
         username: username.trim(),
         password,
         fingerprint,
+        ...(server
+          ? {
+              bridge_first: server.practice_bridge_first,
+              bridge_count: server.practice_bridge_count,
+              max_labs: server.practice_max_labs,
+              max_starting: server.practice_max_starting,
+            }
+          : {}),
       });
       setPassword("");
       setJob({ id: job_id, ip, state: "running", lines: [], error: null, node_id: null, templates: {} });
@@ -104,10 +123,16 @@ export function PracticeSetupDialog({
     <Dialog open={open} onOpenChange={(o) => (job?.state === "running" ? undefined : onOpenChange(o))}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Set up a practice server</DialogTitle>
+          <DialogTitle>{server ? `Run setup again: ${server.name ?? server.ip_address}` : "Set up a practice server"}</DialogTitle>
         </DialogHeader>
 
-        {step === "address" && (
+        {step === "address" && server && (
+          <p className="text-sm text-muted-foreground">
+            {busy ? `Reading ${server.ip_address}'s certificate…` : `Could not read ${server.ip_address}'s certificate.`}
+          </p>
+        )}
+
+        {step === "address" && !server && (
           <div className="space-y-3">
             <p className="text-sm text-muted-foreground">
               A freshly installed Proxmox VE 8 or 9 server, standalone (not in a cluster). ForgeRange makes its
@@ -128,12 +153,27 @@ export function PracticeSetupDialog({
         {step === "login" && (
           <div className="space-y-3">
             <div className="space-y-1 text-sm">
+              {server && (
+                <p className="text-muted-foreground">
+                  Runs every setup step again: anything missing is added, the login gets a fresh token, the backup
+                  server is connected and the templates are backed up or restored. Labs keep running.
+                </p>
+              )}
               <p>{ip} presents this certificate (SHA-256):</p>
               <code className="block break-all text-xs">{fingerprint}</code>
-              <p className="text-muted-foreground">
-                Check it matches the server&apos;s own page (the node, then System, then Certificates) before you
-                type the password. ForgeRange pins it.
-              </p>
+              {server?.tls_fingerprint && server.tls_fingerprint === fingerprint ? (
+                <p className="text-muted-foreground">It is the certificate ForgeRange already trusts for this server.</p>
+              ) : server?.tls_fingerprint ? (
+                <p className="text-destructive">
+                  This is NOT the certificate ForgeRange trusts for this server. Check the server&apos;s own page (the
+                  node, then System, then Certificates) before you type the password.
+                </p>
+              ) : (
+                <p className="text-muted-foreground">
+                  Check it matches the server&apos;s own page (the node, then System, then Certificates) before you
+                  type the password. ForgeRange pins it.
+                </p>
+              )}
             </div>
             <div className="space-y-1">
               <Label htmlFor="ps-user">Proxmox login</Label>
@@ -170,7 +210,7 @@ export function PracticeSetupDialog({
             </ol>
             {job.state === "done" && (
               <p className="text-sm">
-                Ready. It is in the list as a practice server.
+                {server ? "Done." : "Ready. It is in the list as a practice server."}
                 {missing > 0 && " The templates are still missing: see the lines above."}
               </p>
             )}
@@ -185,18 +225,23 @@ export function PracticeSetupDialog({
         )}
 
         <DialogFooter>
-          {step === "address" && (
+          {step === "address" && !server && (
             <Button disabled={busy || !ip.trim()} onClick={() => void readCertificate()}>
               Next
             </Button>
           )}
+          {step === "address" && server && !busy && (
+            <Button onClick={() => void readCertificate(server.ip_address)}>Try again</Button>
+          )}
           {step === "login" && (
             <>
-              <Button variant="ghost" onClick={() => setStep("address")}>
-                Back
-              </Button>
+              {!server && (
+                <Button variant="ghost" onClick={() => setStep("address")}>
+                  Back
+                </Button>
+              )}
               <Button disabled={busy || !password || !username.trim()} onClick={() => void start()}>
-                The certificate matches: set it up
+                {server ? "The certificate matches: run setup" : "The certificate matches: set it up"}
               </Button>
             </>
           )}
