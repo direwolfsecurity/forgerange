@@ -29,8 +29,11 @@ export function KaliConsole({
   running,
   actions,
   className,
+  open,
 }: {
   runId: string;
+  /** How to ask for a console. Default: the student's own (api.openPracticeConsole). */
+  open?: (runId: string) => Promise<{ ws_path: string; password: string }>;
   /** Only connect while the lab runs. */
   running: boolean;
   /** Extra buttons for the strip (Pop out, Bring back…). */
@@ -42,6 +45,10 @@ export function KaliConsole({
   const [screen, setScreen] = useState<Screen>("connecting");
   const [problem, setProblem] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const openRef = useRef(open);
+  useEffect(() => {
+    openRef.current = open;
+  }, [open]);
 
   useEffect(() => {
     if (!running || !containerRef.current) return;
@@ -54,7 +61,7 @@ export function KaliConsole({
     async function connect() {
       let ticket;
       try {
-        ticket = await api.openPracticeConsole(runId);
+        ticket = await (openRef.current ?? api.openPracticeConsole)(runId);
       } catch (err) {
         if (cancelled) return;
         setScreen("disconnected");

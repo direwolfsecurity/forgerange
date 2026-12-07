@@ -227,6 +227,17 @@ platform admin only.
 * POST `/api/practice-servers/backup-server/connect` — connect the backup server with its root password typed once (`ip`, `port` 8007, `username`, `password`, `fingerprint` confirmed through POST `/fingerprint` with port 8007, optional `datastore` when it has more than one, or `create`: `{name, kind: "folder", path}` (default `/mnt/datastore/<name>`) or `{name, kind: "disk", disk}` (an empty disk only: it is formatted ext4 and erased), made and waited for before the user and token). Makes user `forgerange@pbs` and token `forgerange@pbs!practice` there (DatastoreBackup + DatastoreReader on the datastore), keeps the secret encrypted; an existing token is kept when ForgeRange already has its secret. Answers the saved server plus `lines` and `new_token`. 422 with a plain reason when the backup server refuses
 * GET `/api/practice-servers/labs` — labs going now plus the last 12 hours (newest first, at most 100): handle, lab, level, state, `failed`, server, bridge, progress and the real `error` students never see
 
+## 5g. Range operations: Running now and Logs
+
+Platform admin only (`app/routes/operations.py`). Admin actions are written to `admin_events` (migration 028); no password or token secret ever goes there.
+
+* GET `/api/operations/running` — every practice lab and range session not over yet (handle, lab, level, state, server, bridge, machine VMIDs, `expires_at`), each server's lab count against `max_labs`, and `queued_labs`. CPU, memory and disk per server come from GET `/api/infrastructure/nodes/{id}/host`
+* POST `/api/operations/labs/{run_id}/stop` — a teacher stops a lab (stop reason `admin`); 409 when it is already over
+* POST `/api/operations/labs/{run_id}/extend` — 30 more minutes; unlike the student's own button, any number of times
+* POST `/api/operations/servers/{node_id}/stop-labs` — stop every lab on one server → `{stopped}`
+* POST `/api/operations/labs/{run_id}/console` — the teacher's own Kali console (one-time `ws_path` + VNC `password`); WS `/api/operations/labs/{run_id}/console/socket?ticket=` relays it. The student's screen stays connected
+* GET `/api/operations/log` — query `hours` (default 24), `kind` (lab, session, admin), `server`, `handle`, `failed`, `format` (json, csv). Lab runs (one line each, with how it ended and the real failure reason), the range session timeline and admin actions, newest first, at most 1000. CSV cells that start with = + - @ get a leading '
+
 ## 5e. Learn: Content library, flash cards, progress
 
 Browser activities from the learn repo (`FORGERANGE_LEARN_REPO`, default
