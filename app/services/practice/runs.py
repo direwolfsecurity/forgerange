@@ -22,6 +22,7 @@ from app.models.learn import ContentPack
 from app.models.practice import ACTIVE_STATES, LearningStatement, PracticeRun
 from app.models.proxmox_node import ProxmoxNode
 from app.services.practice.lab import LEVEL_NAMES, lab_addresses
+from app.services.practice.scoring import progress
 
 LAB_MINUTES = 60
 EXTEND_MINUTES = 30
@@ -68,7 +69,10 @@ def start_run(db: Session, user, pack: ContentPack, level: int) -> PracticeRun:
     run = PracticeRun(
         user_id=user.id, content_pack_id=pack.id, pack_key=pack.pack_key, pack_version=pack.version,
         title=pack.title, level=level, state="queued", minutes=LAB_MINUTES, flags=flags,
-        plan={"machines": settings.get("machines") or [], "setup": settings.get("setup") or []},
+        # The questions (with their right answers) and hint levels are copied
+        # too, so a new version of the lab loaded mid-run changes nothing.
+        plan={"machines": settings.get("machines") or [], "setup": settings.get("setup") or [],
+              "tasks": list(pack.items or []), "hint_levels": list(settings.get("hint_levels") or [])},
         progress="Waiting for a free spot",
     )
     db.add(run)
@@ -146,4 +150,5 @@ def run_view(db: Session, run: PracticeRun, now: datetime | None = None) -> dict
         "console": run.state == "running",
         "machines": [{"id": m["id"], "role": m["role"], "ip": addresses[f"{m['id']}_ip"]}
                      for m in run.plan.get("machines") or []],
+        **progress(db, run),
     }

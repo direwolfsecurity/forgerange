@@ -31,6 +31,7 @@ from sqlalchemy.orm import Session
 
 from app.models.practice import PracticeRun
 from app.models.proxmox_node import ProxmoxNode
+from app.services.practice.scoring import run_tasks, total_points
 from app.services.practice.runs import VERB_LAUNCHED, VERB_TERMINATED, record
 from runtime.practice_builder import (
     VM_NAME_PREFIX, LabBuild, PracticeBuilder, bridge_of_vmid,
@@ -315,7 +316,8 @@ class PracticeWorker:
             if run.ready_at is not None:
                 seconds = int((now - run.ready_at).total_seconds())
                 record(db, user_id=run.user_id, verb=VERB_TERMINATED, run=run,
-                       result={"duration": f"PT{max(seconds, 0)}S"},
+                       result={"duration": f"PT{max(seconds, 0)}S",
+                               "score": {"raw": run.score, "max": total_points(run_tasks(db, run))}},
                        extra={"reason": run.stop_reason or "student"})
             db.commit()
 

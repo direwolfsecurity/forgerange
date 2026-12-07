@@ -6,7 +6,8 @@
 # Lists the labs, shows a lab's instructions at each Dreyfus level, and runs
 # a lab: Play queues a run, the Practice worker (runtime/practice_worker.py)
 # builds it on a practice Proxmox server, the student works in the Kali
-# console, and Stop (or the clock) removes it. Answering and scoring come next.
+# console, answers the questions (app/services/practice/scoring.py: unlimited
+# tries, a hint halves a task's points), and Stop (or the clock) removes it.
 #
 # Who may do what: anyone signed in sees the active labs and their
 # instructions (like Learn). play:access is an event-scoped capability, so
@@ -25,11 +26,13 @@ from app.models.practice import PracticeRun
 from app.routes.console_proxy import _get_current_user_ws, mint_console, relay_console, take_console
 from runtime.proxmox_client import ProxmoxAPIError
 from app.schemas.practice import (
-    ConsoleTicketOut, LevelOut, PracticeLabDetailOut, PracticeLabOut, RunOut, RunStartIn,
+    AnswerIn, AnswerOut, ConsoleTicketOut, HintIn, HintOut, LevelOut, PracticeLabDetailOut, PracticeLabOut, RunOut,
+    RunStartIn,
 )
+from app.services.practice.scoring import ScoreError, answer as check_answer, take_hint
 from app.services.practice.lab import LEVEL_NAMES, LEVELS, render_for_player
 from app.services.practice.runs import (
-    RunError, active_run, extend_run, run_view, start_run, stop_run,
+    RunError, active_run, extend_run, now_utc, run_view, start_run, stop_run,
 )
 
 router = APIRouter(prefix="/api/practice", tags=["Practice"])
@@ -139,6 +142,38 @@ def stop(run_id: UUID, db: Session = Depends(get_db), user=Depends(get_current_u
     stop_run(db, run, reason="student")
     db.commit()
     return run_view(db, run)
+
+
+def _locked_own_run(db: Session, run_id: UUID, user) -> PracticeRun:
+    """The student's run, locked until commit: two quick answers cannot both count."""
+    run = db.get(PracticeRun, run_id, with_for_update=True)
+    if run is None or run.user_id != user.id:
+        raise HTTPException(status_code=404, detail="No such lab run")
+    return run
+
+
+@router.post("/runs/{run_id}/answers", response_model=AnswerOut)
+def answer(run_id: UUID, body: AnswerIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Check one answer (or flag). Unlimited tries; a right answer counts once."""
+    run = _locked_own_run(db, run_id, user)
+    try:
+        out = check_answer(db, run, body.question, body.answer, now_utc())
+    except ScoreError as e:
+        raise HTTPException(status_code=e.status, detail=e.message)
+    db.commit()
+    return out
+
+
+@router.post("/runs/{run_id}/hints", response_model=HintOut)
+def hint(run_id: UUID, body: HintIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Show a task's hint. The first time, its unanswered questions drop to half points."""
+    run = _locked_own_run(db, run_id, user)
+    try:
+        out = take_hint(db, run, body.task, now_utc())
+    except ScoreError as e:
+        raise HTTPException(status_code=e.status, detail=e.message)
+    db.commit()
+    return out
 
 
 def _attacker_vmid(run: PracticeRun) -> Optional[int]:

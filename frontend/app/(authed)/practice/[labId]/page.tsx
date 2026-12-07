@@ -11,13 +11,18 @@
 // workspace: the tasks on the left (drag the edge to resize, or hide them), Kali on the right, and the
 // clock, +30 min and Stop across the top. Pop out moves Kali to its own window (for a second screen) and
 // gives the tasks the whole page; closing that window or Bring back puts Kali back. The level is fixed
-// at the one the lab was started at. Answering and scoring come in the next step.
+// at the one the lab was started at.
+//
+// While the lab runs, each question has a Check button (Enter works too): right answers lock with their
+// points, wrong ones can be tried again as often as you like. A task's Hint shows its hint text and halves
+// the points of that task's questions not answered yet. The score is on the top bar.
 
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
-  ArrowLeft, Clock, ExternalLink, Flag, Lightbulb, Monitor, PanelLeftClose, PanelLeftOpen, Play, Server, Square,
+  ArrowLeft, Check, Clock, ExternalLink, Flag, Lightbulb, Monitor, PanelLeftClose, PanelLeftOpen, Play, Server, Square,
+  Trophy,
 } from "lucide-react";
 
 import { api } from "@/lib/api";
@@ -129,6 +134,12 @@ function PracticeLab() {
       </div>
 
       {here && (going || here.failed) && <RunBar run={here} secondsLeft={secondsLeft} onChange={setRun} />}
+      {here && here.state === "stopped" && here.ready_at && here.total_points > 0 && (
+        <p className="text-sm text-comp-text-dim">
+          Your last run: <span className="font-semibold text-comp-text">{here.score} of {here.total_points} points</span>
+          {here.done ? ", every question right." : "."} Press Play to go again.
+        </p>
+      )}
       {going && going.lab_id !== labId && (
         <p className="text-sm text-comp-text-dim">
           You have another lab going: <Link className="underline" href={`/practice/${going.lab_id}`}>{going.title}</Link>.
@@ -208,11 +219,20 @@ function LabBrief({ lab }: { lab: PracticeLabDetail }) {
   );
 }
 
-function LabTasks({ lab }: { lab: PracticeLabDetail }) {
+function LabTasks({
+  lab,
+  run,
+  onRun,
+}: {
+  lab: PracticeLabDetail;
+  /** The running lab: questions can be answered and hints taken. */
+  run?: PracticeRun;
+  onRun?: (run: PracticeRun) => void;
+}) {
   return (
     <ol className="space-y-4">
       {lab.lab_tasks.map((task, i) => (
-        <TaskCard key={task.id} task={task} index={i + 1} />
+        <TaskCard key={task.id} task={task} index={i + 1} run={run} onRun={onRun} />
       ))}
     </ol>
   );
@@ -316,6 +336,9 @@ function Workspace({
           <span className="text-comp-text-dim">{run.level_name}</span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1 font-comp-mono" title="Your score" aria-live="polite">
+            <Trophy className="h-4 w-4 text-comp-text-faint" aria-hidden /> {run.score} / {run.total_points}
+          </span>
           <span className="inline-flex items-center gap-1 font-comp-mono" title="Time left">
             <Clock className="h-4 w-4 text-comp-text-faint" aria-hidden /> {clock(secondsLeft)}
           </span>
@@ -365,8 +388,16 @@ function Workspace({
                   Kali is in its own window. Close it, or press Bring Kali back, to have it here again.
                 </p>
               )}
+              {run.done && (
+                <Panel>
+                  <PanelBody className="flex items-center gap-2 text-sm">
+                    <Trophy className="h-4 w-4 text-comp-telemetry" aria-hidden />
+                    Every question right: {run.score} of {run.total_points} points. Stop the lab when you are finished.
+                  </PanelBody>
+                </Panel>
+              )}
               <LabBrief lab={lab} />
-              <LabTasks lab={lab} />
+              <LabTasks lab={lab} run={run} onRun={onChange} />
             </div>
           </aside>
         )}
@@ -399,8 +430,41 @@ const LEVEL_HELP: Record<number, string> = {
   5: "Expert: just the lab's objective and the questions. No hints.",
 };
 
-function TaskCard({ task, index }: { task: LabTask; index: number }) {
+function TaskCard({
+  task,
+  index,
+  run,
+  onRun,
+}: {
+  task: LabTask;
+  index: number;
+  run?: PracticeRun;
+  onRun?: (run: PracticeRun) => void;
+}) {
   const t = task.text;
+  const live = run?.state === "running";
+  const hint = run?.hints?.[task.id];
+  const [hintBusy, setHintBusy] = useState(false);
+  const [hintError, setHintError] = useState<string | null>(null);
+
+  async function showHint() {
+    if (!run || !onRun) return;
+    const open = task.questions.filter((q) => !run.answers?.[q.id]?.correct);
+    if (open.length > 0 && !window.confirm("Show the hint? This task's unanswered questions will be worth half their points.")) {
+      return;
+    }
+    setHintBusy(true);
+    setHintError(null);
+    try {
+      await api.takePracticeHint(run.id, task.id);
+      onRun(await api.getPracticeRun(run.id));
+    } catch (err) {
+      setHintError(err instanceof Error ? err.message : "Could not show the hint");
+    } finally {
+      setHintBusy(false);
+    }
+  }
+
   return (
     <li>
       <Panel>
@@ -425,37 +489,140 @@ function TaskCard({ task, index }: { task: LabTask; index: number }) {
               {t.expect}
             </p>
           )}
-          {task.hint_available && (
-            <button
-              type="button"
-              disabled
-              className="inline-flex items-center gap-1 text-xs text-comp-text-faint"
-              title="Hints open when your lab is running"
-            >
-              <Lightbulb className="h-3.5 w-3.5" aria-hidden /> Hint (costs half of this task&apos;s points)
-            </button>
+          {hint ? (
+            <p className="flex items-start gap-1.5 rounded-sm border border-comp-line bg-comp-base px-3 py-2 text-sm">
+              <Lightbulb className="mt-0.5 h-3.5 w-3.5 shrink-0 text-comp-signal" aria-hidden />
+              <span>{hint}</span>
+            </p>
+          ) : (
+            task.hint_available && (
+              <button
+                type="button"
+                disabled={!live || hintBusy}
+                onClick={() => void showHint()}
+                className={cn(
+                  "inline-flex items-center gap-1 text-xs",
+                  live ? "text-comp-text-dim hover:text-comp-text hover:underline" : "text-comp-text-faint",
+                )}
+                title={live ? "Show this task's hint" : "Hints open when your lab is running"}
+              >
+                <Lightbulb className="h-3.5 w-3.5" aria-hidden /> Hint (costs half of this task&apos;s points)
+              </button>
+            )
           )}
-          <ul className="space-y-2 border-t border-comp-line pt-3">
+          {hintError && <p className="text-xs text-comp-signal">{hintError}</p>}
+          <ul className="space-y-3 border-t border-comp-line pt-3">
             {task.questions.map((q) => (
-              <li key={q.id} className="space-y-1">
-                <div className="flex items-start justify-between gap-3 text-sm">
-                  <span>{q.ask}</span>
-                  <span className="whitespace-nowrap font-comp-mono text-xs text-comp-text-faint">{q.points} pts</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  {q.kind === "flag" && <Flag className="h-4 w-4 text-comp-text-faint" aria-hidden />}
-                  <input
-                    disabled
-                    placeholder={q.kind === "flag" ? "DW{…}" : "Your answer"}
-                    aria-label={q.ask}
-                    className="w-full max-w-sm rounded-sm border border-comp-line bg-comp-panel px-2 py-1 text-sm opacity-60"
-                  />
-                </div>
-              </li>
+              <QuestionRow
+                key={q.id}
+                question={q}
+                halved={!!hint}
+                run={live ? run : undefined}
+                state={run?.answers?.[q.id]}
+                onRun={onRun}
+              />
             ))}
           </ul>
         </PanelBody>
       </Panel>
+    </li>
+  );
+}
+
+function QuestionRow({
+  question: q,
+  halved,
+  run,
+  state,
+  onRun,
+}: {
+  question: LabTask["questions"][number];
+  halved: boolean;
+  /** Set only while the lab runs. */
+  run?: PracticeRun;
+  state?: { correct: boolean; tries: number; points: number };
+  onRun?: (run: PracticeRun) => void;
+}) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [wrong, setWrong] = useState<string | null>(null);
+  const right = !!state?.correct;
+  const worth = halved && !right ? Math.ceil(q.points / 2) : q.points;
+
+  async function check(e?: React.FormEvent) {
+    e?.preventDefault();
+    if (!run || !onRun || !text.trim() || busy) return;
+    setBusy(true);
+    setWrong(null);
+    try {
+      const res = await api.answerPracticeQuestion(run.id, q.id, text);
+      if (res.correct) setText("");
+      else setWrong(res.tries === 1 ? "Not right. Try again." : `Not right. Try again (${res.tries} tries so far).`);
+      onRun(await api.getPracticeRun(run.id));
+    } catch (err) {
+      setWrong(err instanceof Error ? err.message : "Could not check the answer");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <li className="space-y-1">
+      <div className="flex items-start justify-between gap-3 text-sm">
+        <span>{q.ask}</span>
+        <span className="whitespace-nowrap font-comp-mono text-xs text-comp-text-faint">
+          {right ? `${state?.points} of ${q.points} pts` : halved ? (
+            <>
+              <s>{q.points}</s> {worth} pts
+            </>
+          ) : (
+            `${q.points} pts`
+          )}
+        </span>
+      </div>
+      {right ? (
+        <p className="inline-flex items-center gap-1.5 text-sm font-semibold text-comp-telemetry" role="status">
+          <Check className="h-4 w-4" aria-hidden /> Right
+          {state && state.tries > 1 && (
+            <span className="font-normal text-comp-text-faint">({state.tries} tries)</span>
+          )}
+        </p>
+      ) : (
+        <form className="flex items-center gap-2" onSubmit={(e) => void check(e)}>
+          {q.kind === "flag" && <Flag className="h-4 w-4 shrink-0 text-comp-text-faint" aria-hidden />}
+          <input
+            disabled={!run || busy}
+            value={text}
+            onChange={(e) => {
+              setText(e.target.value);
+              setWrong(null);
+            }}
+            maxLength={200}
+            placeholder={q.kind === "flag" ? "DW{…}" : "Your answer"}
+            aria-label={q.ask}
+            aria-invalid={!!wrong}
+            className={cn(
+              "w-full max-w-sm rounded-sm border bg-comp-panel px-2 py-1 text-sm",
+              wrong ? "border-comp-signal" : "border-comp-line",
+              !run && "opacity-60",
+            )}
+          />
+          {run && (
+            <button
+              type="submit"
+              disabled={busy || !text.trim()}
+              className="rounded-sm border border-comp-line px-3 py-1 text-sm hover:border-comp-line-strong disabled:opacity-50"
+            >
+              Check
+            </button>
+          )}
+        </form>
+      )}
+      {wrong && (
+        <p className="text-xs text-comp-signal" role="alert">
+          {wrong}
+        </p>
+      )}
     </li>
   );
 }
