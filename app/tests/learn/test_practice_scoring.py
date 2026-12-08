@@ -165,3 +165,17 @@ def test_teacher_sees_the_score(client, db, world, auth_as):
         5, 30, 1, 2, 1, 2)
     line = next(l for l in client.get("/api/operations/log").json()["lines"] if l["id"] == f"lab:{run_id}")
     assert line["score"] == 5 and "score 5 of 30, 1 of 2 right, 1 hint" in line["detail"]
+
+
+def test_my_runs_shows_finished_runs_with_their_answers(client, db, world, auth_as):
+    from .helpers import make_user
+    from app.models.enums import RoleType
+    run_id, pack = start(client, db, world)
+    say(client, run_id, "port", "22")
+    assert client.get(f"/api/practice/labs/{pack.id}/my-runs").json() == []  # still running
+    client.post(f"/api/practice/runs/{run_id}/stop")
+    world["worker"].run_once(wait=True)
+    [mine] = client.get(f"/api/practice/labs/{pack.id}/my-runs").json()
+    assert mine["id"] == run_id and mine["score"] == 10 and mine["answers"]["port"]["correct"]
+    auth_as(make_user(db, RoleType.player, world["org"]))
+    assert client.get(f"/api/practice/labs/{pack.id}/my-runs").json() == []

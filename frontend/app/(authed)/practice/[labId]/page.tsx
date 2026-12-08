@@ -134,12 +134,7 @@ function PracticeLab() {
       </div>
 
       {here && (going || here.failed) && <RunBar run={here} secondsLeft={secondsLeft} onChange={setRun} />}
-      {here && here.state === "stopped" && here.ready_at && here.total_points > 0 && (
-        <p className="text-sm text-comp-text-dim">
-          Your last run: <span className="font-semibold text-comp-text">{here.score} of {here.total_points} points</span>
-          {here.done ? ", every question right." : "."} Press Play to go again.
-        </p>
-      )}
+      {!going && <MyResults lab={lab} refreshKey={here?.state ?? ""} />}
       {going && going.lab_id !== labId && (
         <p className="text-sm text-comp-text-dim">
           You have another lab going: <Link className="underline" href={`/practice/${going.lab_id}`}>{going.title}</Link>.
@@ -624,5 +619,90 @@ function QuestionRow({
         </p>
       )}
     </li>
+  );
+}
+
+/** The student's own finished runs of this lab: score, and each question's result. */
+function MyResults({ lab, refreshKey }: { lab: PracticeLabDetail; refreshKey: string }) {
+  const [runs, setRuns] = useState<PracticeRun[] | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    // A run that was just stopped takes a moment to finish: look again shortly.
+    const read = () =>
+      api.getMyPracticeRuns(lab.id).then((r) => live && setRuns(r)).catch(() => live && setRuns([]));
+    void read();
+    const again = window.setTimeout(() => void read(), 8000);
+    return () => {
+      live = false;
+      window.clearTimeout(again);
+    };
+  }, [lab.id, refreshKey]);
+
+  if (!runs || runs.length === 0) return null;
+  const shown = open ?? runs[0].id;
+  return (
+    <Panel>
+      <PanelBody className="space-y-3">
+        <h2 className="flex items-center gap-2 text-sm font-semibold">
+          <Trophy className="h-4 w-4 text-comp-text-faint" aria-hidden /> Your results
+        </h2>
+        <ul className="space-y-2">
+          {runs.map((run) => {
+            const right = Object.values(run.answers).filter((a) => a.correct).length;
+            const questions = lab.lab_tasks.reduce((n, t) => n + t.questions.length, 0);
+            const isOpen = run.id === shown;
+            return (
+              <li key={run.id} className="rounded-sm border border-comp-line">
+                <button
+                  type="button"
+                  aria-expanded={isOpen}
+                  onClick={() => setOpen(isOpen ? "" : run.id)}
+                  className="flex w-full flex-wrap items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-comp-panel-alt"
+                >
+                  <span>
+                    {isOpen ? "▾" : "▸"} {new Date(run.ready_at ?? run.created_at).toLocaleString([], {
+                      month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+                    })}{" "}
+                    <span className="text-comp-text-dim">· {run.level_name}</span>
+                  </span>
+                  <span className="font-comp-mono">
+                    {run.score} / {run.total_points} pts · {right} of {questions} right
+                    {Object.keys(run.hints).length > 0 && ` · ${Object.keys(run.hints).length} hint${Object.keys(run.hints).length === 1 ? "" : "s"}`}
+                  </span>
+                </button>
+                {isOpen && (
+                  <ol className="space-y-1 border-t border-comp-line px-3 py-2 text-sm">
+                    {lab.lab_tasks.flatMap((task) =>
+                      task.questions.map((q) => {
+                        const a = run.answers[q.id];
+                        return (
+                          <li key={q.id} className="flex items-start justify-between gap-3">
+                            <span className="flex items-start gap-1.5">
+                              {a?.correct ? (
+                                <Check className="mt-0.5 h-4 w-4 shrink-0 text-comp-telemetry" aria-label="right" />
+                              ) : (
+                                <span className="mt-0.5 inline-block h-4 w-4 shrink-0 text-center text-comp-text-faint" aria-label="not answered">–</span>
+                              )}
+                              {q.ask}
+                            </span>
+                            <span className="whitespace-nowrap font-comp-mono text-xs text-comp-text-faint">
+                              {a?.correct ? `${a.points} of ${q.points}` : `0 of ${q.points}`}
+                              {a && a.tries > 0 ? ` · ${a.tries} tr${a.tries === 1 ? "y" : "ies"}` : ""}
+                            </span>
+                          </li>
+                        );
+                      }),
+                    )}
+                  </ol>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        <p className="text-xs text-comp-text-faint">Press Play to go again. Each run starts at zero with new flags.</p>
+      </PanelBody>
+    </Panel>
   );
 }
