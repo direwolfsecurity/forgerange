@@ -165,3 +165,20 @@ def test_teacher_sees_the_score(client, db, world, auth_as):
         5, 30, 1, 2, 1, 2)
     line = next(l for l in client.get("/api/operations/log").json()["lines"] if l["id"] == f"lab:{run_id}")
     assert line["score"] == 5 and "score 5 of 30, 1 of 2 right, 1 hint" in line["detail"]
+
+
+# ------------------------------------------------------------ fact questions (randomized labs)
+
+def test_is_right_grades_a_fact_against_this_runs_captured_value():
+    from types import SimpleNamespace
+    from app.services.practice.scoring import is_right
+    run = SimpleNamespace(flags={}, facts={"port": "23", "service": "telnet"})
+    # Right when it matches the captured fact, normalized (case/space-insensitive).
+    assert is_right(run, {"fact": "port"}, "23")
+    assert is_right(run, {"fact": "service"}, "  TELNET ")
+    # Wrong value, and an unknown fact, both fail (never silently pass).
+    assert not is_right(run, {"fact": "port"}, "22")
+    assert not is_right(run, {"fact": "service"}, "ssh")
+    assert not is_right(SimpleNamespace(flags={}, facts={}), {"fact": "port"}, "23")
+    # An empty captured value never grades correct (mirror of the flag guard).
+    assert not is_right(SimpleNamespace(flags={}, facts={"port": ""}), {"fact": "port"}, "")

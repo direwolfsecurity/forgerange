@@ -79,6 +79,9 @@ def is_right(run: PracticeRun, question: dict, typed: str) -> bool:
     if "flag" in question:
         want = (run.flags or {}).get(question["flag"])
         return bool(want) and typed.strip() == want
+    if "fact" in question:
+        want = (run.facts or {}).get(question["fact"])
+        return bool(want) and normalize_answer(typed) == normalize_answer(want)
     if "answer_sha256" in question:
         return answer_hash(typed) in {h.lower() for h in question["answer_sha256"]}
     return normalize_answer(typed) in {normalize_answer(a) for a in question.get("answers") or []}
