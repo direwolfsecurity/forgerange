@@ -258,6 +258,7 @@ class PracticeWorker:
             builder = self.builder_factory(pve, pve.discover_node_hostname(),
                                            lambda text: self._set_progress(run_id, text))
             builder.build(lab)
+            built_facts = dict(builder.facts or {})
         except Exception as e:  # noqa: BLE001 - every failure ends the same way
             LOG.exception("lab run %s failed to build", run_id)
             with self.session_factory() as db:
@@ -273,6 +274,8 @@ class PracticeWorker:
             run = db.get(PracticeRun, run_id)
             now = self.now()
             run.ready_at = now
+            if built_facts:
+                run.facts = built_facts
             if run.stop_reason:
                 # The student pressed Stop while it was starting.
                 run.state = "stopping"
