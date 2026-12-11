@@ -160,8 +160,8 @@ export function BackupServerPanel({ onChange }: { onChange: (info: BackupServerI
       <code className="block break-all text-xs">{fingerprint}</code>
     </div>
   ) : (
-    <Button size="sm" variant="outline" disabled={!server.trim()} onClick={() => void readCertificate()}>
-      Read its certificate
+    <Button size="sm" disabled={!server.trim()} onClick={() => void readCertificate()}>
+      Step 1: Read its certificate
     </Button>
   );
 
@@ -226,11 +226,16 @@ export function BackupServerPanel({ onChange }: { onChange: (info: BackupServerI
           {!look ? (
             <div className="flex gap-2">
               <Button size="sm" disabled={!fingerprint || !password || busy} onClick={() => void lookAtServer()}>
-                {busy ? "Logging in…" : "The certificate matches: log in"}
+                {busy ? "Logging in…" : "Step 2: The certificate matches, log in"}
               </Button>
               <Button size="sm" variant="ghost" onClick={() => setMode("view")}>
                 Cancel
               </Button>
+              {!busy && (!fingerprint || !password) && (
+                <span className="self-center text-xs text-muted-foreground">
+                  {!fingerprint ? "First click Step 1: Read its certificate." : "Type the root password."}
+                </span>
+              )}
             </div>
           ) : (
             <div className="space-y-3">
