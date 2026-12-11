@@ -231,6 +231,11 @@ export function BackupServerPanel({ onChange }: { onChange: (info: BackupServerI
               <Button size="sm" variant="ghost" onClick={() => setMode("view")}>
                 Cancel
               </Button>
+              {!busy && (!fingerprint || !password) && (
+                <span className="self-center text-xs text-muted-foreground">
+                  {!fingerprint ? "First click Read its certificate." : "Type the root password."}
+                </span>
+              )}
             </div>
           ) : (
             <div className="space-y-3">
