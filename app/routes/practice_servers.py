@@ -449,3 +449,100 @@ def recent_labs(db: Session = Depends(get_db)):
         }
         for run, handle, server in rows
     ]
+
+
+# -- lab templates on every practice server -------------------------------------------
+#
+# Labs only run on a server that holds their templates. The Practice lab worker
+# copies missing templates through the backup server every 15 minutes
+# (runtime/practice_templates.py); this shows where each template is and lets
+# the admin start a copy now.
+
+
+def _pve(node_id):
+    from runtime.proxmox_client import ProxmoxClient
+    return ProxmoxClient(str(node_id))
+
+
+def _report_out(report) -> dict:
+    servers = sorted({server for where in report.templates.values() for server in where})
+    return {
+        "servers": servers,
+        "templates": [{"name": name, "number": report.numbers.get(name), "where": where}
+                      for name, where in sorted(report.templates.items())],
+        "backed_up": list(report.backed_up),
+        "problems": list(report.problems),
+    }
+
+
+@dataclass
+class CopyJob:
+    id: str
+    state: str = "running"            # running | done | failed | busy
+    lines: list[str] = field(default_factory=list)
+    result: Optional[dict] = None
+    error: Optional[str] = None
+    actor_id: Optional[uuid.UUID] = None
+
+
+COPY_JOBS: dict[str, CopyJob] = {}
+
+
+def run_copy(job: CopyJob, session_factory=None, pve_factory=None) -> None:
+    from runtime.practice_templates import log_template_copy, sync_templates
+    session_factory = session_factory or SessionLocal
+
+    def say(text: str) -> None:
+        with JOBS_LOCK:
+            job.lines.append(text)
+
+    try:
+        say("Looking at every practice server and the backup server")
+        report = sync_templates(session_factory, pve_factory or _pve, say=say)
+        if report is None:
+            with JOBS_LOCK:
+                job.state = "busy"
+                job.error = "A copy is already running (the lab worker starts one every 15 minutes). Try again later."
+            return
+        log_template_copy(session_factory, report, actor_id=job.actor_id)
+        say("Done")
+        with JOBS_LOCK:
+            job.result = _report_out(report)
+            job.state = "done"
+    except Exception as e:  # noqa: BLE001
+        with JOBS_LOCK:
+            job.error = f"The copy stopped: {e.__class__.__name__}: {str(e)[:300]}"
+            job.state = "failed"
+
+
+@router.get("/templates", dependencies=[Depends(_platform_admin)])
+def template_overview():
+    """Where each template the labs need is, and its fixed VM number. Changes nothing."""
+    from runtime.practice_templates import sync_templates
+    report = sync_templates(SessionLocal, _pve, copy=False)
+    out = _report_out(report)
+    with JOBS_LOCK:
+        out["copy_job"] = next((j.id for j in COPY_JOBS.values() if j.state == "running"), None)
+    return out
+
+
+@router.post("/templates/copy", status_code=202)
+def start_copy(user=Depends(_platform_admin)):
+    with JOBS_LOCK:
+        running = next((j for j in COPY_JOBS.values() if j.state == "running"), None)
+        if running is not None:
+            return {"job_id": running.id}
+        job = CopyJob(id=uuid.uuid4().hex, actor_id=getattr(user, "id", None))
+        COPY_JOBS[job.id] = job
+    start_thread(run_copy, (job,), "practice-template-copy")
+    return {"job_id": job.id}
+
+
+@router.get("/templates/copy/{job_id}", dependencies=[Depends(_platform_admin)])
+def copy_status(job_id: str):
+    with JOBS_LOCK:
+        job = COPY_JOBS.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="No such copy (the backend may have restarted)")
+        return {"id": job.id, "state": job.state, "lines": list(job.lines), "result": job.result,
+                "error": job.error}

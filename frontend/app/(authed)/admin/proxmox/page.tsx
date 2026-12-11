@@ -14,6 +14,7 @@ import { Plus, Edit2, Trash2, Plug, ShieldCheck, ShieldOff, Wand2 } from "lucide
 import type { BackupServerInfo } from "@/lib/api/practiceServers";
 import { PracticeSetupDialog } from "./_components/PracticeSetupDialog";
 import { BackupServerPanel } from "./_components/BackupServerPanel";
+import { LabTemplatesPanel } from "./_components/LabTemplatesPanel";
 import { NodeFormDialog } from "./_components/NodeFormDialog";
 import { HostAndNetwork } from "./_components/HostAndNetwork";
 
@@ -372,6 +373,9 @@ export default function ProxmoxNodesPage() {
         <Link className="underline" href="/admin/running">Running now</Link>; lab failures and what admins did are on{" "}
         <Link className="underline" href="/admin/logs">Logs</Link>.
       </p>
+
+      <h2 className="text-xl font-semibold pt-4">Lab templates</h2>
+      <LabTemplatesPanel backupConfigured={!!backup?.configured} />
 
       <h2 className="text-xl font-semibold pt-4">Practice templates backup server</h2>
       <BackupServerPanel onChange={setBackup} />

@@ -173,6 +173,9 @@ def test_a_fresh_server_is_set_up_and_gets_its_templates_from_the_backup_server(
     assert ("/nodes/opti1", "PVEAuditor", "forgerange@pve", 0) in pve.acl
     assert ("/sdn/zones/localnetwork/vmbr1020", "PVESDNUser", "forgerange@pve", 0) in pve.acl
     assert not any(a[0] in ("/", "/vms", "/nodes") for a in pve.acl)
+    # Template copy (template_sync.py): back up, and see/restore every backup.
+    assert "VM.Backup" in privs
+    assert (f"/storage/{BACKUP_STORAGE}", "PVEDatastoreAdmin", "forgerange@pve", 0) in pve.acl
     store = pve.storages[BACKUP_STORAGE]
     assert store["type"] == "pbs" and store["server"] == "10.10.35.7" and store["nodes"] == "opti1"
     # The newest backup of each template, restored into the pool on the lab storage.
