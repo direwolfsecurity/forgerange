@@ -22,6 +22,8 @@ export type AssetStatus = (typeof ASSET_STATUSES)[number];
 
 export interface AssetAddress {
   address: string;
+  // Network size (the 30 in /30). Left out = /24. Used by the network map.
+  prefix?: number | null;
   vlan?: number | null;
   label?: string | null;
 }
@@ -103,4 +105,75 @@ export interface RangeStatus {
 export const rangeStatusApi = {
   getRangeStatus: (refresh = false) =>
     get<RangeStatus>(`/api/range/status${refresh ? "?refresh=true" : ""}`),
+};
+
+// The network map (/api/range/map), worked out by the backend from the
+// inventory's addresses (app/services/range_map.py). Live status is not in
+// here: the map page reads getRangeStatus beside it.
+export interface MapNetworkNode {
+  id: string;
+  type: "network";
+  cidr: string | null;
+  name: string;
+  vlan: number | null;
+  label: string | null;
+  mgmt: boolean;
+  inside_of: string | null;
+  members: number;
+  parent: string | null;
+  depth: number;
+  island: number;
+  order: number;
+}
+
+export interface MapDeviceNode {
+  id: string;
+  type: "device";
+  name: string;
+  kind: AssetKind;
+  zone: AssetZone;
+  role: string;
+  platform: string | null;
+  status: AssetStatus;
+  host: string | null;
+  login_user: string | null;
+  mgmt_address: string | null;
+  seat_network: string | null;
+  team_id: string | null;
+  parent: string | null;
+  depth: number;
+  island: number;
+  order: number;
+}
+
+export type MapNode = MapNetworkNode | MapDeviceNode;
+
+export interface MapLink {
+  device: string;
+  network: string;
+  kind: "data" | "mgmt";
+  address: string | null;
+  role: string | null;
+  tree: boolean;
+}
+
+export interface MapTeam {
+  id: string;
+  name: string;
+  color: string | null;
+  members: string[];
+  devices: string[];
+}
+
+export interface RangeMap {
+  root: string | null;
+  islands: string[];
+  nodes: MapNode[];
+  links: MapLink[];
+  teams: MapTeam[];
+  notes: string[];
+}
+
+export const rangeMapApi = {
+  getRangeMap: () => get<RangeMap>("/api/range/map"),
 };

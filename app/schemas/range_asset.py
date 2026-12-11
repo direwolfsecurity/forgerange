@@ -12,7 +12,7 @@ from datetime import datetime
 from typing import Literal, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 AssetKind = Literal[
     "switch", "router", "firewall", "hypervisor", "vm", "container",
@@ -73,8 +73,24 @@ class AssetAddress(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     address: str
+    # The network size, like the 30 in 172.31.101.2/30. Left out = /24.
+    # The network map uses it to tell which devices share a network.
+    prefix: Optional[int] = Field(default=None, ge=8, le=32)
     vlan: Optional[int] = Field(default=None, ge=1, le=4094)
     label: Optional[str] = Field(default=None, max_length=40)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _split_prefix(cls, data):
+        """Accept "172.31.101.2/30" as address 172.31.101.2, prefix 30."""
+        if isinstance(data, dict) and isinstance(data.get("address"), str) and "/" in data["address"]:
+            ip, _, size = data["address"].partition("/")
+            if not size.strip().isdigit():
+                raise ValueError(f"{data['address']!r}: the part after / must be a number (example: /30)")
+            if data.get("prefix") not in (None, int(size)):
+                raise ValueError(f"{data['address']!r} and prefix {data['prefix']} disagree")
+            data = {**data, "address": ip.strip(), "prefix": int(size)}
+        return data
 
     @field_validator("address")
     @classmethod

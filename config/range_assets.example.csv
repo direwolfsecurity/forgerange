@@ -7,7 +7,10 @@
 #   kind:   switch router firewall hypervisor vm container pi appliance other
 #   zone:   core grey white red seat targets city infrastructure
 #   status: planned building built verified not_deployed retired
-#   addresses: every address, separated by ";": address, then "vlan N", then a label
+#   addresses: every address, separated by ";": address, then "vlan N", then a label.
+#              Add the network size for anything that is not a /24, like
+#              203.0.113.2/30: the Network Map joins devices that share a network.
+#              A label of "infrastructure" or "mgmt" marks a management network.
 #   oxidized_name / check_name / greyctl_name: the device's name in those tools
 #
 # The addresses below follow the Dire Wolf range plan (direwolfsecurity/range).

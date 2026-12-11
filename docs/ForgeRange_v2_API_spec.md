@@ -182,6 +182,13 @@ password or hash is refused. Migration `015_range_assets.sql`.
   Read-only: a ping or a TCP connect, never a login. Settings `FORGERANGE_OXIDIZED_URL` and
   `FORGERANGE_OXIDIZED_TOKEN` (scope `read`); unset means no backup column.
 
+* GET `/api/range/map` — the network map, worked out from the addresses (no drawing by hand):
+  `nodes` (networks and devices, each with its `parent` in the layout tree, `depth`, `island`),
+  `links` (device to network, `kind` `data` or `mgmt`, `tree`), `teams` (name, colour, member
+  login names only, device ids), `notes` (networks with no router, parts not joined to the core).
+  An address may carry its network size (`172.31.101.2/30`, or `prefix` in JSON); without one it
+  is a /24. Rules: `app/services/range_map.py`. Page `/admin/range/map`, live status from `/status`.
+
 One address belongs to one device: create, update and import refuse an address that another
 device already has (409, or an import row error naming the other device).
 

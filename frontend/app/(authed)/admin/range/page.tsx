@@ -24,7 +24,8 @@ import { Panel, PanelBody } from "@/components/competition/Panel";
 import { SectionHead } from "@/components/competition/SectionHead";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Download, Edit2, Plus, Trash2, Upload } from "lucide-react";
+import { Download, Edit2, Plus, Trash2, Upload, Waypoints } from "lucide-react";
+import Link from "next/link";
 
 import { AssetFormDialog } from "./_components/AssetFormDialog";
 import { ImportDialog } from "./_components/ImportDialog";
@@ -195,6 +196,12 @@ export default function RangeInventoryPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button variant="outline" asChild>
+            <Link href="/admin/range/map">
+              <Waypoints className="w-4 h-4 mr-1" />
+              Network map
+            </Link>
+          </Button>
           <Button variant="outline" onClick={() => setImportOpen(true)}>
             <Upload className="w-4 h-4 mr-1" />
             Import CSV
