@@ -96,7 +96,28 @@ export interface PracticeLabRow {
   stopped_at: string | null;
 }
 
+export type TemplateState = "here" | "restored" | "missing" | "failed" | "blocked" | "unknown";
+
+export interface TemplateReport {
+  servers: string[];
+  templates: { name: string; number: number | null; where: Record<string, TemplateState> }[];
+  backed_up: string[];
+  problems: string[];
+  copy_job?: string | null;
+}
+
+export interface TemplateCopyJob {
+  id: string;
+  state: "running" | "done" | "failed" | "busy";
+  lines: string[];
+  result: TemplateReport | null;
+  error: string | null;
+}
+
 export const practiceServersApi = {
+  getLabTemplates: () => get<TemplateReport>("/api/practice-servers/templates"),
+  startTemplateCopy: () => post<Record<string, never>, { job_id: string }>("/api/practice-servers/templates/copy", {}),
+  getTemplateCopy: (jobId: string) => get<TemplateCopyJob>(`/api/practice-servers/templates/copy/${jobId}`),
   listRecentPracticeLabs: () => get<PracticeLabRow[]>("/api/practice-servers/labs"),
   readFingerprint: (ip: string, port = 8006) =>
     post<{ ip: string; port: number }, { fingerprint: string; api_url: string }>(

@@ -63,6 +63,7 @@ class PracticeWorker:
         builder_factory: Callable[[Any, str, Callable[[str], None]], PracticeBuilder] | None = None,
         now: Callable[[], datetime] = utcnow,
         threads: int = 6,
+        template_sync_every_s: float | None = None,
     ):
         self.session_factory = session_factory
         self.pve_factory = pve_factory
@@ -77,6 +78,10 @@ class PracticeWorker:
         # node id -> (when read, template names on it, or None when it could not be read)
         self._templates: dict[UUID, tuple[float, set[str] | None]] = {}
         self.not_ready_warned: set[tuple[UUID, frozenset[str]]] = set()
+        # Copy lab templates to every practice server now and then (None: never).
+        self.template_sync_every_s = template_sync_every_s
+        self.last_template_sync = 0.0
+        self.template_sync_thread: threading.Thread | None = None
 
     # -- one pass ---------------------------------------------------------------
 
@@ -89,6 +94,36 @@ class PracticeWorker:
         if time.monotonic() - self.last_reconcile > RECONCILE_EVERY_S:
             self.last_reconcile = time.monotonic()
             self.reconcile_all()
+        self.maybe_sync_templates()
+
+    def maybe_sync_templates(self) -> None:
+        """Start a template copy in the background when one is due. It can take
+        many minutes (restores on hard disks), so labs keep starting meanwhile."""
+        if self.template_sync_every_s is None:
+            return
+        if self.template_sync_thread is not None and self.template_sync_thread.is_alive():
+            return
+        if self.last_template_sync and time.monotonic() - self.last_template_sync < self.template_sync_every_s:
+            return
+        self.last_template_sync = time.monotonic()
+        self.template_sync_thread = threading.Thread(target=self.sync_templates, name="template-copy", daemon=True)
+        self.template_sync_thread.start()
+
+    def sync_templates(self) -> None:
+        from runtime.practice_templates import log_template_copy, sync_templates
+        try:
+            report = sync_templates(self.session_factory, self.pve_factory, say=lambda text: LOG.info("%s", text))
+        except Exception:  # noqa: BLE001 - try again next time
+            LOG.exception("template copy failed")
+            return
+        if report is None:
+            return
+        for problem in report.problems:
+            LOG.warning("template copy: %s", problem)
+        log_template_copy(self.session_factory, report, actor_id=None)
+        # Restored templates: read every server's list again on the next claim.
+        self._templates = {}
+        self.not_ready_warned.clear()
 
     def wait(self) -> None:
         while True:
@@ -382,7 +417,10 @@ def main() -> None:
     from app.db import SessionLocal
     from runtime.proxmox_client import ProxmoxClient
 
-    worker = PracticeWorker(session_factory=SessionLocal, pve_factory=lambda node_id: ProxmoxClient(str(node_id)))
+    from runtime.practice_templates import SYNC_EVERY_S
+
+    worker = PracticeWorker(session_factory=SessionLocal, pve_factory=lambda node_id: ProxmoxClient(str(node_id)),
+                            template_sync_every_s=None if args.once else SYNC_EVERY_S)
     if args.once:
         worker.recover_on_start()
         worker.run_once(wait=True)

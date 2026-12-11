@@ -220,6 +220,19 @@ To add a practice server (a freshly installed, standalone Proxmox VE 8 or 9):
    `assets/white/practice-proxmox/build-templates.sh --go` on it (about 30 minutes), then run **Set up a
    practice server** on it so they are backed up. Every server after that only needs step 2.
 
+**Lab templates on every server.** A lab starts only on a server that holds all its templates (the base
+`practice-kali` and `practice-target`, plus a lab's own target such as `apache-path-traversal`). Build a lab's
+own template ONCE, on any practice server (`packs/lab/<id>/target/build.sh --go` from the labs repo). The lab
+worker then backs it up to the backup server and restores it on every other practice server, every 15 minutes;
+**Admin → Proxmox → Lab templates → Copy to every server now** does it at once and shows where each template
+is. Each template keeps one VM number on every server: 9001 and 9002 for the base templates, 9100-9999 for lab
+templates (a template built with another number, like 100, is moved to a free one in that range, but only
+while no lab runs on that server). This needs each practice server to have had **Set up a practice server**
+(or Run setup again) with this version, which lets its token back up and restore templates.
+
+To replace a template you rebuilt (a fixed lab), remove the old template from the other practice servers and
+its old backup from the backup server's datastore, then Copy now: the new one is backed up and copied again.
+
 Labs at once (default 7) is about RAM: a lab is a 3 GB Kali plus a 1 GB target. Labs booting at once (default
 2) is about the disk: on a hard disk, more than two first boots at once is slow for everyone. Change them with
 the node's Edit button. Running **Set up a practice server** again on a server is safe: it adds only what is
