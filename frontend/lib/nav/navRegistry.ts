@@ -140,6 +140,19 @@ const ALL_NAV_ITEMS: NavItem[] = [
   },
 
   {
+    id: "play.paths",
+    label: "Paths",
+    icon: "route",
+    group: "play",
+    placement: "sidebar",
+    order: 7,
+    scope: "self",
+    // Anyone signed in; teachers also see sign-offs on the path page.
+    requiredCapabilities: [],
+    route: () => "/paths",
+  },
+
+  {
     id: "play.assignments",
     label: "Practice",
     icon: "play",

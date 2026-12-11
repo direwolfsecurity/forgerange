@@ -80,6 +80,7 @@ from .team_asset import TeamAsset  # noqa: F401
 from .school_class import SchoolClass, ClassMember  # noqa: F401
 from .framework_catalog import FrameworkItem, FrameworkLink, FrameworkSync  # noqa: F401
 from .learn import ContentPack, ContentPackFramework, LearnAttempt, LearnSource  # noqa: F401
+from .path import ContentPath, PathSignoff  # noqa: F401
 from .practice import LearningStatement, PracticeBackupServer, PracticeRun  # noqa: F401
 from .admin_event import AdminEvent  # noqa: F401
 
