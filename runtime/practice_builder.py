@@ -90,6 +90,8 @@ class PracticeBuilder:
         self.node = node_hostname
         self.progress = progress
         self.guest = executor or GuestExecutor(pve, node_hostname=node_hostname)
+        # fact name -> value, captured from run-facts steps during build().
+        self.facts: dict[str, str] = {}
 
     # -- build ----------------------------------------------------------------
 
@@ -131,6 +133,7 @@ class PracticeBuilder:
 
         targets_with_setup = [m["id"] for m in lab.machines
                               if any(step["machine"] == m["id"] for step in lab.setup)]
+        self.facts = {}
         for machine_id in targets_with_setup:
             vmid = vmids[machine_id]
             self.progress(f"Waiting for {machine_id} to boot")
@@ -139,7 +142,9 @@ class PracticeBuilder:
             self.progress(f"Setting up {machine_id}")
             for step in lab.setup:
                 if step["machine"] == machine_id:
-                    self._apply(vmid, step, lab.flags)
+                    captured = self._apply(vmid, step, lab.flags)
+                    if captured:
+                        self.facts.update(captured)
 
         self.progress("Ready")
         return vmids
@@ -154,7 +159,8 @@ class PracticeBuilder:
         self.progress("Removing an old copy")
         self._destroy_one(vmid)
 
-    def _apply(self, vmid: int, step: dict, flags: dict[str, str]) -> None:
+    def _apply(self, vmid: int, step: dict, flags: dict[str, str]) -> dict[str, str] | None:
+        """Run one setup step. A run-facts step returns the facts it captured; others return None."""
         if step["do"] == "user":
             name = shlex.quote(step["name"])
             self.guest.run(vmid, f"id -u {name} >/dev/null 2>&1 || useradd -m -s /bin/bash {name}")
@@ -177,8 +183,24 @@ class PracticeBuilder:
             self.guest.run(vmid, f"mkdir -p {shlex.quote(posixpath.dirname(path))}")
             self.guest.write_file(vmid, path, value + "\n")
             self.guest.run(vmid, f"chown {owner}:{owner} {shlex.quote(path)} && chmod 0400 {shlex.quote(path)}")
+        elif step["do"] == "run-facts":
+            # Run the command on the target and read its key=value lines. The randomization
+            # lives in the command (a baked script); we only capture what it declares.
+            wanted = step.get("facts") or []
+            result = self.guest.run(vmid, step["command"], timeout_s=60)
+            captured: dict[str, str] = {}
+            for line in (result.out or "").splitlines():
+                key, sep, val = line.partition("=")
+                key = key.strip()
+                if sep and key in wanted:
+                    captured[key] = val.strip()
+            missing = [f for f in wanted if f not in captured]
+            if missing:
+                raise LabBuildError(f"run-facts did not produce: {', '.join(missing)}")
+            return captured
         else:
             raise LabBuildError(f"unknown setup step {step['do']!r}")
+        return None
 
     # -- destroy --------------------------------------------------------------
 

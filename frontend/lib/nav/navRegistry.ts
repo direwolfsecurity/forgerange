@@ -140,6 +140,19 @@ const ALL_NAV_ITEMS: NavItem[] = [
   },
 
   {
+    id: "play.paths",
+    label: "Paths",
+    icon: "route",
+    group: "play",
+    placement: "sidebar",
+    order: 7,
+    scope: "self",
+    // Anyone signed in; teachers also see sign-offs on the path page.
+    requiredCapabilities: [],
+    route: () => "/paths",
+  },
+
+  {
     id: "play.assignments",
     label: "Practice",
     icon: "play",
@@ -583,6 +596,17 @@ const ALL_NAV_ITEMS: NavItem[] = [
   scope: "global",
   requiredCapabilities: ["platform:admin"],
   route: () => "/admin/range",
+},
+{
+  id: "admin.range.map",
+  label: "Network Map",
+  icon: "waypoints",
+  group: "admin",
+  placement: "sidebar",
+  order: 56,
+  scope: "global",
+  requiredCapabilities: ["platform:admin"],
+  route: () => "/admin/range/map",
 },
 {
   id: "admin.events",

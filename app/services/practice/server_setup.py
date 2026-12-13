@@ -39,7 +39,13 @@ BASE_PRIVS = [
     "VM.Config.CPU", "VM.Config.Memory", "VM.Config.Network", "VM.Config.Options",
     "VM.Config.Cloudinit", "VM.Config.Disk", "VM.Config.HWType",
     "Datastore.AllocateSpace", "Datastore.Audit", "Pool.Audit",
+    # Back up lab templates to the backup server (template_sync.py).
+    "VM.Backup",
 ]
+# On the backup storage: back up, list and restore every template. Restoring a
+# template onto a server that never had it needs Datastore.Allocate there
+# (Proxmox only lets VM.Backup holders see backups of VMs that exist).
+BACKUP_STORAGE_ROLE = "PVEDatastoreAdmin"
 # Proxmox 9 split VM.Monitor into VM.GuestAgent.* privileges.
 AGENT_PRIVS_9 = ["VM.GuestAgent.Audit", "VM.GuestAgent.FileRead", "VM.GuestAgent.FileWrite",
                  "VM.GuestAgent.Unrestricted"]
@@ -113,6 +119,7 @@ class PracticeServerSetup:
         result = SetupResult(node=node, version=version, token_secret=secret)
         if self.options.backup:
             self.backup_storage(node)
+            self.backup_permission()
         self.templates(node, result)
         self.say("Done")
         return result
@@ -243,6 +250,14 @@ class PracticeServerSetup:
         else:
             self.api.post("storage", {"storage": BACKUP_STORAGE, "type": "pbs", **settings})
             self.say(f"Backup server: storage {BACKUP_STORAGE} added ({backup.server}, {backup.datastore})")
+
+    def backup_permission(self) -> None:
+        path = f"/storage/{BACKUP_STORAGE}"
+        have = {(a.get("path"), a.get("roleid"), a.get("ugid")) for a in self.api.get("access/acl") or []}
+        if (path, BACKUP_STORAGE_ROLE, PVE_USER) in have:
+            return
+        self.api.put("access/acl", {"path": path, "roles": BACKUP_STORAGE_ROLE, "users": PVE_USER, "propagate": 0})
+        self.say(f"Permissions: {PVE_USER} may copy templates through {BACKUP_STORAGE}")
 
     def _newest_backups(self, node: str) -> dict[int, str]:
         """vmid -> the newest backup's volid on the backup server, for the template VMIDs."""

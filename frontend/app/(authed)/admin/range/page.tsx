@@ -24,15 +24,24 @@ import { Panel, PanelBody } from "@/components/competition/Panel";
 import { SectionHead } from "@/components/competition/SectionHead";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Download, Edit2, Plus, Trash2, Upload } from "lucide-react";
+import { Download, Edit2, Plus, Terminal, Trash2, Waypoints } from "lucide-react";
+import Link from "next/link";
 
 import { AssetFormDialog } from "./_components/AssetFormDialog";
-import { ImportDialog } from "./_components/ImportDialog";
+import { BackupSyncPanel } from "./_components/BackupSync";
 import { LiveCell, LiveSummary } from "./_components/LiveStatus";
 import { KIND_LABEL, STATUS_CLASS, STATUS_LABEL, ZONE_LABEL } from "./_components/labels";
 
 const SELECT_CLASS =
   "h-9 rounded-md border border-input bg-background px-2 text-sm";
+
+// Shown under a device's name when ForgeRange added it itself.
+const ADDED_BY_WORDS: Partial<Record<RangeAsset["added_by"], string>> = {
+  core_build: "Added by the grey core build",
+  proxmox_server: "Added with Admin > Proxmox",
+  practice_setup: "Added by practice server setup",
+  backup_server: "Added with the backup server",
+};
 
 function matches(a: RangeAsset, needle: string): boolean {
   if (!needle) return true;
@@ -61,7 +70,6 @@ export default function RangeInventoryPage() {
 
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<RangeAsset | null>(null);
-  const [importOpen, setImportOpen] = useState(false);
 
   const load = useCallback(async () => {
     if (!allowed) {
@@ -189,15 +197,26 @@ export default function RangeInventoryPage() {
         <div>
           <h1 className="text-2xl font-semibold">Range inventory</h1>
           <p className="mt-1 text-sm text-muted-foreground max-w-2xl">
-            Every device the range is built from and how to reach it. Login
-            usernames only: passwords stay in your password manager and are
-            refused here.
+            Every device the range is built from and how to reach it: the one
+            list. ForgeRange adds what it builds (grey core boxes, Proxmox
+            servers, the backup server) by itself; add physical gear with
+            Add device. The backup server and Ansible get the list on every
+            change. Login usernames only: passwords stay in your password
+            manager and are refused here.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => setImportOpen(true)}>
-            <Upload className="w-4 h-4 mr-1" />
-            Import CSV
+          <Button variant="outline" asChild>
+            <Link href="/admin/range/map">
+              <Waypoints className="w-4 h-4 mr-1" />
+              Network map
+            </Link>
+          </Button>
+          <Button variant="outline" asChild>
+            <Link href="/admin/range/ansible">
+              <Terminal className="w-4 h-4 mr-1" />
+              Ansible
+            </Link>
           </Button>
           <Button variant="outline" onClick={() => void exportCsv()} disabled={!assets.length}>
             <Download className="w-4 h-4 mr-1" />
@@ -269,6 +288,7 @@ export default function RangeInventoryPage() {
           onRefresh={() => void loadLive(true)}
         />
       )}
+      {assets.length > 0 && <BackupSyncPanel refreshKey={assets} />}
       {assets.length > 0 && <SshLinksHelp />}
 
       {loading && <p className="text-sm text-muted-foreground">Loading the inventory…</p>}
@@ -278,9 +298,10 @@ export default function RangeInventoryPage() {
           <PanelBody className="text-sm text-comp-text-dim space-y-2">
             <p>The inventory is empty.</p>
             <p>
-              Use <strong>Import CSV</strong> to load your inventory file, or{" "}
-              <strong>Add device</strong> to enter one by hand. The file format
-              is in <code>config/range_assets.example.csv</code>.
+              ForgeRange adds what it builds here by itself: add a Proxmox
+              server or build the grey core and it shows up. Use{" "}
+              <strong>Add device</strong> for physical gear (switches, routers,
+              firewalls, Pis).
             </p>
           </PanelBody>
         </Panel>
@@ -315,6 +336,9 @@ export default function RangeInventoryPage() {
                       <tr key={a.id} className="border-b border-comp-line last:border-0 align-top">
                         <td className="px-3 py-2 font-medium whitespace-nowrap">
                           {a.name}
+                          {ADDED_BY_WORDS[a.added_by] && (
+                            <div className="text-xs font-normal text-comp-text-dim">{ADDED_BY_WORDS[a.added_by]}</div>
+                          )}
                           {a.ssh_alias && (
                             <div className="font-comp-mono text-xs text-comp-text-dim">
                               ssh {a.ssh_alias}
@@ -396,11 +420,6 @@ export default function RangeInventoryPage() {
         onOpenChange={setFormOpen}
         editing={editing}
         onSaved={reloadAll}
-      />
-      <ImportDialog
-        open={importOpen}
-        onOpenChange={setImportOpen}
-        onImported={reloadAll}
       />
     </div>
   );

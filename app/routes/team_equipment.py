@@ -20,6 +20,7 @@ from app.models.range_asset import RangeAsset
 from app.models.team_asset import TeamAsset
 from app.routes.range_assets import _sort_key
 from app.schemas.team_equipment import EquipmentOut, TeamEquipmentIn
+from app.services import range_feed
 from app.services.team_equipment import (
     assert_team_access,
     is_platform_admin,
@@ -122,6 +123,8 @@ def set_team_equipment(
         for asset_id in wanted - have:
             db.add(TeamAsset(asset_id=asset_id, team_id=team.id))
     db.commit()
+    # rangeplay's teams.csv on the backup server follows in a few seconds.
+    range_feed.send_soon(getattr(user, "username", None) or "forgerange")
     return team_equipment(db, team)
 
 

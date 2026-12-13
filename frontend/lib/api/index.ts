@@ -8,13 +8,15 @@ import { teamRolesApi } from "./team_roles";
 import { teamMembersApi } from "./team_members";
 import { proxmoxApi } from "./proxmox";
 import { infrastructureApi } from "./infrastructure";
-import { rangeAssetsApi, rangeStatusApi } from "./rangeAssets";
+import { rangeAssetsApi, rangeMapApi, rangeStatusApi, rangeToolsApi } from "./rangeAssets";
 import { teamEquipmentApi } from "./teamEquipment";
 import { classesApi } from "./classes";
 import { frameworkCatalogsApi } from "./frameworkCatalogs";
 import { learnApi } from "./learn";
 import { practiceApi } from "./practice";
+import { pathsApi } from "./paths";
 import { practiceServersApi } from "./practiceServers";
+import { coreBuildsApi } from "./coreBuilds";
 import { operationsApi } from "./operations";
 import { targetInstancesApi } from "./targetInstances";
 import { readAnchorsApi } from "./readAnchors";
@@ -43,13 +45,17 @@ export const api = {
   ...proxmoxApi,
   ...infrastructureApi,
   ...rangeAssetsApi,
+  ...rangeToolsApi,
   ...rangeStatusApi,
+  ...rangeMapApi,
   ...teamEquipmentApi,
   ...classesApi,
   ...frameworkCatalogsApi,
   ...learnApi,
   ...practiceApi,
+  ...pathsApi,
   ...practiceServersApi,
+  ...coreBuildsApi,
   ...operationsApi,
   ...targetInstancesApi,
   ...readAnchorsApi,

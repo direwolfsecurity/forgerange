@@ -52,6 +52,7 @@ from app.routes.sensors import router as sensors_write_router
 from app.routes.read.dimensions import router as read_dimensions_router
 from app.routes.range_assets import router as range_assets_router
 from app.routes.range_status import router as range_status_router
+from app.routes.range_tools import router as range_tools_router
 from app.routes.classes import router as classes_router
 from app.routes.framework_catalogs import router as framework_catalogs_router
 from app.routes.learn import router as learn_router
@@ -60,10 +61,12 @@ from app.routes.learn_netmap import router as learn_netmap_router
 from app.routes.learn_packets import router as learn_packets_router
 from app.routes.practice import router as practice_router
 from app.routes.practice_servers import router as practice_servers_router
+from app.routes.core_build import router as core_build_router
 from app.routes.operations import router as operations_router
 from app.routes.team_equipment import router as team_equipment_router
 from app.routes.me import router as me_router
 from app.routes.roster import router as roster_router
+from app.routes.paths import router as paths_router
 
 
 
@@ -144,14 +147,17 @@ app.include_router(authoring_frameworks_router)
 app.include_router(read_frameworks.router)
 app.include_router(range_assets_router)
 app.include_router(range_status_router)
+app.include_router(range_tools_router)
 app.include_router(classes_router)
 app.include_router(framework_catalogs_router)
 app.include_router(learn_router)
 app.include_router(learn_pcap_router)
 app.include_router(learn_netmap_router)
 app.include_router(learn_packets_router)
+app.include_router(paths_router)
 app.include_router(practice_router)
 app.include_router(practice_servers_router)
+app.include_router(core_build_router)
 app.include_router(operations_router)
 app.include_router(team_equipment_router)
 app.include_router(me_router)

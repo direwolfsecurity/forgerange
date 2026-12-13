@@ -39,6 +39,9 @@ class PracticeRun(Base):
     plan: Mapped[dict] = mapped_column(JSONB, nullable=False)
     # flag id -> this run's flag value. Never sent to a browser.
     flags: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'"))
+    # fact name -> this run's captured value (e.g. a randomized service and port).
+    # Mirror of flags: server-side only, never sent to a browser. See 029_practice_run_facts.sql.
+    facts: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'"))
     node_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True), ForeignKey("forgerange.proxmox_nodes.id", ondelete="SET NULL")
     )

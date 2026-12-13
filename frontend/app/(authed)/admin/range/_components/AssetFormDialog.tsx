@@ -36,6 +36,7 @@ const SELECT_CLASS =
 type TextKey =
   | "name" | "role" | "platform" | "mgmt_address" | "seat_network" | "host"
   | "login_user" | "ssh_alias" | "build_guide" | "oxidized_name"
+  | "oxidized_model" | "oxidized_group" | "ssh_port"
   | "check_name" | "greyctl_name" | "notes";
 
 type FormState = Record<TextKey, string> & {
@@ -48,6 +49,7 @@ type FormState = Record<TextKey, string> & {
 const EMPTY: FormState = {
   name: "", role: "", platform: "", mgmt_address: "", seat_network: "",
   host: "", login_user: "", ssh_alias: "", build_guide: "", oxidized_name: "",
+  oxidized_model: "", oxidized_group: "", ssh_port: "",
   check_name: "", greyctl_name: "", notes: "",
   kind: "vm", zone: "grey", status: "planned", addresses: "",
 };
@@ -56,7 +58,7 @@ const EMPTY: FormState = {
 function addressesToText(list: AssetAddress[]): string {
   return list
     .map((a) =>
-      [a.address, a.vlan != null ? `vlan ${a.vlan}` : "", a.label ?? ""]
+      [a.prefix != null ? `${a.address}/${a.prefix}` : a.address, a.vlan != null ? `vlan ${a.vlan}` : "", a.label ?? ""]
         .filter(Boolean)
         .join(" ")
     )
@@ -87,6 +89,8 @@ function fromAsset(a: RangeAsset): FormState {
     host: a.host ?? "", login_user: a.login_user ?? "",
     ssh_alias: a.ssh_alias ?? "", build_guide: a.build_guide ?? "",
     oxidized_name: a.oxidized_name ?? "", check_name: a.check_name ?? "",
+    oxidized_model: a.oxidized_model ?? "", oxidized_group: a.oxidized_group ?? "",
+    ssh_port: a.ssh_port != null ? String(a.ssh_port) : "",
     greyctl_name: a.greyctl_name ?? "", notes: a.notes,
     kind: a.kind, zone: a.zone, status: a.status,
     addresses: addressesToText(a.addresses),
@@ -110,6 +114,9 @@ function toInput(f: FormState): RangeAssetInput {
     ssh_alias: opt(f.ssh_alias),
     build_guide: opt(f.build_guide),
     oxidized_name: opt(f.oxidized_name),
+    oxidized_model: opt(f.oxidized_model),
+    oxidized_group: opt(f.oxidized_group),
+    ssh_port: f.ssh_port.trim() === "" ? null : Number(f.ssh_port.trim()),
     check_name: opt(f.check_name),
     greyctl_name: opt(f.greyctl_name),
     addresses: textToAddresses(f.addresses),
@@ -243,7 +250,7 @@ export function AssetFormDialog({
             {field("platform", "Model / OS", "Example: Catalyst 3750v2-48PS, Ubuntu 24.04 LXC.")}
             {field("host", "Runs on", "pve5, physical, a Pi…")}
             {field("mgmt_address", "Management IP", "Where you SSH or browse to manage it.", true)}
-            {field("seat_network", "Seat network", "Seat firewalls only. Example: 192.168.101.0/24.", true)}
+            {field("seat_network", "Seat network", "Blue firewalls only. Example: 192.168.101.0/24.", true)}
             {field("login_user", "Login username", "The username only.", true)}
             {field("ssh_alias", "SSH alias", "The Host name in ~/.ssh/config.", true)}
           </div>
@@ -259,14 +266,28 @@ export function AssetFormDialog({
               placeholder={"172.16.11.254 vlan 110 GREY\n172.16.12.254 vlan 120 WHITECELL"}
             />
             <p className="text-xs text-muted-foreground">
-              One per line: the address, then optionally <code>vlan N</code>, then a label.
+              One per line: the address (add <code>/30</code> for a small link; /24 is assumed), then optionally <code>vlan N</code>, then a label.
             </p>
           </div>
 
           {field("build_guide", "Build guide", "Path in the range repo, like network/devices/core/.")}
 
-          <div className="grid gap-3 sm:grid-cols-3">
-            {field("oxidized_name", "Oxidized name", "Its node name in Oxidized.", true)}
+          <div className="space-y-1">
+            <p className="text-sm font-medium">Config backups and Ansible</p>
+            <p className="text-xs text-muted-foreground">
+              Give a network device an Oxidized name and model, and once its status is Building, Built or
+              Verified, ForgeRange sends it to the backup server: Oxidized backs it up and rangeplay (Ansible)
+              can change it. The device login stays on the backup server, never here.
+            </p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-4">
+            {field("oxidized_name", "Oxidized name", "Its node name, like fp-101.", true)}
+            {field("oxidized_model", "Model", "ios (3750, 2811) or asa (Firepower).", true)}
+            {field("oxidized_group", "Group", "Picks the login: core, edge, firepower, teamrouter.", true)}
+            {field("ssh_port", "SSH port", "Blank = 22.", true)}
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
             {field("check_name", "core-check name", "Its line on the status board.", true)}
             {field("greyctl_name", "greyctl name", "Its name in greyctl.", true)}
           </div>

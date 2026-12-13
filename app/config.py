@@ -55,10 +55,20 @@ class Settings:
     LEARN_REPO = os.getenv("FORGERANGE_LEARN_REPO", "direwolfsecurity/learn")
     # Practice labs (pack type "lab"). A second built-in Content library source; empty = none.
     LABS_REPO = os.getenv("FORGERANGE_LABS_REPO", "direwolfsecurity/labs")
+    # The range repo whose core/build-core.sh "Build the grey core" runs on a
+    # Proxmox host (owner/name on GitHub, and the branch or tag). With no
+    # internet, put a .tar.gz of that repo on this server and name it in
+    # FORGERANGE_RANGE_BUNDLE instead: then nothing is downloaded.
+    RANGE_REPO = os.getenv("FORGERANGE_RANGE_REPO", "direwolfsecurity/range")
+    RANGE_REF = os.getenv("FORGERANGE_RANGE_REF", "heads/main")
+    RANGE_BUNDLE = os.getenv("FORGERANGE_RANGE_BUNDLE") or None
 
     # Config backup server (Oxidized's /v1/ API, range repo). Both unset =
-    # the Range Inventory page shows no backup column. The token only needs
-    # the "read" scope.
+    # the Range Inventory page shows no backup column and nothing is sent.
+    # The token needs the "control" scope: ForgeRange sends it the device and
+    # team list (Oxidized's router.db, rangeplay's teams.csv) and starts
+    # rangeplay changes from Admin > Range > Ansible. "read" is enough for
+    # the backup column only.
     OXIDIZED_URL = os.getenv("FORGERANGE_OXIDIZED_URL") or None
     OXIDIZED_TOKEN = os.getenv("FORGERANGE_OXIDIZED_TOKEN") or None
 

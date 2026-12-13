@@ -256,6 +256,28 @@ class ProxmoxClient:
         return resp.json().get("data")
 
     # ------------------------------------------------------------------
+    # Plain API calls (template copy: app/services/practice/template_sync.py)
+    # ------------------------------------------------------------------
+
+    def api_get(self, path: str, **params) -> Any:
+        url = f"{self.auth.base_api_url}/{path.lstrip('/')}"
+        resp = self._send("GET", url, params=params or None, headers=self._headers(include_csrf=False))
+        if resp.status_code != 200:
+            raise ProxmoxAPIError(f"GET {path} failed: HTTP {resp.status_code} - {resp.text}")
+        return resp.json().get("data")
+
+    def api_post(self, path: str, data: Optional[dict[str, Any]] = None) -> Any:
+        return self._post(path, data)
+
+    def api_delete(self, path: str, **params) -> Any:
+        # Options go in the query string (Proxmox 9 refuses a DELETE with a body).
+        url = f"{self.auth.base_api_url}/{path.lstrip('/')}"
+        resp = self._send("DELETE", url, params=params or None, headers=self._headers(include_csrf=True))
+        if resp.status_code not in (200, 201):
+            raise ProxmoxAPIError(f"DELETE {path} failed: HTTP {resp.status_code} - {resp.text}")
+        return (resp.json() or {}).get("data")
+
+    # ------------------------------------------------------------------
     # Discovery / inventory
     # ------------------------------------------------------------------
 

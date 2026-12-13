@@ -254,3 +254,57 @@ def test_hidden_labs_are_gone_for_students(client, db, auth_as):
     auth_as(make_user(db, RoleType.player, org))
     assert client.get("/api/practice/labs").json() == []
     assert client.get(f"/api/practice/labs/{ids['find-the-service']}").status_code == 404
+
+
+# ------------------------------------------------------------ run-facts + fact (randomized labs)
+
+def fact_doc():
+    """A lab whose answer is decided at start: a run-facts step runs a script on the
+    target that prints key=value facts, and questions grade against them."""
+    doc = lab_doc()
+    doc["setup"] = [
+        {"machine": "target", "do": "run-facts",
+         "command": "/opt/labs/pick-service.sh", "facts": ["service", "port"]},
+    ]
+    doc["tasks"] = [
+        {"id": "find-port", "title": "Find the open port",
+         "goal": "Find the one open TCP port on {target_ip}.",
+         "questions": [{"id": "port", "ask": "Which TCP port is open?", "fact": "port", "points": 10}]},
+        {"id": "name-it", "title": "Name the service",
+         "goal": "Name the service on {target_ip}.",
+         "questions": [{"id": "service", "ask": "Which service is it?", "fact": "service", "points": 10}]},
+    ]
+    return doc
+
+
+def test_run_facts_and_fact_questions_are_accepted():
+    settings_, tasks, errors = check(fact_doc())
+    assert errors == []
+    step = settings_["setup"][0]
+    assert step == {"machine": "target", "do": "run-facts",
+                    "command": "/opt/labs/pick-service.sh", "facts": ["service", "port"]}
+    assert [q.get("fact") for t in tasks for q in t["questions"]] == ["port", "service"]
+    # A fact question is typed like any text answer (not the special flag kind).
+    assert render_for_player(settings_, tasks, 1)["tasks"][0]["questions"][0]["kind"] == "text"
+
+
+@pytest.mark.parametrize("change, message", [
+    # A fact question must name a fact some run-facts step produces.
+    (lambda d: d["tasks"][0]["questions"][0].update(fact="nope"),
+     "is not produced by a run-facts step"),
+    # A question gives exactly one of answers / answer_sha256 / flag / fact.
+    (lambda d: d["tasks"][0]["questions"][0].update(answers=["22"]), "give one of answers"),
+    # run-facts needs a non-empty, unique fact-name list.
+    (lambda d: d["setup"][0].update(facts=[]), "facts must be"),
+    (lambda d: d["setup"][0].update(facts=["port", "port"]), "facts must be"),
+    (lambda d: d["setup"][0].update(facts=["Bad-Name"]), "facts must be"),
+    # run-facts needs a command.
+    (lambda d: d["setup"][0].pop("command"), "command must be"),
+    # run-facts only runs on a target, never the attacker.
+    (lambda d: d["setup"][0].update(machine="kali"), "nothing is set up on the attacker"),
+])
+def test_run_facts_and_fact_rejections(change, message):
+    doc = fact_doc()
+    change(doc)
+    _, _, errors = check(doc)
+    assert any(message in e for e in errors), errors

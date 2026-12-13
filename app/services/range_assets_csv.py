@@ -4,7 +4,8 @@
 #
 # The addresses column holds every address of a device, separated by ";":
 #     172.16.11.254 vlan 110 GREY; 172.16.12.254 vlan 120 WHITECELL
-# Each part is: address, then optional "vlan N", then an optional label.
+# Each part is: address (optionally with /size, like 172.31.101.2/30),
+# then optional "vlan N", then an optional label.
 # Lines that start with "#" are comments.
 
 from __future__ import annotations
@@ -21,7 +22,8 @@ from app.schemas.range_asset import RangeAssetCreate
 COLUMNS: list[str] = [
     "name", "kind", "zone", "role", "platform", "mgmt_address", "addresses",
     "seat_network", "host", "login_user", "ssh_alias", "build_guide",
-    "status", "oxidized_name", "check_name", "greyctl_name", "notes",
+    "status", "oxidized_name", "oxidized_model", "oxidized_group", "ssh_port",
+    "check_name", "greyctl_name", "notes",
 ]
 REQUIRED: set[str] = {"name", "kind", "zone"}
 
@@ -57,7 +59,7 @@ def parse_addresses(cell: str) -> list[dict]:
 def format_addresses(addresses: list[dict]) -> str:
     parts: list[str] = []
     for a in addresses:
-        words = [a["address"]]
+        words = [a["address"] + (f"/{a['prefix']}" if a.get("prefix") is not None else "")]
         if a.get("vlan") is not None:
             words += ["vlan", str(a["vlan"])]
         if a.get("label"):

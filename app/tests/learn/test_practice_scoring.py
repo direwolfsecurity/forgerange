@@ -179,3 +179,20 @@ def test_my_runs_shows_finished_runs_with_their_answers(client, db, world, auth_
     assert mine["id"] == run_id and mine["score"] == 10 and mine["answers"]["port"]["correct"]
     auth_as(make_user(db, RoleType.player, world["org"]))
     assert client.get(f"/api/practice/labs/{pack.id}/my-runs").json() == []
+
+
+# ------------------------------------------------------------ fact questions (randomized labs)
+
+def test_is_right_grades_a_fact_against_this_runs_captured_value():
+    from types import SimpleNamespace
+    from app.services.practice.scoring import is_right
+    run = SimpleNamespace(flags={}, facts={"port": "23", "service": "telnet"})
+    # Right when it matches the captured fact, normalized (case/space-insensitive).
+    assert is_right(run, {"fact": "port"}, "23")
+    assert is_right(run, {"fact": "service"}, "  TELNET ")
+    # Wrong value, and an unknown fact, both fail (never silently pass).
+    assert not is_right(run, {"fact": "port"}, "22")
+    assert not is_right(run, {"fact": "service"}, "ssh")
+    assert not is_right(SimpleNamespace(flags={}, facts={}), {"fact": "port"}, "23")
+    # An empty captured value never grades correct (mirror of the flag guard).
+    assert not is_right(SimpleNamespace(flags={}, facts={"port": ""}), {"fact": "port"}, "")

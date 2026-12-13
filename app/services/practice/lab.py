@@ -85,11 +85,13 @@ MAX_ANSWERS = 10
 LAB_KEYS = {"objective", "intro", "machines", "setup", "hint_levels", "tasks"}
 MACHINE_KEYS = {"id", "role", "template"}
 TASK_KEYS = {"id", "title", "goal", "tool", "do", "expect", "hint", "frameworks", "questions"}
-QUESTION_KEYS = {"id", "ask", "answers", "answer_sha256", "flag", "points", "frameworks"}
+QUESTION_KEYS = {"id", "ask", "answers", "answer_sha256", "flag", "fact", "points", "frameworks"}
 SETUP_KEYS = {
     "user": {"machine", "do", "name", "password", "password_hash"},
     "flag": {"machine", "do", "id", "path", "owner"},
+    "run-facts": {"machine", "do", "command", "facts"},
 }
+MAX_FACTS = 20
 
 SLUG = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 MACHINE_ID = re.compile(r"^[a-z][a-z0-9]{0,15}$")          # no dashes: it is used in {target_ip}
@@ -99,6 +101,7 @@ FILE_PATH = re.compile(r"^/[A-Za-z0-9._/-]{1,200}$")
 HTML_TAG = re.compile(r"<\s*[A-Za-z!/]")
 PLACEHOLDER = re.compile(r"\{([a-z][a-z0-9_]*)\}")
 SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
+FACT_NAME = re.compile(r"^[a-z][a-z0-9_]{0,31}$")               # a run-facts fact key, e.g. port, service
 CRYPT_HASH = re.compile(r"^\$(6|y)\$[./A-Za-z0-9$=]{20,200}$")   # sha512-crypt or yescrypt
 
 
@@ -207,21 +210,22 @@ def _check_machines(machines, errors: list[str], where: str) -> list[dict]:
     return clean
 
 
-def _check_setup(setup, machines: list[dict], errors: list[str], where: str) -> tuple[list[dict], set[str]]:
-    """Returns (steps, flag ids)."""
+def _check_setup(setup, machines: list[dict], errors: list[str], where: str) -> tuple[list[dict], set[str], set[str]]:
+    """Returns (steps, flag ids, fact names)."""
     if setup is None:
-        return [], set()
+        return [], set(), set()
     if not isinstance(setup, list) or len(setup) > 30:
         errors.append(f"{where}: setup must be a list (at most 30 steps)")
-        return [], set()
+        return [], set(), set()
     targets = {m["id"] for m in machines if m["role"] == "target"}
     users: dict[str, set[str]] = {}
     flags: set[str] = set()
+    facts: set[str] = set()
     clean: list[dict] = []
     for index, step in enumerate(setup):
         spot = f"{where} setup {index + 1}"
         if not isinstance(step, dict) or step.get("do") not in SETUP_KEYS:
-            errors.append(f"{spot}: needs do: user or flag")
+            errors.append(f"{spot}: needs do: user, flag or run-facts")
             continue
         extra = set(step) - SETUP_KEYS[step["do"]]
         if extra:
@@ -252,6 +256,20 @@ def _check_setup(setup, machines: list[dict], errors: list[str], where: str) -> 
                 out_step["password_hash"] = step["password_hash"]
             users.setdefault(machine, set()).add(name)
             clean.append(out_step)
+        elif step["do"] == "run-facts":
+            command = step.get("command")
+            if not isinstance(command, str) or not 1 <= len(command) <= 300 or HTML_TAG.search(command):
+                errors.append(f"{spot}: command must be plain text, 1 to 300 characters")
+                continue
+            fact_list = step.get("facts")
+            if (not isinstance(fact_list, list) or not 1 <= len(fact_list) <= MAX_FACTS
+                    or not all(isinstance(f, str) and FACT_NAME.match(f) for f in fact_list)
+                    or len(set(fact_list)) != len(fact_list)):
+                errors.append(f"{spot}: facts must be 1 to {MAX_FACTS} unique fact names "
+                              "(lowercase, like port or service)")
+                continue
+            facts.update(fact_list)
+            clean.append({"machine": machine, "do": "run-facts", "command": command, "facts": list(fact_list)})
         else:
             fid = step.get("id")
             if not isinstance(fid, str) or not SLUG.match(fid) or len(fid) > 64:
@@ -273,10 +291,10 @@ def _check_setup(setup, machines: list[dict], errors: list[str], where: str) -> 
             if owner is not None:
                 step_out["owner"] = owner
             clean.append(step_out)
-    return clean, flags
+    return clean, flags, facts
 
 
-def _check_question(question, flags: set[str], names: set[str], errors: list[str], where: str,
+def _check_question(question, flags: set[str], facts: set[str], names: set[str], errors: list[str], where: str,
                     refs_check, seen: set[str]) -> dict | None:
     if not isinstance(question, dict):
         errors.append(f"{where}: not an object")
@@ -299,10 +317,10 @@ def _check_question(question, flags: set[str], names: set[str], errors: list[str
     if not _whole(points, 1, 100):
         errors.append(f"{spot}: points must be a whole number from 1 to 100")
     refs_check(question.get("frameworks"), errors, spot)
-    kinds = [k for k in ("answers", "answer_sha256", "flag") if k in question]
+    kinds = [k for k in ("answers", "answer_sha256", "flag", "fact") if k in question]
     if len(kinds) != 1:
-        errors.append(f"{spot}: give one of answers (right answers), answer_sha256 (their hashes) "
-                      "or flag (a flag id from setup)")
+        errors.append(f"{spot}: give one of answers (right answers), answer_sha256 (their hashes), "
+                      "flag (a flag id from setup) or fact (a fact from a run-facts step)")
         return None
     out = {"id": qid, "ask": question.get("ask"), "points": points}
     if kinds == ["flag"]:
@@ -310,6 +328,11 @@ def _check_question(question, flags: set[str], names: set[str], errors: list[str
             errors.append(f"{spot}: flag {question['flag']!r} is not a flag made in setup")
             return None
         out["flag"] = question["flag"]
+    elif kinds == ["fact"]:
+        if question["fact"] not in facts:
+            errors.append(f"{spot}: fact {question['fact']!r} is not produced by a run-facts step in setup")
+            return None
+        out["fact"] = question["fact"]
     elif kinds == ["answer_sha256"]:
         hashes = question["answer_sha256"]
         if (not isinstance(hashes, list) or not 1 <= len(hashes) <= MAX_ANSWERS
@@ -350,7 +373,7 @@ def check_lab(doc, folder: str, refs_check) -> tuple[dict, list[dict], list[str]
     _placeholders(doc.get("objective"), names, errors, f"{where} objective")
     _text(doc.get("intro"), "intro", 1, 1500, errors, where, required=False)
     _placeholders(doc.get("intro"), names, errors, f"{where} intro")
-    setup, flags = _check_setup(doc.get("setup"), machines, errors, where)
+    setup, flags, facts = _check_setup(doc.get("setup"), machines, errors, where)
 
     hint_levels = doc.get("hint_levels", DEFAULT_HINT_LEVELS)
     if (not isinstance(hint_levels, list) or len(set(hint_levels)) != len(hint_levels)
@@ -396,7 +419,7 @@ def check_lab(doc, folder: str, refs_check) -> tuple[dict, list[dict], list[str]
             continue
         clean_questions = []
         for qindex, question in enumerate(questions):
-            out = _check_question(question, flags, names, errors, f"{spot} question {qindex + 1}",
+            out = _check_question(question, flags, facts, names, errors, f"{spot} question {qindex + 1}",
                                   refs_check, question_ids)
             if out is not None:
                 clean_questions.append(out)

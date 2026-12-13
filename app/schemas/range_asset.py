@@ -12,7 +12,7 @@ from datetime import datetime
 from typing import Literal, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 AssetKind = Literal[
     "switch", "router", "firewall", "hypervisor", "vm", "container",
@@ -31,6 +31,14 @@ ZONE_ORDER: list[str] = [
 ]
 
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$")
+# Oxidized's model (ios, asa, ...) and group (core, edge, firepower, ...): the
+# same rules the backup server checks (oxidized-api, range repo).
+OXIDIZED_MODEL_RE = re.compile(r"^[a-z0-9_]{1,30}$")
+OXIDIZED_GROUP_RE = re.compile(r"^[a-z0-9_-]{1,30}$")
+
+# Who added a device (migration 031). Only "hand" and "import" come from people;
+# the rest are written by ForgeRange when it builds or adds something.
+AddedBy = Literal["hand", "import", "core_build", "proxmox_server", "practice_setup", "backup_server"]
 
 # "password: x", "secret=x", "enable secret 5 $1$...", "token: x" and friends.
 SECRET_RE = re.compile(
@@ -73,8 +81,24 @@ class AssetAddress(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     address: str
+    # The network size, like the 30 in 172.31.101.2/30. Left out = /24.
+    # The network map uses it to tell which devices share a network.
+    prefix: Optional[int] = Field(default=None, ge=8, le=32)
     vlan: Optional[int] = Field(default=None, ge=1, le=4094)
     label: Optional[str] = Field(default=None, max_length=40)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _split_prefix(cls, data):
+        """Accept "172.31.101.2/30" as address 172.31.101.2, prefix 30."""
+        if isinstance(data, dict) and isinstance(data.get("address"), str) and "/" in data["address"]:
+            ip, _, size = data["address"].partition("/")
+            if not size.strip().isdigit():
+                raise ValueError(f"{data['address']!r}: the part after / must be a number (example: /30)")
+            if data.get("prefix") not in (None, int(size)):
+                raise ValueError(f"{data['address']!r} and prefix {data['prefix']} disagree")
+            data = {**data, "address": ip.strip(), "prefix": int(size)}
+        return data
 
     @field_validator("address")
     @classmethod
@@ -123,6 +147,19 @@ class _AssetFields(BaseModel):
     def _seat(cls, v):
         return check_network(v)
 
+    @field_validator("oxidized_model", "oxidized_group", check_fields=False)
+    @classmethod
+    def _oxidized(cls, v, info):
+        if v is None:
+            return v
+        v = v.strip().lower()
+        if v == "":
+            return None
+        rule = OXIDIZED_MODEL_RE if info.field_name == "oxidized_model" else OXIDIZED_GROUP_RE
+        if not rule.match(v):
+            raise ValueError("lowercase letters, numbers and _ (examples: ios, asa, firepower)")
+        return v
+
     @field_validator(*TEXT_FIELDS, check_fields=False)
     @classmethod
     def _text(cls, v):
@@ -146,6 +183,9 @@ class RangeAssetBase(_AssetFields):
     build_guide: Optional[str] = Field(default=None, max_length=300)
     status: AssetStatus = "planned"
     oxidized_name: Optional[str] = Field(default=None, max_length=120)
+    oxidized_model: Optional[str] = Field(default=None, max_length=30)
+    oxidized_group: Optional[str] = Field(default=None, max_length=30)
+    ssh_port: Optional[int] = Field(default=None, ge=1, le=65535)
     check_name: Optional[str] = Field(default=None, max_length=120)
     greyctl_name: Optional[str] = Field(default=None, max_length=120)
     notes: str = Field(default="", max_length=4000)
@@ -172,6 +212,9 @@ class RangeAssetUpdate(_AssetFields):
     build_guide: Optional[str] = Field(default=None, max_length=300)
     status: Optional[AssetStatus] = None
     oxidized_name: Optional[str] = Field(default=None, max_length=120)
+    oxidized_model: Optional[str] = Field(default=None, max_length=30)
+    oxidized_group: Optional[str] = Field(default=None, max_length=30)
+    ssh_port: Optional[int] = Field(default=None, ge=1, le=65535)
     check_name: Optional[str] = Field(default=None, max_length=120)
     greyctl_name: Optional[str] = Field(default=None, max_length=120)
     notes: Optional[str] = Field(default=None, max_length=4000)
@@ -195,9 +238,14 @@ class RangeAssetOut(BaseModel):
     build_guide: Optional[str]
     status: str
     oxidized_name: Optional[str]
+    oxidized_model: Optional[str] = None
+    oxidized_group: Optional[str] = None
+    ssh_port: Optional[int] = None
     check_name: Optional[str]
     greyctl_name: Optional[str]
     notes: str
+    added_by: str = "hand"
+    added_ref: Optional[str] = None
     created_at: datetime
     updated_at: datetime
 
