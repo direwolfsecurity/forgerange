@@ -106,5 +106,10 @@ joins two devices when they have an address on the same IP network.
 - Teams come from team equipment (`team_assets`); members are shown by
   login name only. Right-click a node for its team; the team chips fade
   everything except one team's gear.
+- Layout (Tim, 2026-12-13): the core in the middle, the two biggest branches
+  (the edges) left and right, core networks with no router or firewall behind
+  them (grey, white, uplink...) as boxes stacked above and below the core.
+  Firewalls line up in one column with or without a team router in front.
+  Parts not joined to the core sit in a row underneath.
 - Platform admins only (decided 2026-12-11): it shows management addresses
   and what is down right now. A per-team student view can come later.

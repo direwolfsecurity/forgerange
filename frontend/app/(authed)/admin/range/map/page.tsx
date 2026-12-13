@@ -78,19 +78,17 @@ export default function RangeMapPage() {
   }
 
   return (
-    <div className="flex h-[calc(100vh-4rem)] flex-col gap-3 p-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold">Network map</h1>
-          <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-            Drawn from the addresses in the{" "}
-            <Link href="/admin/range" className="underline">
-              Range Inventory
-            </Link>
-            : devices on the same IP network are joined. Something missing or in the wrong
-            place? Fix its addresses there (a /30 link is written like 172.31.101.2/30).
-          </p>
-        </div>
+    <div className="flex h-[calc(100vh-4rem)] flex-col gap-2 p-4">
+      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+        <h1 className="text-xl font-semibold">Network map</h1>
+        <p className="text-xs text-muted-foreground">
+          Drawn from the addresses in the{" "}
+          <Link href="/admin/range" className="underline">
+            Range Inventory
+          </Link>
+          : devices on the same IP network are joined. Something missing? Fix its addresses there
+          (a /30 link is written like 172.31.101.2/30).
+        </p>
       </div>
 
       <LiveSummary

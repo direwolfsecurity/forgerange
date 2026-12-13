@@ -27,13 +27,12 @@ import type {
   AssetLive,
   MapDeviceNode,
   MapLink,
-  MapNetworkNode,
   MapNode,
   RangeMap,
   RangeStatus,
 } from "@/lib/api/rangeAssets";
 
-import { ancestors, hexPath, layoutMap, teamColours } from "./layout";
+import { ancestors, hexPath, hubLayout, netWidth, teamColours } from "./layout";
 import { DetailsPanel, HoverCard, TeamMenu } from "./MapPanels";
 
 const KIND_ICON: Record<string, LucideIcon> = {
@@ -76,13 +75,32 @@ const RING: Record<Reach, { stroke: string; dash?: string }> = {
   unknown: { stroke: "var(--comp-line-strong)" },
 };
 
-function netWidth(n: MapNetworkNode): number {
-  return Math.max(70, n.name.length * 6.6 + 18);
-}
-
-function curve(x1: number, y1: number, x2: number, y2: number): string {
+function curve(x1: number, y1: number, x2: number, y2: number, vertical = false): string {
+  if (vertical) {
+    const mid = (y1 + y2) / 2;
+    return `M${x1},${y1} C${x1},${mid} ${x2},${mid} ${x2},${y2}`;
+  }
   const mid = (x1 + x2) / 2;
   return `M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`;
+}
+
+/** Half the size of a node, so a line stops at its edge, not its middle. */
+function half(n: MapNode): { w: number; h: number } {
+  return n.type === "network" ? { w: netWidth(n) / 2, h: 10 } : { w: 14, h: 14 };
+}
+
+/** A line from one node to another, leaving and arriving at their edges. */
+function linkPath(a: MapNode, pa: { x: number; y: number }, b: MapNode, pb: { x: number; y: number }): string {
+  const dx = pb.x - pa.x;
+  const dy = pb.y - pa.y;
+  const ha = half(a);
+  const hb = half(b);
+  if (Math.abs(dx) >= Math.abs(dy) * 0.6 || Math.abs(dx) > ha.w + hb.w + 20) {
+    const s = dx >= 0 ? 1 : -1;
+    return curve(pa.x + s * ha.w, pa.y, pb.x - s * hb.w, pb.y);
+  }
+  const s = dy >= 0 ? 1 : -1;
+  return curve(pa.x, pa.y + s * ha.h, pb.x, pb.y - s * hb.h, true);
 }
 
 export function NetworkMapCanvas({
@@ -104,10 +122,12 @@ export function NetworkMapCanvas({
   const [search, setSearch] = useState("");
   const [searchMiss, setSearchMiss] = useState(false);
   const drag = useRef<{ px: number; py: number; x: number; y: number; moved: boolean } | null>(null);
-  const fitted = useRef(false);
+  // Until someone zooms or drags, the map keeps fitting itself to the box
+  // (the box changes size as the page fills in).
+  const touched = useRef(false);
 
   const byId = useMemo(() => new Map<string, MapNode>(map.nodes.map((n) => [n.id, n])), [map]);
-  const layout = useMemo(() => layoutMap(map.nodes, collapsed), [map, collapsed]);
+  const layout = useMemo(() => hubLayout(map.nodes, collapsed), [map, collapsed]);
   const colours = useMemo(() => teamColours(map.teams), [map]);
   const teamById = useMemo(() => new Map(map.teams.map((t) => [t.id, t])), [map]);
 
@@ -169,24 +189,29 @@ export function NetworkMapCanvas({
     return () => ro.disconnect();
   }, []);
 
-  const fit = useCallback(() => {
-    const k = Math.min(
-      MAX_ZOOM,
-      Math.max(MIN_ZOOM, Math.min(size.w / (layout.width + 160), size.h / (layout.height + 80))),
-    );
-    setView({ k, x: 60 * k + 20, y: 30 });
-  }, [size, layout]);
+  const fitView = useCallback(
+    (floor: number, ceiling: number): View => {
+      const w = layout.maxX - layout.minX + 40;
+      const h = layout.maxY - layout.minY + 40;
+      const k = Math.min(ceiling, Math.max(floor, Math.min(size.w / w, size.h / h)));
+      const cx = (layout.minX + layout.maxX) / 2;
+      const cy = (layout.minY + layout.maxY) / 2;
+      return { k, x: size.w / 2 - cx * k, y: size.h / 2 - cy * k };
+    },
+    [size, layout],
+  );
+
+  const fit = useCallback(() => setView(fitView(MIN_ZOOM, MAX_ZOOM)), [fitView]);
 
   useEffect(() => {
-    if (fitted.current || size.w < 100) return;
-    fitted.current = true;
-    // Start readable: fit the map's width (it scrolls down), never smaller
-    // than 60% so the names can still be read.
-    const k = Math.max(0.6, Math.min(1, (size.w - 40) / (layout.width + 160)));
-    setView({ k, x: 60 * k + 20, y: 30 });
-  }, [size, layout]);
+    if (touched.current || size.w < 100) return;
+    // Start with the whole map in view, but never so small the names
+    // can't be read.
+    setView(fitView(0.3, 1));
+  }, [size, fitView]);
 
   const zoomAt = useCallback((factor: number, px: number, py: number) => {
+    touched.current = true;
     setView((v) => {
       const k = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, v.k * factor));
       const f = k / v.k;
@@ -198,9 +223,10 @@ export function NetworkMapCanvas({
     (id: string, k?: number) => {
       const p = layout.pos.get(id);
       if (!p) return;
+      touched.current = true;
       setView((v) => {
         const kk = k ?? Math.max(v.k, 1);
-        return { k: kk, x: size.w / 2 - p.x * kk - 80, y: size.h / 2 - p.y * kk };
+        return { k: kk, x: size.w / 2 - p.x * kk, y: size.h / 2 - p.y * kk };
       });
     },
     [layout, size],
@@ -246,7 +272,10 @@ export function NetworkMapCanvas({
     const dx = e.clientX - d.px;
     const dy = e.clientY - d.py;
     if (Math.abs(dx) + Math.abs(dy) > 3) d.moved = true;
-    if (d.moved) setView((v) => ({ ...v, x: d.x + dx, y: d.y + dy }));
+    if (d.moved) {
+      touched.current = true;
+      setView((v) => ({ ...v, x: d.x + dx, y: d.y + dy }));
+    }
   }
   function onPointerUp() {
     const d = drag.current;
@@ -306,6 +335,7 @@ export function NetworkMapCanvas({
   const k = view.k;
   const showLabels = k >= 0.35;
   const showDetail = k >= 0.85;
+  const cloudBoxes = new Set(layout.clouds.filter((c) => !c.empty).map((c) => c.id));
 
   function opacityOf(id: string): number {
     if (focusSet && !focusSet.has(id)) return 0.18;
@@ -317,16 +347,16 @@ export function NetworkMapCanvas({
   const extraLinks: React.ReactNode[] = [];
   for (const n of map.nodes) {
     if (!n.parent || !visible.has(n.id) || !visible.has(n.parent)) continue;
+    // Inside a cloud the box shows who is on the network: no lines.
+    if (layout.inCloud.has(n.id)) continue;
     const a = pos.get(n.parent)!;
     const b = pos.get(n.id)!;
     const parentNode = byId.get(n.parent)!;
-    const fromX = a.x + (parentNode.type === "network" ? netWidth(parentNode) / 2 : 14);
-    const toX = b.x - (n.type === "network" ? netWidth(n) / 2 : 14);
     const down = (n.type === "device" && reach(n.id) === "down") || (parentNode.type === "device" && reach(parentNode.id) === "down");
     treeLinks.push(
       <path
         key={`t-${n.id}`}
-        d={curve(fromX, a.y, toX, b.y)}
+        d={linkPath(parentNode, a, n, b)}
         fill="none"
         stroke={down ? "var(--destructive)" : "var(--comp-line-strong)"}
         strokeWidth={1.4}
@@ -340,17 +370,10 @@ export function NetworkMapCanvas({
     if (!visible.has(l.device) || !visible.has(l.network)) continue;
     const d = pos.get(l.device)!;
     const net = pos.get(l.network)!;
-    const nn = byId.get(l.network) as MapNetworkNode;
-    const left = d.x < net.x;
     extraLinks.push(
       <path
         key={`x-${l.device}-${l.network}`}
-        d={curve(
-          d.x + (left ? 14 : -14),
-          d.y,
-          net.x + (left ? -netWidth(nn) / 2 : netWidth(nn) / 2),
-          net.y,
-        )}
+        d={linkPath(byId.get(l.device)!, d, byId.get(l.network)!, net)}
         fill="none"
         stroke={l.kind === "mgmt" ? "var(--comp-telemetry)" : "var(--comp-text-faint)"}
         strokeWidth={1}
@@ -373,6 +396,8 @@ export function NetworkMapCanvas({
       onPointerLeave: () => setHover((h) => (h?.id === n.id ? null : h)),
       onClick: (e: React.MouseEvent) => {
         e.stopPropagation();
+        // Opening the details panel narrows the map: don't jump the view.
+        touched.current = true;
         setMenu(null);
         setSelected(n.id);
       },
@@ -422,7 +447,7 @@ export function NetworkMapCanvas({
                 {n.inside_of ? "inside" : n.name}
               </text>
             )}
-            {showDetail && (n.label || n.vlan) && (
+            {showDetail && (n.label || n.vlan) && !cloudBoxes.has(n.id) && (
               <text x={0} y={22} textAnchor="middle" fontSize={9} fill="var(--comp-text-dim)">
                 {[n.vlan ? `VLAN ${n.vlan}` : null, n.label].filter(Boolean).join(" · ")}
               </text>
@@ -481,8 +506,9 @@ export function NetworkMapCanvas({
         )}
         {showLabels && (
           <text
-            x={19}
-            y={showDetail ? 0 : 4}
+            x={0}
+            y={-19}
+            textAnchor="middle"
             fontSize={12}
             fill="var(--comp-text)"
             textDecoration={n.status === "retired" ? "line-through" : undefined}
@@ -491,7 +517,7 @@ export function NetworkMapCanvas({
           </text>
         )}
         {showDetail && (
-          <text x={19} y={12} fontSize={9.5} fontFamily="var(--font-comp-mono), monospace" fill="var(--comp-text-dim)">
+          <text x={0} y={25} textAnchor="middle" fontSize={9.5} fontFamily="var(--font-comp-mono), monospace" fill="var(--comp-text-dim)">
             {[
               n.mgmt_address,
               live?.reach === "up" && live.ms != null ? `${Math.round(live.ms)} ms` : null,
@@ -505,6 +531,39 @@ export function NetworkMapCanvas({
     );
   }
 
+  // Cloud boxes go over the lines (a line to a far cloud slips behind the
+  // near ones) and under the nodes.
+  const cloudEls = layout.clouds.filter((c) => !c.empty).map((c) => {
+    const net = byId.get(c.id);
+    const label = net?.type === "network" ? [net.label, net.vlan ? `VLAN ${net.vlan}` : null].filter(Boolean).join(" · ") : "";
+    return (
+      <g key={`c-${c.id}`} opacity={opacityOf(c.id)}>
+        <rect
+          x={c.x}
+          y={c.y}
+          width={c.w}
+          height={c.h}
+          rx={18}
+          fill="var(--comp-panel)"
+          stroke="var(--comp-line-strong)"
+          strokeDasharray="6 4"
+        />
+        {showLabels && label && (
+          <text
+            x={c.x + 14}
+            y={c.above ? c.y + 16 : c.y + c.h - 8}
+            fontSize={11}
+            fontWeight={600}
+            letterSpacing={1}
+            fill="var(--comp-text-dim)"
+          >
+            {label.toUpperCase()}
+          </text>
+        )}
+      </g>
+    );
+  });
+
   const islandHeads = layout.islandTops.slice(1).map((t) => {
     const root = byId.get(t.root);
     const p = pos.get(t.root);
@@ -512,7 +571,7 @@ export function NetworkMapCanvas({
     const what =
       root.type === "network" && root.mgmt ? "Management network" : "Not joined to the core in the inventory";
     return (
-      <text key={`h-${t.root}`} x={-40} y={p.y - 24} fontSize={11} fill="var(--comp-text-faint)">
+      <text key={`h-${t.root}`} x={p.x - 40} y={p.y - 42} fontSize={11} fill="var(--comp-text-faint)">
         {what}
       </text>
     );
@@ -608,6 +667,7 @@ export function NetworkMapCanvas({
               {islandHeads}
               {extraLinks}
               {treeLinks}
+              {cloudEls}
               {nodeEls}
             </g>
           </svg>
