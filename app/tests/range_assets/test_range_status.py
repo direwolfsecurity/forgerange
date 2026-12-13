@@ -161,3 +161,19 @@ def test_tcp_connect_and_ping_against_this_machine():
     except PermissionError:
         pytest.skip("ping sockets are not allowed here")
     assert ms is not None
+
+
+def test_backup_server_403_says_why(monkeypatch):
+    monkeypatch.setattr(settings, "OXIDIZED_URL", "http://oxi.example")
+    monkeypatch.setattr(settings, "OXIDIZED_TOKEN", "oxi_test")
+
+    # Its nginx turns this address away: plain text, not JSON.
+    monkeypatch.setattr(range_status.httpx, "get",
+                        lambda url, **kw: httpx.Response(403, text="403: your address (10.0.0.8) may not use this server."))
+    error = range_status.oxidized_status()["error"]
+    assert "does not let this address in" in error and "WHITECELL" in error
+
+    # Its API refuses the token's scope: JSON with the reason.
+    monkeypatch.setattr(range_status.httpx, "get",
+                        lambda url, **kw: httpx.Response(403, json={"error": "token forgerange has scope read; this needs config"}))
+    assert "has scope read" in range_status.oxidized_status()["error"]
