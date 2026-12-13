@@ -111,6 +111,17 @@ def play(pack_id: UUID, body: RunStartIn, db: Session = Depends(get_db), user=De
     return run_view(db, run)
 
 
+@router.get("/labs/{pack_id}/my-runs", response_model=list[RunOut])
+def my_runs(pack_id: UUID, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """The student's own finished runs of this lab that got going, newest first (at most 20):
+    their results page. Never anyone else's."""
+    runs = (db.query(PracticeRun)
+            .filter(PracticeRun.user_id == user.id, PracticeRun.content_pack_id == pack_id,
+                    PracticeRun.state.in_(("stopped", "error")), PracticeRun.ready_at.isnot(None))
+            .order_by(PracticeRun.created_at.desc()).limit(20).all())
+    return [run_view(db, run) for run in runs]
+
+
 @router.get("/runs/current", response_model=Optional[RunOut])
 def current_run(db: Session = Depends(get_db), user=Depends(get_current_user)):
     """The student's lab that is not over yet, or null."""

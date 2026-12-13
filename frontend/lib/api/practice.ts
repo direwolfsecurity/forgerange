@@ -126,6 +126,8 @@ export const practiceApi = {
     get<PracticeLabDetail>(`/api/practice/labs/${labId}?level=${level}`),
   playPracticeLab: (labId: string, level: number) =>
     post<{ level: number }, PracticeRun>(`/api/practice/labs/${labId}/runs`, { level }),
+  /** The student's own finished runs of this lab, newest first: their results. */
+  getMyPracticeRuns: (labId: string) => get<PracticeRun[]>(`/api/practice/labs/${labId}/my-runs`),
   getCurrentPracticeRun: () => get<PracticeRun | null>("/api/practice/runs/current"),
   getPracticeRun: (runId: string) => get<PracticeRun>(`/api/practice/runs/${runId}`),
   extendPracticeRun: (runId: string) => post<undefined, PracticeRun>(`/api/practice/runs/${runId}/extend`, undefined),
