@@ -603,12 +603,17 @@ export function NetworkMapCanvas({
     );
   });
 
-  const islandHeads = layout.islandTops.slice(1).map((t) => {
+  // One heading per group of loose parts, not one per part.
+  const islandHeads = layout.islandTops.slice(1).map((t, i, all) => {
     const root = byId.get(t.root);
     const p = pos.get(t.root);
     if (!root || !p) return null;
-    const what =
-      root.type === "network" && root.mgmt ? "Management network" : "Not joined to the core in the inventory";
+    const kindOf = (id: string) => {
+      const n = byId.get(id);
+      return n?.type === "network" && n.mgmt ? "Management networks" : "Not joined to the core in the inventory";
+    };
+    const what = kindOf(t.root);
+    if (i > 0 && kindOf(all[i - 1].root) === what) return null;
     return (
       <text key={`h-${t.root}`} x={p.x - 40} y={p.y - 42} fontSize={11} fill="var(--comp-text-faint)">
         {what}

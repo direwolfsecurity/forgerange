@@ -395,9 +395,20 @@ export function hubLayout(nodes: MapNode[], collapsed: Set<string>): HubLayout {
   if (roots.length > 1) maxY = rowBottom;
   cursor = maxY + HUB_ROW;
 
-  // Anything never reached (should not happen): park it at the end.
+  // Anything never reached (should not happen): park it at the end. Nodes
+  // inside a folded network are hidden on purpose, not lost: skip them.
+  function folded(id: string): boolean {
+    let up = byId.get(id)?.parent ?? null;
+    const seen = new Set<string>();
+    while (up && !seen.has(up)) {
+      if (collapsed.has(up)) return true;
+      seen.add(up);
+      up = byId.get(up)?.parent ?? null;
+    }
+    return false;
+  }
   for (const n of nodes) {
-    if (!pos.has(n.id)) {
+    if (!pos.has(n.id) && !folded(n.id)) {
       pos.set(n.id, { x: minX + 40, y: cursor });
       visible.add(n.id);
       cursor += HUB_ROW;
