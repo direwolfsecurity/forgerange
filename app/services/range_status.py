@@ -116,6 +116,20 @@ def probe(address: str) -> dict:
 
 # ------------------------------------------------------------ backed up?
 
+def _refused_why(reply) -> str:
+    """A 403 from the backup server: a token with too small a scope (JSON from its API),
+    or this server's address is not on its allow list (plain text or HTML from its nginx)."""
+    try:
+        body = reply.json()
+    except ValueError:
+        body = None
+    detail = body.get("error") if isinstance(body, dict) else None
+    if detail:
+        return f"the backup server refused the request: {detail}"
+    return ("the backup server does not let this address in (403). It only allows WHITECELL: "
+            "set FORGERANGE_OXIDIZED_URL to its WHITECELL address, http://172.16.12.50")
+
+
 def oxidized_status() -> dict:
     """Oxidized's /v1/status, or why it could not be read."""
     url = (settings.OXIDIZED_URL or "").rstrip("/")
@@ -132,6 +146,8 @@ def oxidized_status() -> dict:
         return {"configured": True, "error": "the backup server is not answering", "data": None}
     if reply.status_code == 401:
         return {"configured": True, "error": "the backup server refused the token", "data": None}
+    if reply.status_code == 403:
+        return {"configured": True, "error": _refused_why(reply), "data": None}
     if reply.status_code != 200:
         return {"configured": True, "error": f"the backup server answered {reply.status_code}", "data": None}
     try:
