@@ -32,7 +32,9 @@ import type {
   RangeStatus,
 } from "@/lib/api/rangeAssets";
 
-import { ancestors, hexPath, hubLayout, netWidth, teamColours } from "./layout";
+import { ancestors, hexPath, hubLayout, netWidth, teamColours, withoutZones } from "./layout";
+import { ASSET_ZONES } from "@/lib/api/rangeAssets";
+import { ZONE_LABEL } from "@/app/(authed)/admin/range/_components/labels";
 import { DetailsPanel, HoverCard, TeamMenu } from "./MapPanels";
 
 const KIND_ICON: Record<string, LucideIcon> = {
@@ -48,6 +50,7 @@ const KIND_ICON: Record<string, LucideIcon> = {
 };
 
 const MIN_ZOOM = 0.15;
+const ZONES_KEY = "forgerange.map.hiddenZones";
 const MAX_ZOOM = 3;
 
 interface View {
@@ -119,6 +122,17 @@ export function NetworkMapCanvas({
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [teamFocus, setTeamFocus] = useState<string | null>(null);
   const [showMgmt, setShowMgmt] = useState(false);
+  // Areas switched off (the Area list of the inventory). Remembered in
+  // this browser so the map comes back the way it was left.
+  const [hiddenZones, setHiddenZones] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(ZONES_KEY) ?? "[]") as string[];
+      if (saved.length) setHiddenZones(new Set(saved));
+    } catch {
+      // Nothing saved, or storage blocked: show every area.
+    }
+  }, []);
   const [search, setSearch] = useState("");
   const [searchMiss, setSearchMiss] = useState(false);
   const drag = useRef<{ px: number; py: number; x: number; y: number; moved: boolean } | null>(null);
@@ -127,7 +141,30 @@ export function NetworkMapCanvas({
   const touched = useRef(false);
 
   const byId = useMemo(() => new Map<string, MapNode>(map.nodes.map((n) => [n.id, n])), [map]);
-  const layout = useMemo(() => hubLayout(map.nodes, collapsed), [map, collapsed]);
+  const shownNodes = useMemo(
+    () => withoutZones(map.nodes, hiddenZones, map.root),
+    [map, hiddenZones],
+  );
+  const layout = useMemo(() => hubLayout(shownNodes, collapsed), [shownNodes, collapsed]);
+  const zoneCounts = useMemo(() => {
+    const out = new Map<string, number>();
+    for (const n of map.nodes) if (n.type === "device") out.set(n.zone, (out.get(n.zone) ?? 0) + 1);
+    return out;
+  }, [map]);
+
+  function toggleZone(zone: string) {
+    setHiddenZones((old) => {
+      const next = new Set(old);
+      if (next.has(zone)) next.delete(zone);
+      else next.add(zone);
+      try {
+        window.localStorage.setItem(ZONES_KEY, JSON.stringify([...next]));
+      } catch {
+        // Storage blocked: the toggle still works for this visit.
+      }
+      return next;
+    });
+  }
   const colours = useMemo(() => teamColours(map.teams), [map]);
   const teamById = useMemo(() => new Map(map.teams.map((t) => [t.id, t])), [map]);
 
@@ -319,6 +356,8 @@ export function NetworkMapCanvas({
       return;
     }
     setSearchMiss(false);
+    // A device in a switched-off area: switch the area back on.
+    if (hit.type === "device" && hiddenZones.has(hit.zone)) toggleZone(hit.zone);
     // Open any folded network on the way, then go there.
     const ups = ancestors(hit.id, byId);
     setCollapsed((old) => {
@@ -345,7 +384,7 @@ export function NetworkMapCanvas({
 
   const treeLinks: React.ReactNode[] = [];
   const extraLinks: React.ReactNode[] = [];
-  for (const n of map.nodes) {
+  for (const n of shownNodes) {
     if (!n.parent || !visible.has(n.id) || !visible.has(n.parent)) continue;
     // Inside a cloud the box shows who is on the network: no lines.
     if (layout.inCloud.has(n.id)) continue;
@@ -627,6 +666,26 @@ export function NetworkMapCanvas({
             <input type="checkbox" checked={showMgmt} onChange={(e) => setShowMgmt(e.target.checked)} />
             Management links
           </label>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-comp-text-faint">Show:</span>
+          {ASSET_ZONES.map((z) => {
+            const count = zoneCounts.get(z) ?? 0;
+            const on = !hiddenZones.has(z);
+            return (
+              <label
+                key={z}
+                className={`flex items-center gap-1 rounded-md border px-2 py-0.5 ${on ? "border-comp-line-strong text-comp-text" : "border-comp-line text-comp-text-faint"} ${count ? "cursor-pointer" : "opacity-50"}`}
+                title={z === "core" ? "The core switch always stays: it is the middle of the map" : undefined}
+              >
+                <input type="checkbox" checked={on} disabled={!count} onChange={() => toggleZone(z)} />
+                {ZONE_LABEL[z]}
+                <span className="text-comp-text-faint">{count}</span>
+              </label>
+            );
+          })}
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-sm">
           {map.teams.length > 0 && (
             <div className="flex flex-wrap items-center gap-1">
               <span className="text-comp-text-faint">Team:</span>

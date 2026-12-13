@@ -144,7 +144,7 @@ export function TeamEquipment({ teamId, canWrite }: { teamId: string; canWrite: 
           <div className="space-y-3 py-2 text-sm">
             <label className="flex items-center gap-2 text-muted-foreground">
               <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} />
-              Show every device, not only seat firewalls
+              Show every device, not only blue firewalls
             </label>
             <ul className="divide-y rounded-md border">
               {shown.map((e) => {

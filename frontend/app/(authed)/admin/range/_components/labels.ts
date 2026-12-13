@@ -5,7 +5,7 @@ export const ZONE_LABEL: Record<AssetZone, string> = {
   grey: "Grey cell (the fake internet)",
   white: "White cell (control)",
   red: "Red cell",
-  seat: "Seat firewalls",
+  seat: "Blue firewalls",
   targets: "Targets",
   city: "Cyber City",
   infrastructure: "Infrastructure",

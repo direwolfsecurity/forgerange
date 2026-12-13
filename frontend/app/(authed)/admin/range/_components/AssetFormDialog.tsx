@@ -243,7 +243,7 @@ export function AssetFormDialog({
             {field("platform", "Model / OS", "Example: Catalyst 3750v2-48PS, Ubuntu 24.04 LXC.")}
             {field("host", "Runs on", "pve5, physical, a Pi…")}
             {field("mgmt_address", "Management IP", "Where you SSH or browse to manage it.", true)}
-            {field("seat_network", "Seat network", "Seat firewalls only. Example: 192.168.101.0/24.", true)}
+            {field("seat_network", "Seat network", "Blue firewalls only. Example: 192.168.101.0/24.", true)}
             {field("login_user", "Login username", "The username only.", true)}
             {field("ssh_alias", "SSH alias", "The Host name in ~/.ssh/config.", true)}
           </div>
