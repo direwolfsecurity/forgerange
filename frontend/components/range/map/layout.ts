@@ -411,3 +411,41 @@ export function hubLayout(nodes: MapNode[], collapsed: Set<string>): HubLayout {
     clouds, inCloud, side, minX, minY, maxX, maxY,
   };
 }
+
+// ---------------------------------------------------------------- area filter
+
+/** The map with the devices of some areas (zones) taken off. Anything that
+ * was behind a hidden device hangs off the nearest shown node above it, a
+ * network that only held hidden devices goes too, and the root (the core)
+ * always stays so the map keeps its middle. Pure. */
+export function withoutZones(nodes: MapNode[], hidden: Set<string>, keep: string | null): MapNode[] {
+  if (hidden.size === 0) return nodes;
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const gone = new Set<string>();
+  for (const n of nodes) {
+    if (n.type === "device" && hidden.has(n.zone) && n.id !== keep) gone.add(n.id);
+  }
+  // Networks: drop one when it had devices and every one of them is gone.
+  const kids = childrenMap(nodes);
+  function hasShown(id: string): boolean {
+    return (kids.get(id) ?? []).some((k) => {
+      const n = byId.get(k)!;
+      if (n.type === "device") return !gone.has(k) || hasShown(k);
+      return hasShown(k) || !hadDevices(k);
+    });
+  }
+  function hadDevices(id: string): boolean {
+    return (kids.get(id) ?? []).length > 0;
+  }
+  for (const n of nodes) {
+    if (n.type === "network" && hadDevices(n.id) && !hasShown(n.id)) gone.add(n.id);
+  }
+  const out: MapNode[] = [];
+  for (const n of nodes) {
+    if (gone.has(n.id)) continue;
+    let parent = n.parent;
+    while (parent && gone.has(parent)) parent = byId.get(parent)?.parent ?? null;
+    out.push(parent === n.parent ? n : { ...n, parent });
+  }
+  return out;
+}
