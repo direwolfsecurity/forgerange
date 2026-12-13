@@ -33,6 +33,7 @@ from app.schemas.range_asset import (
     RangeAssetOut,
     RangeAssetUpdate,
 )
+from app.services import range_feed
 from app.services.range_assets_csv import COLUMNS, parse_csv, to_csv
 
 router = APIRouter(prefix="/api/range/assets", tags=["Range"])
@@ -41,6 +42,11 @@ router = APIRouter(prefix="/api/range/assets", tags=["Range"])
 def _platform_admin(user=Depends(get_current_user)):
     assert_platform_admin(user)
     return user
+
+
+def _send_soon(user) -> None:
+    """The device list changed: the backup server and rangeplay get it in a few seconds."""
+    range_feed.send_soon(getattr(user, "username", None) or "forgerange")
 
 
 def _natural_key(name: str) -> list:
@@ -235,12 +241,13 @@ def import_csv(
         now = datetime.now(timezone.utc)
         for current, values in changes:
             if current is None:
-                db.add(RangeAsset(**values))
+                db.add(RangeAsset(**values, added_by="import"))
             else:
                 for k, v in values.items():
                     setattr(current, k, v)
                 current.updated_at = now
         db.commit()
+        _send_soon(_user)
 
     return RangeAssetImportOut(
         applied=apply,
@@ -259,11 +266,12 @@ def create_asset(
 ):
     values = _column_values(body.model_dump())
     _check_address_clash(db, None, values)
-    asset = RangeAsset(**values)
+    asset = RangeAsset(**values, added_by="hand")
     db.add(asset)
     _flush_or_409(db, body.name)
     db.commit()
     db.refresh(asset)
+    _send_soon(_user)
     return asset
 
 
@@ -293,6 +301,7 @@ def update_asset(
     _flush_or_409(db, changes.get("name"))
     db.commit()
     db.refresh(asset)
+    _send_soon(_user)
     return asset
 
 
@@ -303,4 +312,5 @@ def delete_asset(
     asset = _get_or_404(db, asset_id)
     db.delete(asset)
     db.commit()
+    _send_soon(_user)
     return Response(status_code=204)

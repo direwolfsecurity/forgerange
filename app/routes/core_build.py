@@ -27,6 +27,8 @@ import requests
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from app.services import range_feed
+from app.services.range_autoadd import record_core_box, record_core_host
 from app.config import settings
 from app.core.policies import assert_platform_admin
 from app.core.security import get_current_user
@@ -194,6 +196,37 @@ def run_build(job: BuildJob, body: BuildIn, host: str, session_factory=None) -> 
                 pass
         job.finished_at = datetime.now(timezone.utc)
         _log_build(job, session_factory)
+        _record_assets(job, session_factory)
+
+
+def _record_assets(job: BuildJob, session_factory) -> None:
+    """Put the boxes the build made in the Range inventory (and the host they
+    run on). A real build only: test mode changes nothing, so it adds nothing.
+    Status: verified when every check passed, built when some failed,
+    building when the build stopped part way. Never stops anything."""
+    p = job.progress
+    if p.test_mode or not (job.go or job.follow_only) or not p.assets:
+        return
+    if job.state == "done" and p.checks_failed == 0:
+        status = "verified"
+    elif job.state == "done":
+        status = "built"
+    else:
+        status = "building"
+    try:
+        with session_factory() as db:
+            record_core_host(db, job.ip)
+            added = 0
+            for box in p.assets:
+                _, created = record_core_box(db, host=job.ip, box=box, status=status)
+                added += int(created)
+            db.commit()
+        with JOBS_LOCK:
+            p.lines.append(f"Range inventory: {len(p.assets)} box(es) recorded ({added} new), status {status}")
+        range_feed.send_soon("core-build")
+    except Exception as e:  # noqa: BLE001
+        with JOBS_LOCK:
+            p.lines.append(f"Range inventory: could not record the boxes ({e.__class__.__name__})")
 
 
 def _log_build(job: BuildJob, session_factory) -> None:
