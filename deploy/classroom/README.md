@@ -162,7 +162,7 @@ Backups come from the Oxidized server's API (`range` repo, `assets/white/oxidize
 server, make a read-only token:
 
 ```bash
-sudo bash install.sh --token forgerange read     # shown once
+sudo bash install.sh --token forgerange control  # shown once; control = it may send the device list and run rangeplay
 ```
 
 Then on this server add two lines to `/opt/forgerange/.env` and restart the backend:

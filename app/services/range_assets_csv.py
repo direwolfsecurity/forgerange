@@ -22,7 +22,8 @@ from app.schemas.range_asset import RangeAssetCreate
 COLUMNS: list[str] = [
     "name", "kind", "zone", "role", "platform", "mgmt_address", "addresses",
     "seat_network", "host", "login_user", "ssh_alias", "build_guide",
-    "status", "oxidized_name", "check_name", "greyctl_name", "notes",
+    "status", "oxidized_name", "oxidized_model", "oxidized_group", "ssh_port",
+    "check_name", "greyctl_name", "notes",
 ]
 REQUIRED: set[str] = {"name", "kind", "zone"}
 

@@ -52,6 +52,7 @@ from app.routes.sensors import router as sensors_write_router
 from app.routes.read.dimensions import router as read_dimensions_router
 from app.routes.range_assets import router as range_assets_router
 from app.routes.range_status import router as range_status_router
+from app.routes.range_tools import router as range_tools_router
 from app.routes.classes import router as classes_router
 from app.routes.framework_catalogs import router as framework_catalogs_router
 from app.routes.learn import router as learn_router
@@ -146,6 +147,7 @@ app.include_router(authoring_frameworks_router)
 app.include_router(read_frameworks.router)
 app.include_router(range_assets_router)
 app.include_router(range_status_router)
+app.include_router(range_tools_router)
 app.include_router(classes_router)
 app.include_router(framework_catalogs_router)
 app.include_router(learn_router)

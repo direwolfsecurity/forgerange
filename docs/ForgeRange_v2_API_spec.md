@@ -182,6 +182,20 @@ password or hash is refused. Migration `015_range_assets.sql`.
   Read-only: a ping or a TCP connect, never a login. Settings `FORGERANGE_OXIDIZED_URL` and
   `FORGERANGE_OXIDIZED_TOKEN` (scope `read`); unset means no backup column.
 
+* GET/POST `/api/range/sync` — the inventory is the one device list. GET: what would be sent to the backup
+  server (`devices` for Oxidized: those with `oxidized_name` + `oxidized_model` + `mgmt_address` and status
+  building/built/verified; `teams` as team/seat rows for rangeplay; `left_out` with why), `last_send`, and
+  `server` (oxidized-api `GET /v1/inventory`). POST sends now. It is also sent on its own a few seconds after
+  any change to an asset, a team's equipment, or a team's name. Needs the token's `control` scope.
+* GET `/api/range/ansible`, GET/POST `/api/range/ansible/runs`, GET `/api/range/ansible/runs/{id}?offset=N` —
+  rangeplay on the backup server (oxidized-api `/v1/ansible`). POST body `{action: run|lines|show, limit,
+  playbook, vars{dw_*}, lines[], parents, command, go}`; a dry run unless `go`. Admin log `range.ansible`.
+* Assets now carry `oxidized_model`, `oxidized_group`, `ssh_port`, and (read-only) `added_by`
+  (`hand`, `import`, `core_build`, `proxmox_server`, `practice_setup`, `backup_server`) and `added_ref`.
+  ForgeRange adds what it builds: Proxmox servers, practice servers, the backup server, and every grey core
+  box (`@@asset` lines from build-core.sh). The page has no CSV import any more (export stays; the
+  `POST /api/range/assets/import` endpoint stays for scripts).
+
 * GET `/api/range/map` — the network map, worked out from the addresses (no drawing by hand):
   `nodes` (networks and devices, each with its `parent` in the layout tree, `depth`, `island`),
   `links` (device to network, `kind` `data` or `mgmt`, `tree`), `teams` (name, colour, member

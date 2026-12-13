@@ -6,6 +6,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.services import range_feed
+from app.services.range_autoadd import record_proxmox_server
 from app.db import get_db
 from app.models import ProxmoxNode
 from app.schemas.proxmox import (
@@ -122,10 +124,14 @@ def create_node(data: ProxmoxNodeCreate, db: Session = Depends(get_db), user=Dep
     )
 
     db.add(node)
+    db.flush()
     log_admin(db, actor_id=getattr(user, "id", None), kind="server.add", server=node.name,
               target=node.ip_address, detail=f"Added as {ROLE_WORDS.get(role, role)}")
+    # Into the Range inventory too: ForgeRange keeps the one device list.
+    record_proxmox_server(db, node)
     db.commit()
     db.refresh(node)
+    range_feed.send_soon(getattr(user, "username", None) or "forgerange")
     return node
 
 

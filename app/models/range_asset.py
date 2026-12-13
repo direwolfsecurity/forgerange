@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Optional
 import uuid
 
-from sqlalchemy import DateTime, Text, func, text
+from sqlalchemy import DateTime, Integer, Text, func, text
 from sqlalchemy.dialects.postgresql import CIDR, INET, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -48,6 +48,17 @@ class RangeAsset(Base):
     oxidized_name: Mapped[Optional[str]] = mapped_column(Text)
     check_name: Mapped[Optional[str]] = mapped_column(Text)
     greyctl_name: Mapped[Optional[str]] = mapped_column(Text)
+
+    # What the backup server and rangeplay need (migration 031): Oxidized's
+    # model and group (the group picks the device login there), and the SSH port.
+    oxidized_model: Mapped[Optional[str]] = mapped_column(Text)
+    oxidized_group: Mapped[Optional[str]] = mapped_column(Text)
+    ssh_port: Mapped[Optional[int]] = mapped_column(Integer)
+
+    # Who added it: hand, import, or the ForgeRange build that made it
+    # (core_build, proxmox_server, practice_setup, backup_server), and which one.
+    added_by: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'hand'"))
+    added_ref: Mapped[Optional[str]] = mapped_column(Text)
 
     notes: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
 

@@ -47,6 +47,7 @@ STEPS = ("preflight", "create", "push", "roots", "resolver", "servers", "names",
 
 STORAGE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,63}$")
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+NAME_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$")
 MAX_LINES = 5000
 READ_CHUNK = 256 * 1024
 
@@ -90,6 +91,8 @@ class Progress:
     checks_failed: Optional[int] = None  # from "@@done checks=N"
     test_mode: bool = False             # "@@done test"
     exit_code: Optional[int] = None     # from "@@exit N"
+    # Boxes build-core.sh made or found ("@@asset NAME CTID IP NET"), for the Range inventory.
+    assets: list[dict] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -145,6 +148,11 @@ def read_marker(line: str, progress: Progress) -> bool:
                 progress.checks_failed = int(rest.split("=", 1)[1])
             except ValueError:
                 pass
+    elif words[0] == "asset" and len(words) >= 5:
+        box = {"name": words[1], "ctid": words[2], "ip": words[3], "net": words[4]}
+        if (NAME_OK.match(box["name"]) and box["ctid"].isdigit() and box["net"] in ("grey", "white")
+                and not any(a["ctid"] == box["ctid"] for a in progress.assets)):
+            progress.assets.append(box)
     elif words[0] == "exit" and len(words) > 1:
         try:
             progress.exit_code = int(words[1])

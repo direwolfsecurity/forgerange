@@ -23,6 +23,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.services.range_autoadd import record_backup_server, record_proxmox_server
 from app.core.policies import assert_platform_admin
 from app.core.security import fernet_decrypt, fernet_encrypt, get_current_user
 from app.db import SessionLocal, get_db
@@ -180,6 +181,8 @@ def run_setup(job: SetupJob, body: SetupIn, host: str, fingerprint: str, backup:
         result = PracticeServerSetup(api, options, say=say).run()
         with session_factory() as db:
             node = _save_node(db, body, host, fingerprint, result.node, result.token_secret)
+            # Into the Range inventory too: ForgeRange keeps the one device list.
+            record_proxmox_server(db, node, added_by="practice_setup")
             db.commit()
             node_id = str(node.id)
         say("Saved in ForgeRange as a practice server")
@@ -308,6 +311,7 @@ def put_backup_server(body: BackupServerIn, db: Session = Depends(get_db)):
         if secret:
             saved.secret_encrypted = fernet_encrypt(secret)
         saved.updated_at = datetime.now(timezone.utc)
+    record_backup_server(db, host)
     db.commit()
     return _backup_out(saved)
 
@@ -401,6 +405,7 @@ def connect_backup(body: BackupConnectIn, db: Session = Depends(get_db), user=De
     log_admin(db, actor_id=getattr(user, "id", None), kind="backup.connect", server=host,
               target=result.datastore, detail=f"Connected, datastore {result.datastore}"
               + (", new token" if result.secret else ""))
+    record_backup_server(db, host)
     db.commit()
     lines = list(result.lines)
     practice = db.query(ProxmoxNode).filter(ProxmoxNode.practice_labs.is_(True)).count()

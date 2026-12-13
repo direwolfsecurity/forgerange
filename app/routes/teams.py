@@ -13,6 +13,7 @@ import os
 import io
 from PIL import Image
 
+from app.services import range_feed
 from app.db import get_db
 from app.core.security import get_current_user
 from app.core.policies import (
@@ -161,6 +162,9 @@ def update_team(
 
     db.commit()
     db.refresh(team)
+    if data.name is not None:
+        # The name is rangeplay's team group: the backup server gets it again.
+        range_feed.send_soon(getattr(user, "username", None) or "forgerange")
     return team
 
 
@@ -182,4 +186,5 @@ def delete_team(
 
     db.delete(team)
     db.commit()
+    range_feed.send_soon(getattr(user, "username", None) or "forgerange")
     return None
