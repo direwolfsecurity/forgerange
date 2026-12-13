@@ -56,7 +56,7 @@ const EMPTY: FormState = {
 function addressesToText(list: AssetAddress[]): string {
   return list
     .map((a) =>
-      [a.address, a.vlan != null ? `vlan ${a.vlan}` : "", a.label ?? ""]
+      [a.prefix != null ? `${a.address}/${a.prefix}` : a.address, a.vlan != null ? `vlan ${a.vlan}` : "", a.label ?? ""]
         .filter(Boolean)
         .join(" ")
     )
@@ -259,7 +259,7 @@ export function AssetFormDialog({
               placeholder={"172.16.11.254 vlan 110 GREY\n172.16.12.254 vlan 120 WHITECELL"}
             />
             <p className="text-xs text-muted-foreground">
-              One per line: the address, then optionally <code>vlan N</code>, then a label.
+              One per line: the address (add <code>/30</code> for a small link; /24 is assumed), then optionally <code>vlan N</code>, then a label.
             </p>
           </div>
 

@@ -598,6 +598,17 @@ const ALL_NAV_ITEMS: NavItem[] = [
   route: () => "/admin/range",
 },
 {
+  id: "admin.range.map",
+  label: "Network Map",
+  icon: "waypoints",
+  group: "admin",
+  placement: "sidebar",
+  order: 56,
+  scope: "global",
+  requiredCapabilities: ["platform:admin"],
+  route: () => "/admin/range/map",
+},
+{
   id: "admin.events",
     planned: true,
   label: "Events",

@@ -16,7 +16,7 @@ def test_create_read_update_delete(client):
     assert res.status_code == 201, res.text
     asset = res.json()
     assert asset["mgmt_address"] == "192.0.2.254"
-    assert asset["addresses"][1] == {"address": "198.51.100.254", "vlan": 110, "label": "GREY"}
+    assert asset["addresses"][1] == {"address": "198.51.100.254", "prefix": None, "vlan": 110, "label": "GREY"}
 
     got = client.get(f"{BASE}/{asset['id']}").json()
     assert got["name"] == body["name"]

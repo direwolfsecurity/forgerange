@@ -81,3 +81,30 @@ Rules for that step, from the range design:
   HTTP wrapper) before ForgeRange can read it.
 - A status read must never fail the inventory page: an unreachable tool
   shows "unknown", not an error.
+
+## Network map (`/admin/range/map`)
+
+An interactive map of the range, drawn from this inventory: nobody draws
+it by hand. `GET /api/range/map` (`app/services/range_map.py`, pure)
+joins two devices when they have an address on the same IP network.
+
+- Addresses are /24 unless they say otherwise (`172.31.101.2/30`, or
+  `prefix` in JSON). Edges and team routers list every interface address,
+  so the tree reads core -> transit -> edge -> /30 link -> team router ->
+  company network -> Firepower -> inside -> team Proxmox.
+- A firewall's `seat_network` is its outside network. Anything else with a
+  `seat_network` sits behind that firewall ("inside").
+- Addresses labelled infrastructure / mgmt / management / oob, and
+  management addresses that are not also in `addresses`, make management
+  links. They are drawn only when asked for and never carry the layout.
+- Parts the core can't reach are drawn underneath, and `notes` says so,
+  as it does for a network with no router on it: the map doubles as a
+  check that the inventory is complete.
+- Live colours come from `GET /api/range/status` (cyan answering, red not
+  answering, dashed planned or not checked; no green, design rule). A
+  device behind one that is not answering is drawn faded.
+- Teams come from team equipment (`team_assets`); members are shown by
+  login name only. Right-click a node for its team; the team chips fade
+  everything except one team's gear.
+- Platform admins only (decided 2026-12-11): it shows management addresses
+  and what is down right now. A per-team student view can come later.
