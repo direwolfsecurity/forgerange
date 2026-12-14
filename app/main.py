@@ -64,6 +64,7 @@ from app.routes.practice_servers import router as practice_servers_router
 from app.routes.core_build import router as core_build_router
 from app.routes.operations import router as operations_router
 from app.routes.team_equipment import router as team_equipment_router
+from app.routes.self_register import router as self_register_router
 from app.routes.me import router as me_router
 from app.routes.roster import router as roster_router
 from app.routes.paths import router as paths_router
@@ -160,6 +161,7 @@ app.include_router(practice_servers_router)
 app.include_router(core_build_router)
 app.include_router(operations_router)
 app.include_router(team_equipment_router)
+app.include_router(self_register_router)
 app.include_router(me_router)
 app.include_router(roster_router)
 

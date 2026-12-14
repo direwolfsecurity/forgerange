@@ -33,6 +33,7 @@ import {
 
 import { UserPlus, MoreHorizontal } from "lucide-react";
 import { TeamEquipment } from "./_components/TeamEquipment";
+import { EnrollCodes } from "@/components/range/EnrollCodes";
 
 import type { Team, TeamMember, TeamRole, User } from "@/lib/types";
 
@@ -548,6 +549,7 @@ export default function TeamMembersPage() {
         </DialogContent>
       </Dialog>
       {teamId && <TeamEquipment teamId={teamId} canWrite={canWrite} />}
+      {teamId && <EnrollCodes teamId={teamId} canWrite={canWrite} />}
     </div>
   );
 }

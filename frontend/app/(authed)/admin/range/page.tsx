@@ -29,6 +29,7 @@ import Link from "next/link";
 
 import { AssetFormDialog } from "./_components/AssetFormDialog";
 import { BackupSyncPanel } from "./_components/BackupSync";
+import { EnrollCodes } from "@/components/range/EnrollCodes";
 import { LiveCell, LiveSummary } from "./_components/LiveStatus";
 import { KIND_LABEL, STATUS_CLASS, STATUS_LABEL, ZONE_LABEL } from "./_components/labels";
 
@@ -41,6 +42,7 @@ const ADDED_BY_WORDS: Partial<Record<RangeAsset["added_by"], string>> = {
   proxmox_server: "Added with Admin > Proxmox",
   practice_setup: "Added by practice server setup",
   backup_server: "Added with the backup server",
+  self_register: "Registered itself (dw-register)",
 };
 
 function matches(a: RangeAsset, needle: string): boolean {
@@ -289,6 +291,7 @@ export default function RangeInventoryPage() {
         />
       )}
       {assets.length > 0 && <BackupSyncPanel refreshKey={assets} />}
+      <EnrollCodes canWrite />
       {assets.length > 0 && <SshLinksHelp />}
 
       {loading && <p className="text-sm text-muted-foreground">Loading the inventory…</p>}

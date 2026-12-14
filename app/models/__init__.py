@@ -77,6 +77,7 @@ from .event_team import EventTeam
 # Range asset inventory (standalone, no relationships)
 from .range_asset import RangeAsset  # noqa: F401
 from .team_asset import TeamAsset  # noqa: F401
+from .self_register import AssetService, EnrollmentCode, TeamMarker  # noqa: F401
 from .school_class import SchoolClass, ClassMember  # noqa: F401
 from .framework_catalog import FrameworkItem, FrameworkLink, FrameworkSync  # noqa: F401
 from .learn import ContentPack, ContentPackFramework, LearnAttempt, LearnSource  # noqa: F401

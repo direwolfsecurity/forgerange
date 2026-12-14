@@ -10,6 +10,7 @@ import { proxmoxApi } from "./proxmox";
 import { infrastructureApi } from "./infrastructure";
 import { rangeAssetsApi, rangeMapApi, rangeStatusApi, rangeToolsApi } from "./rangeAssets";
 import { teamEquipmentApi } from "./teamEquipment";
+import { selfRegisterApi } from "./selfRegister";
 import { classesApi } from "./classes";
 import { frameworkCatalogsApi } from "./frameworkCatalogs";
 import { learnApi } from "./learn";
@@ -49,6 +50,7 @@ export const api = {
   ...rangeStatusApi,
   ...rangeMapApi,
   ...teamEquipmentApi,
+  ...selfRegisterApi,
   ...classesApi,
   ...frameworkCatalogsApi,
   ...learnApi,

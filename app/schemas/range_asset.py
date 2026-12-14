@@ -38,7 +38,10 @@ OXIDIZED_GROUP_RE = re.compile(r"^[a-z0-9_-]{1,30}$")
 
 # Who added a device (migration 031). Only "hand" and "import" come from people;
 # the rest are written by ForgeRange when it builds or adds something.
-AddedBy = Literal["hand", "import", "core_build", "proxmox_server", "practice_setup", "backup_server"]
+AddedBy = Literal[
+    "hand", "import", "core_build", "proxmox_server", "practice_setup", "backup_server",
+    "self_register",
+]
 
 # "password: x", "secret=x", "enable secret 5 $1$...", "token: x" and friends.
 SECRET_RE = re.compile(

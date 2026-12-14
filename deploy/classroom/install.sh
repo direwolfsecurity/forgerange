@@ -384,6 +384,18 @@ server {
         alias /etc/forgerange/trust/;
         index index.html;
     }
+    # dw-register (range packages direwolf-register, direwolf-redcell) on team
+    # servers and red Kali boxes also stays on plain HTTP: a fresh box may not
+    # trust the range root yet. The one-time code is the proof; POST only.
+    location = /api/enroll {
+        limit_except POST { deny all; }
+        client_max_body_size 16k;
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$remote_addr;
+        proxy_set_header X-Forwarded-Proto http;
+    }
     location / {
         return 301 https://\$host\$request_uri;
     }
