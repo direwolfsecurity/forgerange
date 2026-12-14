@@ -60,7 +60,8 @@ export interface RangeAsset {
 }
 
 export type AddedBy =
-  | "hand" | "import" | "core_build" | "proxmox_server" | "practice_setup" | "backup_server";
+  | "hand" | "import" | "core_build" | "proxmox_server" | "practice_setup" | "backup_server"
+  | "self_register";
 
 export type RangeAssetInput = Omit<
   RangeAsset, "id" | "created_at" | "updated_at" | "added_by" | "added_ref"

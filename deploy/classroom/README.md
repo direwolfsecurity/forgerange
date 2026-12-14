@@ -151,6 +151,26 @@ a `super_admin`. Add `--role instructor` for another teacher.
    (`range` repo, `assets/white/ansible/`). Then `sudo rangeplay hosts` shows the `team_` groups.
 5. Players see their team, teammates and devices under **My team**.
 
+### Servers that register themselves (dw-register)
+
+Team servers and red Kali boxes add themselves to the Range inventory with a
+range package from mirror.lab (range repo: `assets/grey/mirrors/packages`):
+
+1. On the team's page (Admin > Teams > the team), **Register a server** >
+   **New code**. Red Kali codes are on Admin > Range. The code is shown once.
+2. On the box: `sudo apt install direwolf-register` (Kali: `direwolf-redcell`),
+   then `sudo dw-register CODE`.
+3. The box appears on Range Inventory ("Registered itself"), on the team's
+   Equipment list, and in `GET /api/range/services` (team x service x address
+   + the team's marker) for the service checker.
+
+The box reaches ForgeRange through the **enrollment door**: plain HTTP on
+port 8090 (`--enroll-port`, 0 turns it off) that answers only
+`POST /api/enroll`. Point the range name `register.lab` at this server and
+open TCP 8090 from the team networks. No token or key is left on the box;
+to update its record, run `dw-register` again with a new code. Ten wrong
+codes from one address in ten minutes get "wait ten minutes".
+
 ### Live status on Range Inventory
 
 The **Live** column shows whether each device answers (a ping, or a connect to SSH, HTTPS, 8006 or 80 when ping
