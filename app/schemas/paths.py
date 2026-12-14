@@ -19,6 +19,14 @@ class PathRefOut(BaseModel):
     tried: bool = False
 
 
+class PathTaskOut(BaseModel):
+    """A build task inside a step (S1, N2, B1...), from the step's guide."""
+    id: str
+    title: str
+    done: bool = False                 # ticked by my team
+    done_at: Optional[datetime] = None
+
+
 class PathStepOut(BaseModel):
     id: str
     title: str
@@ -28,6 +36,7 @@ class PathStepOut(BaseModel):
     passed: bool = False               # signed off for my team (or me)
     passed_at: Optional[datetime] = None
     note: str = ""
+    tasks: list[PathTaskOut] = Field(default_factory=list)
 
 
 class PathGuideOut(BaseModel):
@@ -60,7 +69,9 @@ class PathDetailOut(PathSummaryOut):
     guides: list[PathGuideOut] = Field(default_factory=list)
     team_id: Optional[UUID] = None
     team_name: Optional[str] = None
-    next_step: Optional[str] = None    # the first step not passed yet
+    next_step: Optional[str] = None    # the step the teacher set, else the first not passed
+    current_step: Optional[str] = None # the step the teacher set my team to
+    seat: Optional[int] = None         # my team's company network (105 = 192.168.105.0/24)
     teacher: bool = False              # can see teacher notes and sign steps off
     doc_files: dict[str, str] = Field(default_factory=dict)  # doc file name -> step or guide id (for links)
 
@@ -69,6 +80,8 @@ class PathDocOut(BaseModel):
     id: str
     title: str
     markdown: str
+    seat: Optional[int] = None         # the company network filled into the text
+    team_name: Optional[str] = None
 
 
 class SignoffCellOut(BaseModel):
@@ -82,6 +95,12 @@ class PathTeamRowOut(BaseModel):
     name: str
     class_id: Optional[UUID] = None
     passed: list[SignoffCellOut] = Field(default_factory=list)
+    seat: Optional[int] = None         # set by the teacher
+    suggested_seat: Optional[int] = None   # from the team's equipment
+    seat_options: list[int] = Field(default_factory=list)
+    current_step: Optional[str] = None
+    tasks_done: int = 0                # of the current step's tasks
+    tasks_total: int = 0
 
 
 class PathTeamsOut(BaseModel):
@@ -94,6 +113,54 @@ class SignoffIn(BaseModel):
     team_id: UUID
     passed: bool
     note: str = Field(default="", max_length=300)
+
+
+class TaskTickIn(BaseModel):
+    team_id: UUID
+    step_id: str = Field(min_length=1, max_length=64)
+    task_id: str = Field(min_length=1, max_length=8)
+    done: bool
+
+
+class TeamStateIn(BaseModel):
+    """Only the fields sent change. seat null clears it (the suggestion from
+    the team's equipment is used again)."""
+    team_id: UUID
+    seat: Optional[int] = Field(default=None, ge=1, le=254)
+    current_step: Optional[str] = Field(default=None, max_length=64)
+
+
+class TeamStateAllIn(BaseModel):
+    current_step: str = Field(min_length=1, max_length=64)
+    class_id: Optional[UUID] = None
+
+
+class PathServiceOut(BaseModel):
+    """One service a team registered by passing a step."""
+    id: str                            # website, dns, mail...
+    title: str
+    address_template: str              # 192.168.{seat}.80
+    address: Optional[str] = None      # 192.168.105.80; None while the team has no company network
+    ports: list[str] = Field(default_factory=list)   # tcp/80, udp/53
+    source: str = "grey"               # grey: checked from the range; inside: from the team's Proxmox
+    ping: bool = True                  # level 1 applies (Tier 9 turns ping off)
+    step_id: str                       # the step that added it
+    changed_in: str                    # the step that last changed it
+    since: datetime                    # that step's sign-off: the service's round 0
+
+
+class PathServiceTeamOut(BaseModel):
+    team_id: UUID
+    name: str
+    class_id: Optional[UUID] = None
+    seat: Optional[int] = None
+    services: list[PathServiceOut] = Field(default_factory=list)
+
+
+class PathServicesOut(BaseModel):
+    path_key: str
+    version: str
+    teams: list[PathServiceTeamOut]
 
 
 class PathActiveIn(BaseModel):

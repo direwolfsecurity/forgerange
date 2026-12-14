@@ -18,9 +18,9 @@ from app.core.capabilities import has_capability, resolve_nav_capabilities
 from app.core.policies import assert_has_capability
 from app.core.security import get_current_user
 from app.db import get_db
-from app.models import Team, TeamMember
+from app.models import RangeAsset, Team, TeamAsset, TeamMember
 from app.models.learn import ContentPack, LearnAttempt
-from app.models.path import ContentPath, PathSignoff
+from app.models.path import ContentPath, PathSignoff, PathTaskTick, PathTeamState
 from app.models.practice import PracticeRun
 from app.schemas.paths import (
     PathActiveIn,
@@ -33,15 +33,23 @@ from app.schemas.paths import (
     PathRefOut,
     PathStepOut,
     PathSummaryOut,
+    PathServiceOut,
+    PathServicesOut,
+    PathServiceTeamOut,
+    PathTaskOut,
     PathTeamRowOut,
     PathTeamsOut,
     SignoffCellOut,
     SignoffIn,
+    TaskTickIn,
+    TeamStateAllIn,
+    TeamStateIn,
 )
 from app.services.learn import library
+from app.services.paths import progress
 from app.services.paths.docs import for_students
 from app.services.paths.reader import MAX_ARCHIVE_BYTES, PathArchiveError, read_paths
-from app.services.team_equipment import is_platform_admin
+from app.services.team_equipment import is_platform_admin, seat_of
 
 router = APIRouter(prefix="/api/paths", tags=["Paths"])
 
@@ -168,6 +176,70 @@ def _org_teams(db: Session, user) -> list[Team]:
     return query.order_by(Team.name.asc()).all()
 
 
+def _team_in_org(db: Session, team_id: UUID, user) -> Team:
+    team = db.get(Team, team_id)
+    if team is None or (not is_platform_admin(user) and team.org_id != getattr(user, "org_id", None)):
+        raise HTTPException(status_code=404, detail="No such team")
+    return team
+
+
+def _state(db: Session, path: ContentPath, team_id) -> PathTeamState | None:
+    return (db.query(PathTeamState)
+            .filter(PathTeamState.path_id == path.id, PathTeamState.team_id == team_id).one_or_none())
+
+
+def _seat_options(db: Session, team_id) -> list[int]:
+    """The seat networks of the team's devices (Teams page equipment)."""
+    assets = (db.query(RangeAsset).join(TeamAsset, TeamAsset.asset_id == RangeAsset.id)
+              .filter(TeamAsset.team_id == team_id).all())
+    return sorted({n for n in (seat_of(a) for a in assets) if n is not None})
+
+
+def _suggested_seat(db: Session, team_id) -> int | None:
+    """The team's company network when its equipment makes it plain: one seat,
+    or the one seat of several that has the team's router (rt-NNN)."""
+    options = _seat_options(db, team_id)
+    if len(options) == 1:
+        return options[0]
+    routers = (db.query(RangeAsset).join(TeamAsset, TeamAsset.asset_id == RangeAsset.id)
+               .filter(TeamAsset.team_id == team_id, RangeAsset.name.ilike("rt-%")).all())
+    router_seats = {n for n in (seat_of(a) for a in routers) if n is not None} & set(options)
+    return router_seats.pop() if len(router_seats) == 1 else None
+
+
+def _seat(db: Session, path: ContentPath, team: Team | None) -> int | None:
+    if team is None:
+        return None
+    state = _state(db, path, team.id)
+    if state is not None and state.seat is not None:
+        return state.seat
+    return _suggested_seat(db, team.id)
+
+
+def _ticks(db: Session, path: ContentPath, team_id) -> dict[str, dict[str, PathTaskTick]]:
+    """{step id: {task id: tick}} for one team."""
+    out: dict[str, dict[str, PathTaskTick]] = {}
+    for tick in db.query(PathTaskTick).filter(PathTaskTick.path_id == path.id, PathTaskTick.team_id == team_id):
+        out.setdefault(tick.step_id, {})[tick.task_id] = tick
+    return out
+
+
+def _step_tasks(path: ContentPath, step: dict) -> list[progress.Task]:
+    return progress.tasks_in((path.docs or {}).get(step.get("doc") or "", ""))
+
+
+def _is_member(db: Session, team_id, user) -> bool:
+    return db.query(TeamMember).filter(TeamMember.team_id == team_id,
+                                       TeamMember.user_id == getattr(user, "id", None)).first() is not None
+
+
+def _next_open(path: ContentPath, passed: set[str], after: str | None = None) -> str | None:
+    """The first step not passed (after `after`, if given)."""
+    ids = [s["id"] for s in path.steps or []]
+    start = ids.index(after) + 1 if after in ids else 0
+    return next((i for i in ids[start:] if i not in passed), None)
+
+
 # ------------------------------------------------------------ students and teachers
 
 @router.get("", response_model=list[PathSummaryOut])
@@ -190,14 +262,20 @@ def get_path(path_id: UUID, db: Session = Depends(get_db), user=Depends(get_curr
     teacher = _is_teacher(user)
     passed, team = _passed_for(db, path, user)
     learn, labs = _refs(db, path, user)
+    ticks = _ticks(db, path, team.id) if team else {}
+    state = _state(db, path, team.id) if team else None
     steps = []
     for step in path.steps or []:
         sign = passed.get(step["id"])
+        done = ticks.get(step["id"], {})
         steps.append(PathStepOut(
             id=step["id"], title=step["title"], phase=step.get("phase") or "",
             learn=[learn[k] for k in step.get("learn") or []],
             labs=[labs[k] for k in step.get("labs") or []],
             passed=sign is not None, passed_at=sign.signed_at if sign else None, note=sign.note if sign else "",
+            tasks=[PathTaskOut(id=t.id, title=t.title, done=t.id in done,
+                               done_at=done[t.id].done_at if t.id in done else None)
+                   for t in _step_tasks(path, step)],
         ))
     guides = _visible_guides(path, teacher)
     doc_files = {s["doc"]: s["id"] for s in path.steps or []}
@@ -209,22 +287,70 @@ def get_path(path_id: UUID, db: Session = Depends(get_db), user=Depends(get_curr
         step_list=steps,
         guides=[PathGuideOut(id=g["id"], title=g["title"], audience=g.get("audience", "everyone")) for g in guides],
         team_id=team.id if team else None, team_name=team.name if team else None,
-        next_step=next((s.id for s in steps if not s.passed), None),
+        next_step=(state.current_step if state and state.current_step else
+                   next((s.id for s in steps if not s.passed), None)),
+        current_step=state.current_step if state else None,
+        seat=_seat(db, path, team),
         teacher=teacher, doc_files=doc_files,
     )
 
 
 @router.get("/{path_id}/docs/{doc_id}", response_model=PathDocOut)
-def get_doc(path_id: UUID, doc_id: str, db: Session = Depends(get_db), user=Depends(get_current_user)):
-    """One step's or guide's Markdown ("intro" for the path's own)."""
+def get_doc(path_id: UUID, doc_id: str, team_id: UUID | None = None, db: Session = Depends(get_db),
+            user=Depends(get_current_user)):
+    """One step's or guide's Markdown ("intro" for the path's own), with the
+    reader's team's own addresses filled in. Teachers pass team_id to see a
+    team's copy."""
     path = _path_or_404(db, path_id, user)
     teacher = _is_teacher(user)
+    team = None
+    if team_id is not None and teacher:
+        team = _team_in_org(db, team_id, user)
+    elif path.unit == "team" and not teacher:
+        _, team = _passed_for(db, path, user)
+    seat = _seat(db, path, team)
+    name = team.name if team else None
+
+    def shaped(doc: str | None) -> str:
+        return progress.fill(_doc_text(path, doc, teacher), seat=seat, team_name=name)
+
     if doc_id == "intro" and path.intro_doc:
-        return PathDocOut(id="intro", title=path.title, markdown=_doc_text(path, path.intro_doc, teacher))
+        return PathDocOut(id="intro", title=path.title, markdown=shaped(path.intro_doc), seat=seat, team_name=name)
     for item in list(path.steps or []) + _visible_guides(path, teacher):
         if item["id"] == doc_id:
-            return PathDocOut(id=doc_id, title=item["title"], markdown=_doc_text(path, item["doc"], teacher))
+            return PathDocOut(id=doc_id, title=item["title"], markdown=shaped(item["doc"]), seat=seat,
+                              team_name=name)
     raise HTTPException(status_code=404, detail="No such step or guide")
+
+
+@router.put("/{path_id}/tasks", response_model=PathTaskOut)
+def tick_task(path_id: UUID, body: TaskTickIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Mark one build task (S1, N2...) done or not done for a team. Students
+    tick their own team's; teachers any team in their organization."""
+    path = _path_or_404(db, path_id, user)
+    if path.unit != "team":
+        raise HTTPException(status_code=422, detail="This path is not done in teams.")
+    team = _team_in_org(db, body.team_id, user)
+    if not _is_member(db, team.id, user):
+        _need(user, "teams:write")
+    step = next((s for s in path.steps or [] if s["id"] == body.step_id), None)
+    if step is None:
+        raise HTTPException(status_code=422, detail="That path has no such step.")
+    task = next((t for t in _step_tasks(path, step) if t.id == body.task_id), None)
+    if task is None:
+        raise HTTPException(status_code=422, detail="That step has no such task.")
+    row = (db.query(PathTaskTick).filter(PathTaskTick.path_id == path.id, PathTaskTick.team_id == team.id,
+                                         PathTaskTick.step_id == step["id"], PathTaskTick.task_id == task.id)
+           .one_or_none())
+    if body.done and row is None:
+        row = PathTaskTick(path_id=path.id, team_id=team.id, step_id=step["id"], task_id=task.id,
+                           done_by=getattr(user, "id", None), done_at=datetime.now(timezone.utc))
+        db.add(row)
+    elif not body.done and row is not None:
+        db.delete(row)
+        row = None
+    db.commit()
+    return PathTaskOut(id=task.id, title=task.title, done=row is not None, done_at=row.done_at if row else None)
 
 
 # ------------------------------------------------------------ teachers: sign-offs
@@ -240,14 +366,114 @@ def path_teams(path_id: UUID, class_id: UUID | None = None, db: Session = Depend
                                          PathSignoff.team_id.in_([t.id for t in teams])).all()
             if teams else [])
     order = {s["id"]: n for n, s in enumerate(path.steps or [])}
+    out = [_team_row(db, path, team, [r for r in rows if r.team_id == team.id], order) for team in teams]
+    return PathTeamsOut(steps=[PathGuideOut(id=s["id"], title=s["title"]) for s in path.steps or []], teams=out)
+
+
+def _team_row(db: Session, path: ContentPath, team: Team, rows: list[PathSignoff] | None = None,
+              order: dict[str, int] | None = None) -> PathTeamRowOut:
+    """One team's line on the teacher's grid: sign-offs, company network,
+    the step it is on and how many of that step's tasks it ticked."""
+    if order is None:
+        order = {s["id"]: n for n, s in enumerate(path.steps or [])}
+    if rows is None:
+        rows = list(_signoffs(db, path, team_id=team.id).values())
+    cells = sorted((r for r in rows if r.step_id in order), key=lambda r: order[r.step_id])
+    state = _state(db, path, team.id)
+    current = state.current_step if state and state.current_step else None
+    done = total = 0
+    if current:
+        step = next((s for s in path.steps or [] if s["id"] == current), None)
+        tasks = _step_tasks(path, step) if step else []
+        ticked = _ticks(db, path, team.id).get(current, {})
+        total = len(tasks)
+        done = sum(1 for t in tasks if t.id in ticked)
+    return PathTeamRowOut(
+        team_id=team.id, name=team.name, class_id=team.class_id,
+        passed=[SignoffCellOut(step_id=r.step_id, signed_at=r.signed_at, note=r.note or "") for r in cells],
+        seat=state.seat if state else None, suggested_seat=_suggested_seat(db, team.id),
+        seat_options=_seat_options(db, team.id), current_step=current, tasks_done=done, tasks_total=total,
+    )
+
+
+@router.put("/{path_id}/team-state", response_model=PathTeamRowOut)
+def set_team_state(path_id: UUID, body: TeamStateIn, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Set a team's company network and/or the step it is working on. Only
+    the fields sent change; null clears one."""
+    _need(user, "teams:write")
+    path = _path_or_404(db, path_id, user)
+    team = _team_in_org(db, body.team_id, user)
+    sent = body.model_fields_set
+    if "current_step" in sent and body.current_step is not None and \
+            body.current_step not in {s["id"] for s in path.steps or []}:
+        raise HTTPException(status_code=422, detail="That path has no such step.")
+    state = _state(db, path, team.id)
+    if state is None:
+        state = PathTeamState(path_id=path.id, team_id=team.id)
+        db.add(state)
+    if "seat" in sent:
+        state.seat = body.seat
+    if "current_step" in sent:
+        state.current_step = body.current_step
+    state.updated_by = getattr(user, "id", None)
+    state.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    return _team_row(db, path, team)
+
+
+@router.put("/{path_id}/team-state/all", response_model=PathTeamsOut)
+def set_every_team(path_id: UUID, body: TeamStateAllIn, db: Session = Depends(get_db),
+                   user=Depends(get_current_user)):
+    """Put every team I can see (or one class's) on the same step. Teams with
+    no company network set get the one their equipment suggests."""
+    _need(user, "teams:write")
+    path = _path_or_404(db, path_id, user)
+    if body.current_step not in {s["id"] for s in path.steps or []}:
+        raise HTTPException(status_code=422, detail="That path has no such step.")
+    now = datetime.now(timezone.utc)
+    for team in _org_teams(db, user):
+        if body.class_id is not None and team.class_id != body.class_id:
+            continue
+        state = _state(db, path, team.id)
+        if state is None:
+            state = PathTeamState(path_id=path.id, team_id=team.id)
+            db.add(state)
+        if state.seat is None:
+            state.seat = _suggested_seat(db, team.id)
+        state.current_step = body.current_step
+        state.updated_by = getattr(user, "id", None)
+        state.updated_at = now
+    db.commit()
+    return path_teams(path_id, body.class_id, db, user)
+
+
+@router.get("/{path_id}/services", response_model=PathServicesOut)
+def path_services(path_id: UUID, class_id: UUID | None = None, db: Session = Depends(get_db),
+                  user=Depends(get_current_user)):
+    """For the service checker: every team x service x address its passed
+    steps registered, and since when. A step's sign-off is that service's
+    round 0: from then on it is scored. Teams with no company network list
+    their services with address null."""
+    _need(user, "teams:read")
+    path = _path_or_404(db, path_id, user)
+    teams = [t for t in _org_teams(db, user) if class_id is None or t.class_id == class_id]
     out = []
     for team in teams:
-        cells = sorted((r for r in rows if r.team_id == team.id and r.step_id in order),
-                       key=lambda r: order[r.step_id])
-        out.append(PathTeamRowOut(team_id=team.id, name=team.name, class_id=team.class_id,
-                                  passed=[SignoffCellOut(step_id=r.step_id, signed_at=r.signed_at, note=r.note or "")
-                                          for r in cells]))
-    return PathTeamsOut(steps=[PathGuideOut(id=s["id"], title=s["title"]) for s in path.steps or []], teams=out)
+        signs = _signoffs(db, path, team_id=team.id)
+        seat = _seat(db, path, team)
+        found = progress.services_after(path.steps or [], set(signs))
+        services = [
+            PathServiceOut(
+                id=sid, title=reg.service.get("title") or sid, address_template=reg.service["address"],
+                address=progress.address(reg.service["address"], seat), ports=list(reg.service.get("ports") or []),
+                source=reg.service.get("from", "grey"), ping=bool(reg.service.get("ping", True)),
+                step_id=reg.first_step, changed_in=reg.last_step, since=signs[reg.first_step].signed_at,
+            )
+            for sid, reg in found.items()
+        ]
+        out.append(PathServiceTeamOut(team_id=team.id, name=team.name, class_id=team.class_id, seat=seat,
+                                      services=services))
+    return PathServicesOut(path_key=path.path_key, version=path.version, teams=out)
 
 
 @router.put("/{path_id}/signoffs", response_model=PathTeamRowOut)
@@ -271,12 +497,16 @@ def set_signoff(path_id: UUID, body: SignoffIn, db: Session = Depends(get_db), u
         row.signed_at = datetime.now(timezone.utc)
     elif row is not None:
         db.delete(row)
+    db.flush()
+    # Passing the step the team is on moves it to the next open one.
+    state = _state(db, path, team.id)
+    if body.passed and state is not None and state.current_step == body.step_id:
+        passed = set(_signoffs(db, path, team_id=team.id))
+        state.current_step = _next_open(path, passed, after=body.step_id)
+        state.updated_by = getattr(user, "id", None)
+        state.updated_at = datetime.now(timezone.utc)
     db.commit()
-    order = {s["id"]: n for n, s in enumerate(path.steps or [])}
-    cells = sorted(_signoffs(db, path, team_id=team.id).values(), key=lambda r: order.get(r.step_id, 999))
-    return PathTeamRowOut(team_id=team.id, name=team.name, class_id=team.class_id,
-                          passed=[SignoffCellOut(step_id=r.step_id, signed_at=r.signed_at, note=r.note or "")
-                                  for r in cells if r.step_id in order])
+    return _team_row(db, path, team)
 
 
 # ------------------------------------------------------------ teachers: loading paths

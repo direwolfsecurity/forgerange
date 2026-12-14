@@ -27,7 +27,13 @@ AUDIENCES = {"everyone", "teachers"}
 
 PATH_KEYS = {"schema", "id", "title", "summary", "version", "released", "unit", "intro", "authors",
              "publisher", "license", "changes", "steps", "guides"}
-STEP_KEYS = {"id", "title", "phase", "doc", "learn", "labs"}
+STEP_KEYS = {"id", "title", "phase", "doc", "learn", "labs", "services"}
+SERVICE_KEYS = {"id", "title", "address", "ports", "from", "ping"}
+SERVICE_FROM = {"grey", "inside"}
+PORT = re.compile(r"^(tcp|udp)/([0-9]{1,5})$")
+# An address: an IPv4 address where {seat} may stand for one number.
+ADDRESS = re.compile(r"^([0-9]{1,3}|\{seat\})(\.([0-9]{1,3}|\{seat\})){3}$")
+MAX_SERVICES = 10
 GUIDE_KEYS = {"id", "title", "doc", "audience"}
 
 MAX_ARCHIVE_BYTES = 200 * 1024 * 1024
@@ -82,6 +88,47 @@ def _refs(value, name: str, errors: list[str], where: str) -> list[str]:
             errors.append(f"{where}: {ref!r} in {name} is not a pack id")
         elif ref not in good:
             good.append(ref)
+    return good
+
+
+def _services(value, errors: list[str], where: str) -> list[dict]:
+    """The services a step adds to the team's checked list once it passes.
+    {"id": "website", "title": "Website", "address": "192.168.{seat}.80",
+     "ports": ["tcp/80"], "from": "grey", "ping": true}"""
+    if value is None:
+        return []
+    if not isinstance(value, list) or len(value) > MAX_SERVICES:
+        errors.append(f"{where}: services must be a list (at most {MAX_SERVICES})")
+        return []
+    good: list[dict] = []
+    for n, service in enumerate(value, start=1):
+        at = f"{where} service {n}"
+        if not isinstance(service, dict):
+            errors.append(f"{at}: not a JSON object")
+            continue
+        extra = set(service) - SERVICE_KEYS
+        if extra:
+            errors.append(f"{at}: unknown fields {sorted(extra)}")
+        ok = _slug(service.get("id"), "id", errors, at)
+        _text(service.get("title"), "title", 1, 60, errors, at)
+        address = service.get("address")
+        if not isinstance(address, str) or not ADDRESS.match(address):
+            errors.append(f"{at}: address must be an IPv4 address, {{seat}} allowed (192.168.{{seat}}.80)")
+            ok = False
+        ports = service.get("ports", [])
+        if not isinstance(ports, list) or len(ports) > 10 or not all(
+                isinstance(p, str) and PORT.match(p) and 0 < int(PORT.match(p).group(2)) < 65536 for p in ports):
+            errors.append(f"{at}: ports must be a list like [\"tcp/80\", \"udp/53\"]")
+            ports = []
+        source = service.get("from", "grey")
+        if source not in SERVICE_FROM:
+            errors.append(f"{at}: from must be grey (checked from the range) or inside (from the team's Proxmox)")
+        ping = service.get("ping", True)
+        if not isinstance(ping, bool):
+            errors.append(f"{at}: ping must be true or false")
+        if ok:
+            good.append({"id": service["id"], "title": service.get("title") or service["id"], "address": address,
+                         "ports": list(ports), "from": source, "ping": bool(ping)})
     return good
 
 
@@ -188,6 +235,7 @@ def check_path(meta, folder: str, files: dict[str, bytes]) -> ParsedPath:
             "doc": step.get("doc"),
             "learn": _refs(step.get("learn"), "learn", errors, at),
             "labs": _refs(step.get("labs"), "labs", errors, at),
+            "services": _services(step.get("services"), errors, at),
         })
 
     guides = meta.get("guides")
