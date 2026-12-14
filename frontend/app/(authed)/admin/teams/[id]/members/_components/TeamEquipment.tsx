@@ -18,6 +18,14 @@ import {
 } from "@/components/ui/dialog";
 import { Server } from "lucide-react";
 
+// How a device is recognized in the classroom: Proxmox servers by their
+// management address (that is the label on the box), everything else by its
+// outside network.
+function pickerLabel(e: Equipment): string {
+  if (e.kind === "hypervisor" && e.mgmt_address) return e.mgmt_address;
+  return e.seat_network ?? "";
+}
+
 export function TeamEquipment({ teamId, canWrite }: { teamId: string; canWrite: boolean }) {
   const [items, setItems] = useState<Equipment[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -160,7 +168,7 @@ export function TeamEquipment({ teamId, canWrite }: { teamId: string; canWrite: 
                     />
                     <label htmlFor={`eq-${e.id}`} className="flex-1">
                       <span className="font-medium">{e.name}</span>{" "}
-                      <span className="font-mono text-muted-foreground">{e.seat_network ?? ""}</span>
+                      <span className="font-mono text-muted-foreground">{pickerLabel(e)}</span>
                       {e.status === "not_deployed" && (
                         <span className="text-muted-foreground"> · not deployed</span>
                       )}
