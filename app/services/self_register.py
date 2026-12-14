@@ -217,12 +217,15 @@ def register_box(db: Session, code: EnrollmentCode, box, source_ip: Optional[str
     asset.updated_at = now()
     db.flush()
 
-    if team is not None:
-        link = db.get(TeamAsset, asset.id)
-        if link is None:
-            db.add(TeamAsset(asset_id=asset.id, team_id=team.id))
-        else:
-            link.team_id = team.id
+    link = db.get(TeamAsset, asset.id)
+    if team is None:
+        # Now a red box: it belongs to no team any more.
+        if link is not None:
+            db.delete(link)
+    elif link is None:
+        db.add(TeamAsset(asset_id=asset.id, team_id=team.id))
+    else:
+        link.team_id = team.id
 
     db.query(AssetService).filter(AssetService.asset_id == asset.id).delete()
     seen = set()

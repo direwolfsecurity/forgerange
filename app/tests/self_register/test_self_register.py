@@ -142,3 +142,14 @@ def test_only_the_teams_own_teacher_makes_codes(client, db, auth_as):
     assert made.status_code == 201, made.text
     assert client.get("/api/range/services").status_code == 403
     assert client.delete(f"/api/range/enroll-codes/{made.json()['id']}").status_code == 204
+
+
+def test_blue_box_re_registered_red_leaves_its_team(client, db):
+    team = make_team(db, make_org(db))
+    body = box(_team_code(client, team)["code"])
+    first = client.post("/api/enroll", json=body).json()
+    red = client.post("/api/range/enroll-codes/red", json={"uses": 1}).json()["code"]
+    out = client.post("/api/enroll", json=dict(body, code=red)).json()
+    assert out["created"] is False and out["zone"] == "red"
+    asset = db.query(RangeAsset).filter(RangeAsset.name == first["asset_name"]).one()
+    assert asset.zone == "red" and db.get(TeamAsset, asset.id) is None
