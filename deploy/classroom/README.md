@@ -164,11 +164,12 @@ range package from mirror.lab (range repo: `assets/grey/mirrors/packages`):
    Equipment list, and in `GET /api/range/services` (team x service x address
    + the team's marker) for the service checker.
 
-The box reaches ForgeRange through the **enrollment door**: plain HTTP on
-port 8090 (`--enroll-port`, 0 turns it off) that answers only
-`POST /api/enroll`. Point the range name `register.lab` at this server and
-open TCP 8090 from the team networks. No token or key is left on the box;
-to update its record, run `dw-register` again with a new code. Ten wrong
+The box reaches ForgeRange on plain HTTP port 80 (`http://register.lab/api/enroll`):
+with HTTPS on, port 80 still answers `/trust/` and `POST /api/enroll` and redirects
+everything else. Point the range name `register.lab` at the address players reach
+(10.10.35.8 on the classroom server). No new firewall hole: it is the port players
+already use. No token or key is left on the box; to update its record, run
+`dw-register` again with a new code. Ten wrong
 codes from one address in ten minutes get "wait ten minutes".
 
 ### Live status on Range Inventory

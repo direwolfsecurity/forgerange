@@ -10,8 +10,8 @@
 #   DELETE /api/range/enroll-codes/{id}        take a code back (who could make it)
 #   GET    /api/range/services                 team x service x address + marker, for the service checker
 #
-# /api/enroll is the only part a student's server can reach (nginx's
-# enrollment door, deploy/classroom/install.sh --enroll-port). It counts
+# /api/enroll is the only part a student's server needs. nginx also answers it on
+# plain HTTP port 80 (deploy/classroom/install.sh), next to /trust/. It counts
 # wrong codes per address and stops answering after too many.
 
 from __future__ import annotations

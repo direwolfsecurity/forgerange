@@ -38,7 +38,6 @@ CA_ROOT=""
 FIREWALL=0
 ORG_NAME=""
 SSH_FROM="10.10.35.0/24 172.16.12.0/24"
-ENROLL_PORT=8090
 
 usage() {
   sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'
@@ -55,11 +54,6 @@ Options:
   --firewall        also turn on ufw: 80/443 from anywhere, SSH only from
                     --ssh-from (default: 10.10.35.0/24 172.16.12.0/24)
   --ssh-from "NETS" networks allowed to SSH in when --firewall is used
-  --enroll-port N   the enrollment door (default 8090; 0 = none): plain HTTP
-                    that answers ONLY POST /api/enroll, for dw-register on
-                    team servers and red Kali boxes. Point the range name
-                    register.lab at this server and open this port from the
-                    team networks. Nothing else in ForgeRange is reachable on it.
 EOF
 }
 
@@ -72,7 +66,6 @@ while [ $# -gt 0 ]; do
     --firewall) FIREWALL=1 ;;
     --single-org) ORG_NAME="${2:?--single-org needs a name}"; shift ;;
     --ssh-from) SSH_FROM="${2:?--ssh-from needs networks}"; shift ;;
-    --enroll-port) ENROLL_PORT="${2:?--enroll-port needs a port (0 = none)}"; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown option: $1" >&2; usage; exit 2 ;;
   esac
@@ -391,6 +384,18 @@ server {
         alias /etc/forgerange/trust/;
         index index.html;
     }
+    # dw-register (range packages direwolf-register, direwolf-redcell) on team
+    # servers and red Kali boxes also stays on plain HTTP: a fresh box may not
+    # trust the range root yet. The one-time code is the proof; POST only.
+    location = /api/enroll {
+        limit_except POST { deny all; }
+        client_max_body_size 16k;
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$remote_addr;
+        proxy_set_header X-Forwarded-Proto http;
+    }
     location / {
         return 301 https://\$host\$request_uri;
     }
@@ -416,30 +421,6 @@ server {
 }
 EOF
   fi
-  if [ "$ENROLL_PORT" != 0 ]; then
-    cat >> "$SITE" <<EOF
-# The enrollment door: dw-register (range packages direwolf-register and
-# direwolf-redcell) on team servers and red Kali boxes. Plain HTTP on
-# purpose (boxes may not trust the range CA yet); the one-time code is the
-# proof and is used up on first use. Only POST /api/enroll answers here.
-server {
-    listen $ENROLL_PORT;
-    server_name _;
-    client_max_body_size 16k;
-    location = /api/enroll {
-        limit_except POST { deny all; }
-        proxy_pass http://127.0.0.1:8000;
-        proxy_set_header Host \$host;
-        proxy_set_header X-Real-IP \$remote_addr;
-        proxy_set_header X-Forwarded-For \$remote_addr;
-        proxy_set_header X-Forwarded-Proto http;
-    }
-    location / {
-        return 404;
-    }
-}
-EOF
-  fi
   ln -sf "$SITE" /etc/nginx/sites-enabled/forgerange
   rm -f /etc/nginx/sites-enabled/default
   nginx -t
@@ -448,7 +429,6 @@ EOF
 else
   note "would write $SITE ($([ $HTTPS = 1 ] && echo 'HTTPS on 443, 80 redirects' || echo 'HTTP on 80'))"
   note "and remove nginx's default site"
-  if [ "$ENROLL_PORT" != 0 ]; then note "enrollment door: http://THIS-SERVER:$ENROLL_PORT/api/enroll only"; fi
 fi
 
 # ---------------------------------------------------------------- firewall
@@ -459,7 +439,6 @@ if [ "$FIREWALL" = 1 ]; then
   done
   run ufw allow 80/tcp
   run ufw allow 443/tcp
-  if [ "$ENROLL_PORT" != 0 ]; then run ufw allow "$ENROLL_PORT/tcp"; fi
   run ufw --force enable
 else
   note "left alone. With --firewall: 80/443 open, SSH only from: $SSH_FROM"
