@@ -15,6 +15,13 @@ export interface PathRef {
   tried: boolean;
 }
 
+export interface PathTask {
+  id: string; // S1, N2, B1...
+  title: string;
+  done: boolean;
+  done_at: string | null;
+}
+
 export interface PathStep {
   id: string;
   title: string;
@@ -24,6 +31,7 @@ export interface PathStep {
   passed: boolean;
   passed_at: string | null;
   note: string;
+  tasks: PathTask[];
 }
 
 export interface PathGuide {
@@ -57,6 +65,8 @@ export interface PathDetail extends PathSummary {
   team_id: string | null;
   team_name: string | null;
   next_step: string | null;
+  current_step: string | null;
+  seat: number | null;
   teacher: boolean;
   doc_files: Record<string, string>;
 }
@@ -65,6 +75,8 @@ export interface PathDoc {
   id: string;
   title: string;
   markdown: string;
+  seat?: number | null;
+  team_name?: string | null;
 }
 
 export interface SignoffCell {
@@ -78,6 +90,37 @@ export interface PathTeamRow {
   name: string;
   class_id: string | null;
   passed: SignoffCell[];
+  seat: number | null;
+  suggested_seat: number | null;
+  seat_options: number[];
+  current_step: string | null;
+  tasks_done: number;
+  tasks_total: number;
+}
+
+export interface PathService {
+  id: string;
+  title: string;
+  address_template: string;
+  address: string | null;
+  ports: string[];
+  source: "grey" | "inside";
+  ping: boolean;
+  step_id: string;
+  changed_in: string;
+  since: string;
+}
+
+export interface PathServices {
+  path_key: string;
+  version: string;
+  teams: {
+    team_id: string;
+    name: string;
+    class_id: string | null;
+    seat: number | null;
+    services: PathService[];
+  }[];
 }
 
 export interface PathTeams {
@@ -94,18 +137,51 @@ export interface PathLoadResult {
 export const pathsApi = {
   listPaths: () => get<PathSummary[]>("/api/paths"),
   getPath: (pathId: string) => get<PathDetail>(`/api/paths/${pathId}`),
-  getPathDoc: (pathId: string, docId: string) =>
-    get<PathDoc>(`/api/paths/${pathId}/docs/${encodeURIComponent(docId)}`),
-  getPathTeams: (pathId: string) => get<PathTeams>(`/api/paths/${pathId}/teams`),
-  setPathSignoff: (pathId: string, body: { step_id: string; team_id: string; passed: boolean; note?: string }) =>
-    put<typeof body, PathTeamRow>(`/api/paths/${pathId}/signoffs`, body),
+  getPathDoc: (pathId: string, docId: string, teamId?: string) =>
+    get<PathDoc>(
+      `/api/paths/${pathId}/docs/${encodeURIComponent(docId)}` +
+        (teamId ? `?team_id=${encodeURIComponent(teamId)}` : ""),
+    ),
+  tickPathTask: (
+    pathId: string,
+    body: { team_id: string; step_id: string; task_id: string; done: boolean },
+  ) => put<typeof body, PathTask>(`/api/paths/${pathId}/tasks`, body),
+  setPathTeamState: (
+    pathId: string,
+    body: {
+      team_id: string;
+      seat?: number | null;
+      current_step?: string | null;
+    },
+  ) => put<typeof body, PathTeamRow>(`/api/paths/${pathId}/team-state`, body),
+  setEveryPathTeam: (pathId: string, currentStep: string) =>
+    put<{ current_step: string }, PathTeams>(
+      `/api/paths/${pathId}/team-state/all`,
+      { current_step: currentStep },
+    ),
+  getPathServices: (pathId: string) =>
+    get<PathServices>(`/api/paths/${pathId}/services`),
+  getPathTeams: (pathId: string) =>
+    get<PathTeams>(`/api/paths/${pathId}/teams`),
+  setPathSignoff: (
+    pathId: string,
+    body: { step_id: string; team_id: string; passed: boolean; note?: string },
+  ) => put<typeof body, PathTeamRow>(`/api/paths/${pathId}/signoffs`, body),
   setPathActive: (pathId: string, active: boolean) =>
-    put<{ active: boolean }, PathSummary>(`/api/paths/${pathId}/active`, { active }),
+    put<{ active: boolean }, PathSummary>(`/api/paths/${pathId}/active`, {
+      active,
+    }),
   loadPaths: (ref: string, repo?: string) =>
-    post<{ ref: string; repo?: string }, PathLoadResult>("/api/paths/library/load", repo ? { ref, repo } : { ref }),
+    post<{ ref: string; repo?: string }, PathLoadResult>(
+      "/api/paths/library/load",
+      repo ? { ref, repo } : { ref },
+    ),
   uploadPathsZip: (file: File) => {
     const form = new FormData();
     form.append("file", file);
-    return apiFetch<PathLoadResult>("/api/paths/library/upload", { method: "POST", body: form });
+    return apiFetch<PathLoadResult>("/api/paths/library/upload", {
+      method: "POST",
+      body: form,
+    });
   },
 };

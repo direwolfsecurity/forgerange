@@ -7,7 +7,7 @@ from datetime import date, datetime
 from typing import Optional
 import uuid
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Text, func, text
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, Text, func, text
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -74,3 +74,50 @@ class PathSignoff(Base):
         UUID(as_uuid=True), ForeignKey("forgerange.users.id", ondelete="SET NULL")
     )
     signed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class PathTeamState(Base):
+    """A team's place on a path (migration 033): its company network
+    (seat 105 = 192.168.105.0/24) and the step the teacher set it to."""
+
+    __tablename__ = "path_team_state"
+    __table_args__ = {"schema": "forgerange"}
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    path_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("forgerange.content_paths.id", ondelete="CASCADE"), nullable=False
+    )
+    team_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("forgerange.teams.id", ondelete="CASCADE"), nullable=False
+    )
+    seat: Mapped[Optional[int]] = mapped_column(Integer)
+    current_step: Mapped[Optional[str]] = mapped_column(Text)
+    updated_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("forgerange.users.id", ondelete="SET NULL")
+    )
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class PathTaskTick(Base):
+    """A build task inside a step (S1, N2...) that a team marked done."""
+
+    __tablename__ = "path_task_ticks"
+    __table_args__ = {"schema": "forgerange"}
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    path_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("forgerange.content_paths.id", ondelete="CASCADE"), nullable=False
+    )
+    team_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("forgerange.teams.id", ondelete="CASCADE"), nullable=False
+    )
+    step_id: Mapped[str] = mapped_column(Text, nullable=False)
+    task_id: Mapped[str] = mapped_column(Text, nullable=False)
+    done_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("forgerange.users.id", ondelete="SET NULL")
+    )
+    done_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
