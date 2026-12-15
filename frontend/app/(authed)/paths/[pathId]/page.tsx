@@ -238,7 +238,7 @@ function SeatCell({
   return (
     <select
       aria-label={`${row.name}: company network`}
-      className="rounded-sm border border-comp-line bg-comp-surface px-1 py-0.5 font-comp-mono text-xs"
+      className="rounded-sm border border-comp-line bg-comp-panel text-comp-text px-1 py-0.5 font-comp-mono text-xs"
       value={value ?? ""}
       onChange={(e) => {
         const raw = e.target.value;
@@ -360,7 +360,7 @@ function SignoffGrid({
           <span>Put every team on</span>
           <select
             aria-label="Step for every team"
-            className="rounded-sm border border-comp-line bg-comp-surface px-1 py-0.5"
+            className="rounded-sm border border-comp-line bg-comp-panel text-comp-text px-1 py-0.5"
             value={everyStep}
             onChange={(e) => setEveryStep(e.target.value)}
           >
@@ -422,7 +422,7 @@ function SignoffGrid({
                       <td className="px-2 py-1">
                         <select
                           aria-label={`${t.name}: working on`}
-                          className="max-w-[12rem] rounded-sm border border-comp-line bg-comp-surface px-1 py-0.5 text-xs"
+                          className="max-w-[12rem] rounded-sm border border-comp-line bg-comp-panel text-comp-text px-1 py-0.5 text-xs"
                           value={t.current_step ?? ""}
                           onChange={(e) =>
                             void setState(t.team_id, {
