@@ -16,6 +16,7 @@ import { frameworkCatalogsApi } from "./frameworkCatalogs";
 import { learnApi } from "./learn";
 import { practiceApi } from "./practice";
 import { pathsApi } from "./paths";
+import { checkerApi } from "./checker";
 import { practiceServersApi } from "./practiceServers";
 import { coreBuildsApi } from "./coreBuilds";
 import { operationsApi } from "./operations";
@@ -38,6 +39,7 @@ import { skillsApi } from "./skills";
 
 export const api = {
   ...authApi,
+  ...checkerApi,
   ...orgsApi,
   ...teamsApi,
   ...usersApi,

@@ -24,7 +24,7 @@ import { Panel, PanelBody } from "@/components/competition/Panel";
 import { SectionHead } from "@/components/competition/SectionHead";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Download, Edit2, Plus, Terminal, Trash2, Waypoints } from "lucide-react";
+import { Download, Edit2, Plus, Terminal, Trash2, Waypoints, Gauge } from "lucide-react";
 import Link from "next/link";
 
 import { AssetFormDialog } from "./_components/AssetFormDialog";
@@ -218,6 +218,12 @@ export default function RangeInventoryPage() {
             <Link href="/admin/range/ansible">
               <Terminal className="w-4 h-4 mr-1" />
               Ansible
+            </Link>
+          </Button>
+          <Button variant="outline" asChild>
+            <Link href="/admin/range/checker">
+              <Gauge className="w-4 h-4 mr-1" />
+              Service checker
             </Link>
           </Button>
           <Button variant="outline" onClick={() => void exportCsv()} disabled={!assets.length}>
