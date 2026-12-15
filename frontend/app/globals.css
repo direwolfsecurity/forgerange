@@ -522,3 +522,15 @@
   filter: drop-shadow(0 0 10px var(--btn-color))
           drop-shadow(0 0 22px var(--btn-color));
 }
+
+/* Drop-down lists: the open list is drawn by the browser, which ignores the
+   select's own colors on some systems (Windows Chrome/Edge show light text on
+   white). Give the options dark-theme colors everywhere. */
+select {
+  color-scheme: dark;
+}
+select option,
+select optgroup {
+  background-color: var(--comp-panel);
+  color: var(--comp-text);
+}
