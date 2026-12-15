@@ -72,4 +72,13 @@ class Settings:
     OXIDIZED_URL = os.getenv("FORGERANGE_OXIDIZED_URL") or None
     OXIDIZED_TOKEN = os.getenv("FORGERANGE_OXIDIZED_TOKEN") or None
 
+    # Service checker (range repo, assets/white/checker). Both unset = Admin >
+    # Range > Service checker says it is not set up. The token needs the
+    # "control" scope (checker token add forgerange control): ForgeRange sends
+    # it each team's services and marker, and starts and pauses its rounds.
+    # CHECKER_CA: the range CA certificate, to trust the checker's HTTPS.
+    CHECKER_URL = os.getenv("FORGERANGE_CHECKER_URL") or None
+    CHECKER_TOKEN = os.getenv("FORGERANGE_CHECKER_TOKEN") or None
+    CHECKER_CA = os.getenv("FORGERANGE_CHECKER_CA") or None
+
 settings = Settings()
