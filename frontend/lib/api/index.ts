@@ -36,8 +36,10 @@ import { targetsApi } from "./targets";
 import { dictionaries as dictionariesApi } from "./dictionaries";
 import { anchorsApi } from "./anchors";
 import { skillsApi } from "./skills";
+import { versionApi } from "./version";
 
 export const api = {
+  ...versionApi,
   ...authApi,
   ...checkerApi,
   ...orgsApi,

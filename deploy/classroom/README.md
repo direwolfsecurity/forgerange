@@ -186,6 +186,14 @@ box cannot fake). No token or key is left on the box; to update its record, run
 `dw-register` again. Ten wrong codes from one address in ten minutes get "wait
 ten minutes".
 
+### Which code is running
+
+The footer of every page shows `ForgeRange v<version>`, the **server** commit (the backend, from
+`GET /api/version`) and the **pages** commit (the web pages, fixed when `npm run build` ran). Click a
+commit to open it on GitHub. After an update both should be the newest commit on `main`. If the footer
+says they differ, the backend was not restarted or the pages were not rebuilt. From a shell:
+`git -C /opt/forgerange log -1 --oneline` and `curl -s http://127.0.0.1:8000/api/version`.
+
 ### Live status on Range Inventory
 
 The **Live** column shows whether each device answers (a ping, or a connect to SSH, HTTPS, 8006 or 80 when ping

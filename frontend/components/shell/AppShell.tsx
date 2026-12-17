@@ -14,6 +14,7 @@ import {
 
 import type { RoleType } from "@/types/auth";
 import { AppShellContext } from "./AppShellContext";
+import { VersionFooter } from "./VersionFooter";
 
 /**
  * Matches GET /api/me (UserOut)
@@ -72,6 +73,7 @@ export function AppShell({
           <main className="flex-1 overflow-auto p-4">
             {children}
           </main>
+          <VersionFooter className="border-t border-border" />
         </div>
       </div>
     </AppShellContext.Provider>

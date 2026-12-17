@@ -174,6 +174,15 @@ app.include_router(roster_router)
 def root():
     return {"status": "ForgeRange backend online"}
 
+@app.get("/api/version", tags=["System"])
+def version():
+    """Which code this server runs (version, git commit, when it started).
+    No login: the footer shows it on the sign-in page too. Nothing secret."""
+    from app.services.version import version_info
+
+    return version_info()
+
+
 @app.get("/health", tags=["System"])
 def health_check(db=Depends(get_db)):
     try:
