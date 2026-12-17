@@ -128,6 +128,34 @@ export interface PathTeams {
   teams: PathTeamRow[];
 }
 
+// Tier progress for the teacher's chart (grading evidence, never a grade).
+export interface ProgressCell {
+  step_id: string;
+  signed_at: string | null;
+  ticks_done: number;
+  ticks_total: number;
+  first_tick_at: string | null;
+  last_tick_at: string | null;
+}
+
+export interface ProgressTeam {
+  team_id: string;
+  name: string;
+  class_id: string | null;
+  current_step: string | null;
+  passed: number;
+  cells: ProgressCell[];
+  last_activity_at: string | null;
+  services: { up: number; total: number; regressed: number; checked_at: string | null } | null;
+}
+
+export interface PathProgress {
+  steps: PathGuide[];
+  teams: ProgressTeam[];
+  checker: "off" | "ok" | "error";
+  checker_error: string | null;
+}
+
 export interface PathLoadResult {
   source_ref: string;
   loaded: PathSummary[];
@@ -161,6 +189,10 @@ export const pathsApi = {
     ),
   getPathServices: (pathId: string) =>
     get<PathServices>(`/api/paths/${pathId}/services`),
+  getPathProgress: (pathId: string) =>
+    get<PathProgress>(`/api/paths/${pathId}/progress`),
+  getPathProgressCsv: (pathId: string) =>
+    get<string>(`/api/paths/${pathId}/progress.csv`),
   getPathTeams: (pathId: string) =>
     get<PathTeams>(`/api/paths/${pathId}/teams`),
   setPathSignoff: (

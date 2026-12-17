@@ -267,3 +267,67 @@ def test_bad_service_is_a_load_problem(client, auth_as, school):
                          files={"file": ("l.zip", learn_zip({"test-ladder": files}), "application/zip")}).json()
     errors = " ".join(answer["problems"][0]["errors"])
     assert "address must be" in errors and "ports must be" in errors
+
+
+# ------------------------------------------------------------ progress chart (grading evidence)
+
+def test_progress_has_dates_ticks_and_no_checker(client, auth_as, school, db, monkeypatch):
+    from app.services import checker_feed
+    monkeypatch.setattr(checker_feed, "configured", lambda: False)
+    path_id = _load(client, auth_as, school)
+    team = str(school["team"].id)
+    client.put(f"/api/paths/{path_id}/team-state/all", json={"current_step": "tier-1"})
+    auth_as(school["alice"])
+    client.put(f"/api/paths/{path_id}/tasks", json={"team_id": team, "step_id": "tier-1", "task_id": "S1", "done": True})
+    client.put(f"/api/paths/{path_id}/tasks", json={"team_id": team, "step_id": "tier-1", "task_id": "N2", "done": True})
+    # Students don't see the class chart.
+    assert client.get(f"/api/paths/{path_id}/progress").status_code == 403
+
+    auth_as(school["teacher"])
+    client.put(f"/api/paths/{path_id}/signoffs", json={"step_id": "tier-1", "team_id": team, "passed": True})
+    body = client.get(f"/api/paths/{path_id}/progress").json()
+    assert body["checker"] == "off" and [s["id"] for s in body["steps"]][0] == "tier-1"
+    acme = next(t for t in body["teams"] if t["name"] == "Acme")
+    zeta = next(t for t in body["teams"] if t["name"] == "Zeta")
+    first = acme["cells"][0]
+    assert first["step_id"] == "tier-1" and first["signed_at"] and first["ticks_done"] == 2 and first["ticks_total"] == 3
+    assert first["first_tick_at"] <= first["last_tick_at"]
+    assert acme["passed"] == 1 and acme["current_step"] == "tier-2" and acme["last_activity_at"]
+    assert acme["services"] is None
+    assert zeta["passed"] == 0 and zeta["last_activity_at"] is None
+
+    csv_text = client.get(f"/api/paths/{path_id}/progress.csv").text
+    lines = csv_text.strip().splitlines()
+    assert lines[0].startswith("team,step,title,signed_off")
+    assert any(line.startswith("Acme,tier-1,") and ",2,3," in line for line in lines)
+
+
+def test_progress_counts_the_checkers_team_services(client, auth_as, school, db, monkeypatch):
+    from app.services import checker_feed, checker_live
+    monkeypatch.setattr(checker_feed, "configured", lambda: True)
+    entries = [
+        {"team": "Acme", "service": "website", "state": "up", "regressed": False, "checked_at": "2026-12-17T20:00:00Z"},
+        {"team": "Acme", "service": "dns", "state": "down", "regressed": True, "checked_at": "2026-12-17T20:05:00Z"},
+        {"team": "grey", "cell": "grey", "service": "mirror", "state": "up", "checked_at": "2026-12-17T20:05:00Z"},
+    ]
+    monkeypatch.setattr(checker_live, "live", lambda team_name=None, cell=None: {"entries": entries})
+    path_id = _load(client, auth_as, school)
+    body = client.get(f"/api/paths/{path_id}/progress").json()
+    assert body["checker"] == "ok"
+    acme = next(t for t in body["teams"] if t["name"] == "Acme")
+    assert acme["services"]["up"] == 1 and acme["services"]["total"] == 2 and acme["services"]["regressed"] == 1
+    assert acme["services"]["checked_at"].startswith("2026-12-17T20:05")
+
+
+def test_progress_survives_a_checker_that_does_not_answer(client, auth_as, school, db, monkeypatch):
+    from app.services import checker_feed, checker_live
+    monkeypatch.setattr(checker_feed, "configured", lambda: True)
+
+    def broken(team_name=None, cell=None):
+        raise checker_feed.CheckerError("The checker did not answer.")
+
+    monkeypatch.setattr(checker_live, "live", broken)
+    path_id = _load(client, auth_as, school)
+    body = client.get(f"/api/paths/{path_id}/progress").json()
+    assert body["checker"] == "error" and "did not answer" in body["checker_error"]
+    assert len(body["teams"]) == 2

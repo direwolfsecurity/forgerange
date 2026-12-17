@@ -181,3 +181,41 @@ class PathLoadOut(BaseModel):
     source_ref: str
     loaded: list[PathSummaryOut]
     problems: list[PathLoadProblemOut]
+
+
+# ---------------------------------------------------------- tier progress (grading evidence)
+
+class ProgressCellOut(BaseModel):
+    """One team x one step: when the teacher signed it off, and the team's ticks."""
+    step_id: str
+    signed_at: Optional[datetime] = None
+    ticks_done: int = 0
+    ticks_total: int = 0
+    first_tick_at: Optional[datetime] = None
+    last_tick_at: Optional[datetime] = None
+
+
+class ProgressServicesOut(BaseModel):
+    """What the service checker last found for the team (unscored)."""
+    up: int = 0
+    total: int = 0
+    regressed: int = 0
+    checked_at: Optional[datetime] = None
+
+
+class ProgressTeamOut(BaseModel):
+    team_id: UUID
+    name: str
+    class_id: Optional[UUID] = None
+    current_step: Optional[str] = None
+    passed: int = 0
+    cells: list[ProgressCellOut] = Field(default_factory=list)
+    last_activity_at: Optional[datetime] = None
+    services: Optional[ProgressServicesOut] = None
+
+
+class PathProgressOut(BaseModel):
+    steps: list[PathGuideOut]
+    teams: list[ProgressTeamOut]
+    checker: Literal["off", "ok", "error"] = "off"
+    checker_error: Optional[str] = None
