@@ -19,6 +19,34 @@ export interface Equipment {
   status: string;
   team_id: string | null;
   team_name: string | null;
+  // Filled in for a team's own list only (see app/schemas/team_equipment.py).
+  is_server?: boolean;
+  host?: string | null;
+  runs_on?: string | null;
+  runs_on_guessed?: boolean;
+  services?: DeviceService[];
+  added_by?: string;
+  marker?: string | null;
+  last_check_in?: string | null;
+}
+
+export interface DeviceService {
+  id: string;
+  service: string;
+  address: string;
+  port: number;
+  proto: string;
+}
+
+export interface Live {
+  reach: "up" | "down" | "no_address" | "not_checked";
+  how: string | null;
+}
+
+export interface TeamLive {
+  checked_at: string;
+  devices: Record<string, Live>;
+  services: Record<string, Live>;
 }
 
 export interface MyTeam {
@@ -53,6 +81,12 @@ export const teamEquipmentApi = {
     put<{ asset_ids: string[] }, Equipment[]>(`/api/teams/${teamId}/equipment`, {
       asset_ids: assetIds,
     }),
+  setServerHost: (teamId: string, assetId: string, host: string | null) =>
+    put<{ host: string | null }, Equipment[]>(
+      `/api/teams/${teamId}/equipment/${assetId}/host`,
+      { host }
+    ),
+  getTeamLive: (teamId: string) => get<TeamLive>(`/api/teams/${teamId}/live`),
   listAssignableEquipment: () => get<Equipment[]>("/api/range/equipment"),
   // Text: apiFetch hands back non-JSON bodies unparsed.
   downloadTeamsCsv: () => get<string>("/api/range/teams.csv"),

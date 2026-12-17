@@ -15,12 +15,19 @@ from sqlalchemy.orm import Session
 from app.core.policies import assert_can_write_teams
 from app.core.security import get_current_user
 from app.db import get_db
-from app.models import Team
+from app.models import Team, TeamMember
 from app.models.range_asset import RangeAsset
+from app.models.self_register import AssetService, TeamMarker
 from app.models.team_asset import TeamAsset
 from app.routes.range_assets import _sort_key
-from app.schemas.team_equipment import EquipmentOut, TeamEquipmentIn
-from app.services import range_feed
+from app.schemas.team_equipment import (
+    EquipmentOut,
+    ServerHostIn,
+    ServiceOut,
+    TeamEquipmentIn,
+    TeamLiveOut,
+)
+from app.services import range_feed, team_live
 from app.services.team_equipment import (
     assert_team_access,
     is_platform_admin,
@@ -55,14 +62,61 @@ def _team_or_404(db: Session, team_id: UUID) -> Team:
     return team
 
 
-def team_equipment(db: Session, team: Team) -> list[EquipmentOut]:
+# Virtual machines and containers are servers. Everything else has a power
+# plug and is hardware (a Pi or PLC may serve things too).
+SERVER_KINDS = {"vm", "container"}
+
+
+def _team_assets(db: Session, team: Team) -> list[RangeAsset]:
     assets = (
         db.query(RangeAsset)
         .join(TeamAsset, TeamAsset.asset_id == RangeAsset.id)
         .filter(TeamAsset.team_id == team.id)
         .all()
     )
-    return [equipment_out(a, team, show_team=True) for a in sorted(assets, key=_sort_key)]
+    return sorted(assets, key=_sort_key)
+
+
+def team_equipment(db: Session, team: Team) -> list[EquipmentOut]:
+    """The team's devices, with what each serves and what each server runs on."""
+    assets = _team_assets(db, team)
+    ids = [a.id for a in assets]
+    services: dict = {}
+    if ids:
+        rows = (
+            db.query(AssetService)
+            .filter(AssetService.asset_id.in_(ids))
+            .order_by(AssetService.port, AssetService.service)
+            .all()
+        )
+        for svc in rows:
+            services.setdefault(svc.asset_id, []).append(
+                ServiceOut(id=svc.id, service=svc.service, address=str(svc.address),
+                           port=svc.port, proto=svc.proto)
+            )
+    marker_row = db.get(TeamMarker, team.id)
+    hosts = [a.name for a in assets if a.kind == "hypervisor"]
+    only_host = hosts[0] if len(hosts) == 1 else None
+
+    out = []
+    for a in assets:
+        item = equipment_out(a, team, show_team=True)
+        item.is_server = a.kind in SERVER_KINDS
+        item.host = a.host or None
+        if item.is_server:
+            if a.host:
+                item.runs_on = a.host
+            elif only_host:
+                item.runs_on = only_host
+                item.runs_on_guessed = True
+        item.services = services.get(a.id, [])
+        item.added_by = a.added_by
+        if a.added_by == "self_register":
+            item.marker = marker_row.marker if marker_row else None
+            # dw-register sets updated_at every time it runs.
+            item.last_check_in = a.updated_at
+        out.append(item)
+    return out
 
 
 @router.get("/api/teams/{team_id}/equipment", response_model=list[EquipmentOut])
@@ -72,6 +126,68 @@ def get_team_equipment(
     team = _team_or_404(db, team_id)
     assert_team_access(user, team, write=False)
     return team_equipment(db, team)
+
+
+@router.put("/api/teams/{team_id}/equipment/{asset_id}/host", response_model=list[EquipmentOut])
+def set_server_host(
+    team_id: UUID,
+    asset_id: UUID,
+    body: ServerHostIn,
+    db: Session = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Say which of the team's Proxmox hosts a server runs on (or none)."""
+    team = _team_or_404(db, team_id)
+    assert_team_access(user, team, write=True)
+    assets = _team_assets(db, team)
+    asset = next((a for a in assets if a.id == asset_id), None)
+    if asset is None:
+        raise HTTPException(status_code=404, detail="That device is not on this team")
+    if asset.kind not in SERVER_KINDS:
+        raise HTTPException(status_code=400, detail="Only a VM or container runs on a host")
+    host = (body.host or "").strip() or None
+    if host is not None and host not in {a.name for a in assets if a.kind == "hypervisor"}:
+        raise HTTPException(status_code=400, detail="Pick one of this team's Proxmox hosts")
+    asset.host = host
+    db.commit()
+    return team_equipment(db, team)
+
+
+def _assert_member_or_reader(db: Session, user, team: Team) -> None:
+    """Players see their own team; instructors see the teams they manage."""
+    user_id = getattr(user, "id", None)
+    if user_id is not None:
+        member = (
+            db.query(TeamMember)
+            .filter(TeamMember.team_id == team.id, TeamMember.user_id == user_id)
+            .first()
+        )
+        if member is not None:
+            return
+    assert_team_access(user, team, write=False)
+
+
+@router.get("/api/teams/{team_id}/live", response_model=TeamLiveOut)
+def get_team_live(team_id: UUID, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Is each of the team's devices and TCP services answering right now?
+    Checked by this server (ping or TCP connect), kept for a minute."""
+    team = _team_or_404(db, team_id)
+    _assert_member_or_reader(db, user, team)
+    assets = _team_assets(db, team)
+    status_of = {a.id: a.status for a in assets}
+    devices = [
+        {"id": str(a.id), "status": a.status,
+         "mgmt_address": str(a.mgmt_address) if a.mgmt_address else None}
+        for a in assets
+    ]
+    services = []
+    if assets:
+        for svc in db.query(AssetService).filter(AssetService.asset_id.in_(list(status_of))).all():
+            services.append({
+                "id": str(svc.id), "address": str(svc.address), "port": svc.port,
+                "proto": svc.proto, "device_status": status_of[svc.asset_id],
+            })
+    return team_live.team_live(devices, services)
 
 
 @router.put("/api/teams/{team_id}/equipment", response_model=list[EquipmentOut])

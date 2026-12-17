@@ -97,8 +97,16 @@ export function EnrollCodes({
             {red ? "Red cell Kali codes" : "Register a server"}
           </h2>
           <p className="text-sm text-muted-foreground max-w-2xl">
-            On the {red ? "Kali box" : "team's server"}:{" "}
-            <code className="font-mono">sudo apt install {pkg}</code>, then{" "}
+            {red ? (
+              <>
+                On the Kali box: <code className="font-mono">sudo apt install {pkg}</code>, then{" "}
+              </>
+            ) : (
+              <>
+                On the team&apos;s server, as root:{" "}
+                <code className="font-mono">apt install dw-site-starter</code>, then{" "}
+              </>
+            )}
             {red ? (
               <>
                 <code className="font-mono">sudo dw-redcell enroll CODE</code>. It adds itself to the
@@ -108,7 +116,7 @@ export function EnrollCodes({
               <>
                 <code className="font-mono">dw-register</code>. No code needed: ForgeRange finds this
                 team from the company network the server comes from (the seat network of the team&apos;s
-                equipment). Make a code only for a server on a network that is not the team&apos;s:{" "}
+                equipment). It then shows up above, under Servers and services. Make a code only for a server on a network that is not the team&apos;s:{" "}
                 <code className="font-mono">dw-register CODE</code>. Codes are shown once.
               </>
             )}
