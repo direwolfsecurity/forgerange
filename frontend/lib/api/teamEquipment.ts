@@ -28,6 +28,8 @@ export interface Equipment {
   added_by?: string;
   marker?: string | null;
   last_check_in?: string | null;
+  // Servers: where the service checker reaches it from outside the team firewall.
+  outside_address?: string | null;
 }
 
 export interface DeviceService {
@@ -39,14 +41,30 @@ export interface DeviceService {
 }
 
 export interface Live {
-  reach: "up" | "down" | "no_address" | "not_checked";
+  // degraded: some of the service checker's levels pass, not all.
+  reach: "up" | "degraded" | "down" | "no_address" | "not_checked";
   how: string | null;
+  level?: number | null;
+  max_level?: number | null;
+  problem?: string | null;
+  checked_at?: string | null;
+  changed_at?: string | null;
+  // It was up and isn't now.
+  regressed?: boolean;
 }
 
 export interface TeamLive {
   checked_at: string;
   devices: Record<string, Live>;
   services: Record<string, Live>;
+  // "checker": services come from the service checker; "forgerange": a plain connect from ForgeRange.
+  source?: "checker" | "forgerange";
+  checker_error?: string | null;
+}
+
+export interface TeamCheckResult {
+  checked: number;
+  inside_left_to_agent: number;
 }
 
 export interface MyTeam {
@@ -87,6 +105,12 @@ export const teamEquipmentApi = {
       { host }
     ),
   getTeamLive: (teamId: string) => get<TeamLive>(`/api/teams/${teamId}/live`),
+  // The Check buttons: the service checker checks now (unscored), once a minute per button.
+  checkTeamNow: (teamId: string, assetId?: string) =>
+    post<{ asset_id?: string }, TeamCheckResult>(
+      `/api/teams/${teamId}/check`,
+      assetId ? { asset_id: assetId } : {}
+    ),
   listAssignableEquipment: () => get<Equipment[]>("/api/range/equipment"),
   // Text: apiFetch hands back non-JSON bodies unparsed.
   downloadTeamsCsv: () => get<string>("/api/range/teams.csv"),

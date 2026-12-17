@@ -87,3 +87,36 @@ def team_live(devices: list[dict], services: list[dict]) -> dict:
 def clear_cache() -> None:
     with _lock:
         _cache.clear()
+
+
+# ------------------------------------------------------------------ from the service checker
+
+RANK = {"down": 0, "degraded": 1, "up": 2}
+
+
+def from_entry(entry: dict | None) -> dict:
+    """One checker live entry as the team page's LiveOut."""
+    if not entry or entry.get("state") not in ("up", "degraded", "down"):
+        return {"reach": "not_checked", "how": "service checker"}
+    return {
+        "reach": entry["state"],
+        "how": "service checker",
+        "level": entry.get("level"),
+        "max_level": entry.get("max_level"),
+        "problem": entry.get("problem") or None,
+        "checked_at": entry.get("checked_at"),
+        "changed_at": entry.get("changed_at"),
+        "regressed": bool(entry.get("regressed")),
+    }
+
+
+def worst(lives: list[dict]) -> dict:
+    """A server's state from its services: the worst one, so a half-broken
+    server never shows as fine."""
+    checked = [l for l in lives if l["reach"] in RANK]
+    if not checked:
+        return {"reach": "not_checked", "how": "service checker"}
+    bad = min(checked, key=lambda l: RANK[l["reach"]])
+    out = dict(bad)
+    out["regressed"] = any(l.get("regressed") for l in checked)
+    return out

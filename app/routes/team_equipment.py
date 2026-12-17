@@ -24,10 +24,12 @@ from app.schemas.team_equipment import (
     EquipmentOut,
     ServerHostIn,
     ServiceOut,
+    TeamCheckIn,
+    TeamCheckOut,
     TeamEquipmentIn,
     TeamLiveOut,
 )
-from app.services import range_feed, team_live
+from app.services import checker_feed, checker_live, range_feed, team_live
 from app.services.team_equipment import (
     assert_team_access,
     is_platform_admin,
@@ -95,6 +97,7 @@ def team_equipment(db: Session, team: Team) -> list[EquipmentOut]:
                            port=svc.port, proto=svc.proto)
             )
     marker_row = db.get(TeamMarker, team.id)
+    networks = checker_live.team_networks(assets)
     hosts = [a.name for a in assets if a.kind == "hypervisor"]
     only_host = hosts[0] if len(hosts) == 1 else None
 
@@ -104,6 +107,8 @@ def team_equipment(db: Session, team: Team) -> list[EquipmentOut]:
         item.is_server = a.kind in SERVER_KINDS
         item.host = a.host or None
         if item.is_server:
+            inside = str(a.mgmt_address) if a.mgmt_address else None
+            item.outside_address = checker_live.outside_address(a, inside, networks)
             if a.host:
                 item.runs_on = a.host
             elif only_host:
@@ -169,25 +174,83 @@ def _assert_member_or_reader(db: Session, user, team: Team) -> None:
 
 @router.get("/api/teams/{team_id}/live", response_model=TeamLiveOut)
 def get_team_live(team_id: UUID, db: Session = Depends(get_db), user=Depends(get_current_user)):
-    """Is each of the team's devices and TCP services answering right now?
-    Checked by this server (ping or TCP connect), kept for a minute."""
+    """Is each of the team's devices and services answering right now?
+    Hardware: pinged by this server (ping or TCP connect), kept a minute.
+    Services and servers: what the service checker found last (it checks
+    them from outside the team firewall). Without a checker set up, this
+    server does a plain TCP connect instead."""
     team = _team_or_404(db, team_id)
     _assert_member_or_reader(db, user, team)
     assets = _team_assets(db, team)
     status_of = {a.id: a.status for a in assets}
+    hardware = [a for a in assets if a.kind not in SERVER_KINDS]
     devices = [
         {"id": str(a.id), "status": a.status,
          "mgmt_address": str(a.mgmt_address) if a.mgmt_address else None}
-        for a in assets
+        for a in (hardware if checker_feed.configured() else assets)
     ]
-    services = []
+    rows = []
     if assets:
-        for svc in db.query(AssetService).filter(AssetService.asset_id.in_(list(status_of))).all():
-            services.append({
-                "id": str(svc.id), "address": str(svc.address), "port": svc.port,
-                "proto": svc.proto, "device_status": status_of[svc.asset_id],
-            })
-    return team_live.team_live(devices, services)
+        rows = db.query(AssetService).filter(AssetService.asset_id.in_(list(status_of))).all()
+
+    if not checker_feed.configured():
+        services = [{"id": str(svc.id), "address": str(svc.address), "port": svc.port, "proto": svc.proto,
+                     "device_status": status_of[svc.asset_id]} for svc in rows]
+        return team_live.team_live(devices, services)
+
+    out = team_live.team_live(devices, [])
+    out["source"] = "checker"
+    try:
+        entries = checker_live.live(team.name)["entries"]
+    except checker_feed.CheckerError as err:
+        entries = []
+        out["checker_error"] = str(err)
+    by_id = {e["service"]: e for e in entries}
+    mine = checker_live.registered(db, team)
+    per_asset: dict[str, list[dict]] = {}
+    for s in mine:
+        entry = by_id.get(s["id"])
+        if entry is None:
+            # The path's own service checks the same thing (website at .80).
+            entry = next((e for e in entries if e.get("address") == s["address"]
+                          and e["service"] == (s.get("check") or "")), None)
+        live = team_live.from_entry(entry)
+        out["services"][s["service_row"]] = live
+        per_asset.setdefault(s["asset_id"], []).append(live)
+    for a in assets:
+        if a.kind in SERVER_KINDS:
+            out["devices"][str(a.id)] = team_live.worst(per_asset.get(str(a.id), []))
+    return out
+
+
+@router.post("/api/teams/{team_id}/check", response_model=TeamCheckOut)
+def check_team_now(team_id: UUID, body: TeamCheckIn, db: Session = Depends(get_db),
+                   user=Depends(get_current_user)):
+    """The Check buttons: ask the service checker to check this team's
+    services now (or one server's). Unscored. Each button works once a
+    minute (the checker says how long to wait)."""
+    team = _team_or_404(db, team_id)
+    _assert_member_or_reader(db, user, team)
+    address = None
+    if body.asset_id is not None:
+        assets = _team_assets(db, team)
+        asset = next((a for a in assets if a.id == body.asset_id), None)
+        if asset is None:
+            raise HTTPException(status_code=404, detail="That server is not on this team")
+        inside = str(asset.mgmt_address) if asset.mgmt_address else None
+        address = checker_live.outside_address(asset, inside, checker_live.team_networks(assets))
+        if address is None:
+            raise HTTPException(status_code=409, detail="ForgeRange doesn't know this server's outside address yet. "
+                                                         "Run dw-register on it again.")
+    try:
+        checker_live.sync(db)
+        done = checker_live.check_now(team.name, address)
+    except checker_feed.CheckerError as err:
+        if err.status == 429:
+            raise HTTPException(status_code=429, detail=f"Checked less than a minute ago. Try again in {err.wait} s.",
+                                headers={"Retry-After": str(err.wait)})
+        raise HTTPException(status_code=err.status, detail=str(err))
+    return TeamCheckOut(checked=done.get("checked", 0), inside_left_to_agent=done.get("inside_left_to_agent", 0))
 
 
 @router.put("/api/teams/{team_id}/equipment", response_model=list[EquipmentOut])

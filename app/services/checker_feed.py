@@ -28,6 +28,7 @@ class CheckerError(Exception):
     def __init__(self, message: str, status: int = 502):
         super().__init__(message)
         self.status = status
+        self.wait = 0         # seconds, for a "checked less than a minute ago" (429)
 
 
 def configured() -> bool:
@@ -67,6 +68,13 @@ def call(method: str, path: str, body: Optional[dict] = None, timeout: float = 1
         raise CheckerError(f"The checker is not answering ({type(err).__name__})")
     if reply.status_code == 400:
         raise CheckerError(explain(reply), status=422)
+    if reply.status_code == 429:
+        err = CheckerError(explain(reply), status=429)
+        try:
+            err.wait = int(reply.json().get("wait") or 60)
+        except (ValueError, TypeError):
+            err.wait = 60
+        raise err
     if reply.status_code != 200:
         raise CheckerError(explain(reply))
     try:
