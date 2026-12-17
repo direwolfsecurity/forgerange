@@ -23,6 +23,10 @@ FILLABLE = re.compile(r"^[A-Za-z0-9{}._:/-]+$")
 # network still sees 192.168.{seat}.80.
 SEAT = "{seat}"
 TEAM = "{team}"
+# The web address of the team's own Proxmox, https://10.10.35.207:8006,
+# from the team's equipment (Teams page).
+PROXMOX = "{proxmox_url}"
+FROM_TEAM = (SEAT, TEAM, PROXMOX)
 
 
 @dataclass
@@ -57,15 +61,16 @@ def _placeholders(markdown: str) -> dict[str, str]:
         if not match:
             continue
         name, value = match.group(1), match.group(2).strip().strip("`")
-        if name in (SEAT, TEAM) or not FILLABLE.match(value):
+        if name in FROM_TEAM or not FILLABLE.match(value):
             continue
         out.setdefault(name, value)
     return out
 
 
-def fill(markdown: str, *, seat: int | None, team_name: str | None) -> str:
+def fill(markdown: str, *, seat: int | None, team_name: str | None,
+         proxmox_url: str | None = None) -> str:
     """The guide with this team's own values: {seat} becomes 105, {team} the
-    team's name, and every placeholder the guide's own table defines (like
+    team's name, {proxmox_url} the team's Proxmox web address, and every placeholder the guide's own table defines (like
     {web_public} = 192.168.{seat}.80) its value. The table rows that define
     them stay as written, so the page still teaches where the number comes
     from."""
@@ -75,6 +80,8 @@ def fill(markdown: str, *, seat: int | None, team_name: str | None) -> str:
         known[SEAT] = str(seat)
     if team_name:
         known[TEAM] = team_name
+    if proxmox_url:
+        known[PROXMOX] = proxmox_url
     for name, value in names.items():
         for key, real in known.items():
             value = value.replace(key, real)
@@ -96,6 +103,18 @@ def fill(markdown: str, *, seat: int | None, team_name: str | None) -> str:
             line = line.replace(key, real)
         out.append(line)
     return "".join(out)
+
+
+def proxmox_url(addresses: list[str]) -> str | None:
+    """https://ADDRESS:8006 when the team has exactly one Proxmox address,
+    else None (the guide then keeps {proxmox_url} as written)."""
+    unique = sorted(set(a for a in addresses if a))
+    if len(unique) != 1:
+        return None
+    host = unique[0].split("/")[0]
+    if ":" in host:
+        host = f"[{host}]"
+    return f"https://{host}:8006"
 
 
 def address(template: str, seat: int | None) -> str | None:

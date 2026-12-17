@@ -53,7 +53,8 @@ class BoxService(BaseModel):
 class EnrollIn(BaseModel):
     """What dw-register sends."""
 
-    code: str = Field(min_length=4, max_length=40)
+    # Empty: ForgeRange picks the team from the box's address.
+    code: str = Field(default="", max_length=40)
     hostname: str = Field(min_length=1, max_length=63)
     machine_id: str = Field(min_length=8, max_length=64)
     kind: Literal["vm", "container", "pi", "other"] = "vm"

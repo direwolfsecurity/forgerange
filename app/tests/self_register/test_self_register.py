@@ -153,3 +153,69 @@ def test_blue_box_re_registered_red_leaves_its_team(client, db):
     assert out["created"] is False and out["zone"] == "red"
     asset = db.query(RangeAsset).filter(RangeAsset.name == first["asset_name"]).one()
     assert asset.zone == "red" and db.get(TeamAsset, asset.id) is None
+
+
+# ------------------------------------------------------------ no code: team by address
+
+def _seat_device(db, team, seat):
+    from uuid import uuid4
+
+    asset = RangeAsset(name=f"fp-{seat}-{uuid4().hex[:6]}", kind="firewall", zone="seat", role="Seat firewall",
+                       seat_network=f"192.168.{seat}.0/24", status="built")
+    db.add(asset)
+    db.flush()
+    db.add(TeamAsset(asset_id=asset.id, team_id=team.id))
+    db.flush()
+    return asset
+
+
+def _from(address):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    return TestClient(app, client=(address, 50000))
+
+
+def test_no_code_team_comes_from_the_company_network(db):
+    team = make_team(db, make_org(db), name="team1")
+    _seat_device(db, team, 105)
+    # Through the team firewall's NAT the box comes from 192.168.105.x.
+    res = _from("192.168.105.2").post("/api/enroll", json=box(""))
+    assert res.status_code == 200, res.text
+    out = res.json()
+    assert out["team"] == "team1" and out["side"] == "blue" and out["zone"] == "seat"
+    assert out["marker"].startswith("dw-")
+    asset = db.query(RangeAsset).filter(RangeAsset.name == out["asset_name"]).one()
+    assert db.get(TeamAsset, asset.id).team_id == team.id
+    assert "team by its address" in asset.notes
+
+    # The code field can be left out altogether.
+    body = box("")
+    del body["code"]
+    assert _from("192.168.105.2").post("/api/enroll", json=body).status_code == 200
+
+
+def test_no_code_from_an_unknown_or_shared_network_is_refused(db):
+    org = make_org(db)
+    a, b = make_team(db, org), make_team(db, org)
+    _seat_device(db, a, 201)
+    _seat_device(db, b, 201)
+    unknown = _from("192.168.99.2").post("/api/enroll", json=box(""))
+    assert unknown.status_code == 403 and "no team has" in unknown.json()["detail"]
+    shared = _from("192.168.201.2").post("/api/enroll", json=box(""))
+    assert shared.status_code == 403 and "more than one team" in shared.json()["detail"]
+    # Nothing was added, and no wrong-code strikes were counted.
+    assert db.query(RangeAsset).filter(RangeAsset.added_by == "self_register").count() == 0
+    for _ in range(MAX_FAILS + 1):
+        assert _from("192.168.99.2").post("/api/enroll", json=box("")).status_code == 403
+
+
+def test_a_code_still_wins_over_the_address(client, db):
+    org = make_org(db)
+    seat_team = make_team(db, org, name="seatteam")
+    code_team = make_team(db, org, name="codeteam")
+    _seat_device(db, seat_team, 107)
+    code = _team_code(client, code_team)["code"]
+    res = _from("192.168.107.2").post("/api/enroll", json=box(code))
+    assert res.status_code == 200 and res.json()["team"] == "codeteam"

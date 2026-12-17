@@ -308,3 +308,41 @@ def test_run_facts_and_fact_rejections(change, message):
     change(doc)
     _, _, errors = check(doc)
     assert any(message in e for e in errors), errors
+
+
+def test_lab_card_shows_my_last_and_best_finished_try(client, db, auth_as):
+    from datetime import datetime, timedelta, timezone
+
+    from app.models.practice import PracticeRun
+
+    org = make_org(db)
+    teacher = make_user(db, RoleType.instructor, org)
+    student = make_user(db, RoleType.player, org)
+    other = make_user(db, RoleType.player, org)
+    auth_as(teacher)
+    ids = load_zip(client, lab_zip({"find-the-service": (lab_meta(), lab_doc())}), ["find-the-service"])
+    lab_id = ids["find-the-service"]
+
+    auth_as(student)
+    assert client.get("/api/practice/labs").json()[0]["played"] is None
+
+    start = datetime(2026, 12, 15, 13, 0, tzinfo=timezone.utc)
+
+    def run(user, score, level, hours, state="stopped", ready=True):
+        db.add(PracticeRun(
+            user_id=user.id, content_pack_id=lab_id, pack_key="find-the-service", pack_version="1.0.0",
+            title="Find the service", level=level, state=state, plan={}, score=score,
+            created_at=start + timedelta(hours=hours), ready_at=start + timedelta(hours=hours) if ready else None,
+            stopped_at=start + timedelta(hours=hours, minutes=40)))
+        db.flush()
+
+    run(student, 30, 1, 0)                 # best
+    run(student, 20, 3, 2)                 # last finished
+    run(student, 0, 2, 3, ready=False)     # never got going: not a try
+    run(other, 25, 1, 4)                   # someone else's: never shown
+
+    played = client.get("/api/practice/labs").json()[0]["played"]
+    assert played["tries"] == 2 and played["last_score"] == 20 and played["best_score"] == 30
+    assert played["last_level_name"] == "Competent"
+    assert played["last_played_at"].startswith("2026-12-15T15:40")
+    assert client.get(f"/api/practice/labs/{lab_id}").json()["played"]["tries"] == 2

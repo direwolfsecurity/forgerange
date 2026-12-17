@@ -16,6 +16,17 @@ class LevelOut(BaseModel):
     hints: bool          # this lab offers hints at this level
 
 
+class PlayedOut(BaseModel):
+    """The student's own finished tries of a lab, for its card: how many, the
+    last one's score and when, and the best score. Only their own."""
+
+    tries: int
+    last_score: int
+    last_level_name: str
+    last_played_at: datetime
+    best_score: int
+
+
 class PracticeLabOut(BaseModel):
     id: UUID
     key: str
@@ -36,6 +47,7 @@ class PracticeLabOut(BaseModel):
     released: Optional[date] = None
     added_at: datetime
     updated_at: datetime
+    played: Optional[PlayedOut] = None   # None: the student has not finished a try yet
 
 
 class MachineOut(BaseModel):

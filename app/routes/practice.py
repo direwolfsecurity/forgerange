@@ -26,7 +26,7 @@ from app.models.practice import PracticeRun
 from app.routes.console_proxy import _get_current_user_ws, mint_console, relay_console, take_console
 from runtime.proxmox_client import ProxmoxAPIError
 from app.schemas.practice import (
-    AnswerIn, AnswerOut, ConsoleTicketOut, HintIn, HintOut, LevelOut, PracticeLabDetailOut, PracticeLabOut, RunOut,
+    AnswerIn, AnswerOut, ConsoleTicketOut, HintIn, HintOut, LevelOut, PlayedOut, PracticeLabDetailOut, PracticeLabOut, RunOut,
     RunStartIn,
 )
 from app.services.practice.scoring import ScoreError, answer as check_answer, take_hint
@@ -40,7 +40,31 @@ router = APIRouter(prefix="/api/practice", tags=["Practice"])
 LAB = "lab"
 
 
-def _lab_out(pack: ContentPack) -> PracticeLabOut:
+# A finished try: it got going (the machines were ready) and it is over.
+FINISHED = ("stopped", "error")
+
+
+def _played(db: Session, user) -> dict[UUID, PlayedOut]:
+    """{lab id: PlayedOut} from the student's own finished tries."""
+    runs = (db.query(PracticeRun)
+            .filter(PracticeRun.user_id == getattr(user, "id", None), PracticeRun.content_pack_id.isnot(None),
+                    PracticeRun.state.in_(FINISHED), PracticeRun.ready_at.isnot(None))
+            .order_by(PracticeRun.created_at.desc()).all())
+    out: dict[UUID, PlayedOut] = {}
+    for run in runs:
+        known = out.get(run.content_pack_id)
+        if known is None:
+            # Newest first, so the first run seen is the last one played.
+            out[run.content_pack_id] = PlayedOut(
+                tries=1, last_score=run.score, last_level_name=LEVEL_NAMES.get(run.level, str(run.level)),
+                last_played_at=run.stopped_at or run.created_at, best_score=run.score)
+            continue
+        known.tries += 1
+        known.best_score = max(known.best_score, run.score)
+    return out
+
+
+def _lab_out(pack: ContentPack, played: Optional[PlayedOut] = None) -> PracticeLabOut:
     tasks = pack.items or []
     questions = [q for task in tasks for q in task.get("questions") or []]
     return PracticeLabOut(
@@ -49,7 +73,7 @@ def _lab_out(pack: ContentPack) -> PracticeLabOut:
         tasks=len(tasks), questions=len(questions), total_points=sum(q.get("points", 0) for q in questions),
         machines=len((pack.settings or {}).get("machines") or []),
         publisher=pack.publisher or "", authors=pack.authors or [], license=pack.license or "",
-        released=pack.released, added_at=pack.created_at, updated_at=pack.loaded_at,
+        released=pack.released, added_at=pack.created_at, updated_at=pack.loaded_at, played=played,
     )
 
 
@@ -57,7 +81,8 @@ def _lab_out(pack: ContentPack) -> PracticeLabOut:
 def list_labs(db: Session = Depends(get_db), user=Depends(get_current_user)):
     packs = (db.query(ContentPack).filter(ContentPack.type == LAB, ContentPack.active.is_(True))
              .order_by(ContentPack.title.asc()).all())
-    return [_lab_out(p) for p in packs]
+    played = _played(db, user)
+    return [_lab_out(p, played.get(p.id)) for p in packs]
 
 
 def _active_lab(db: Session, pack_id: UUID) -> ContentPack:
@@ -77,7 +102,7 @@ def get_lab(pack_id: UUID, level: int = Query(1, ge=1, le=5),
     hint_levels = set(settings.get("hint_levels") or [])
     has_hints = any(task.get("hint") for task in pack.items or [])
     return PracticeLabDetailOut(
-        **_lab_out(pack).model_dump(),
+        **_lab_out(pack, _played(db, user).get(pack.id)).model_dump(),
         levels=[LevelOut(level=n, name=LEVEL_NAMES[n], hints=has_hints and n in hint_levels) for n in LEVELS],
         shown_level=level, level_name=shown["level_name"], objective=shown["objective"], intro=shown["intro"],
         lab_machines=shown["machines"], lab_tasks=shown["tasks"], changes=pack.changes or [],

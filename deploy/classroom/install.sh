@@ -386,7 +386,8 @@ server {
     }
     # dw-register (range packages direwolf-register, direwolf-redcell) on team
     # servers and red Kali boxes also stays on plain HTTP: a fresh box may not
-    # trust the range root yet. The one-time code is the proof; POST only.
+    # trust the range root yet. POST only. The team comes from the box's
+    # source address (or a one-time code), so pass the real one, unappended.
     location = /api/enroll {
         limit_except POST { deny all; }
         client_max_body_size 16k;
