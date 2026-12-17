@@ -1,10 +1,11 @@
 "use client";
 
-// The range equipment a team has (seat firewalls, mostly). A device belongs
-// to one team at a time: choosing one that another team has moves it here.
+// The range equipment a team has: hardware, and the servers on it (lists in
+// components/range/TeamDevices). A device belongs to one team at a time:
+// choosing one that another team has moves it here.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ManageLink, SshLinksHelp } from "@/components/range/ManageLink";
+import { TeamDevices } from "@/components/range/TeamDevices";
 
 import { api } from "@/lib/api";
 import type { Equipment } from "@/lib/api/teamEquipment";
@@ -94,9 +95,10 @@ export function TeamEquipment({ teamId, canWrite }: { teamId: string; canWrite: 
     <section className="space-y-3">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-lg font-semibold">Equipment</h2>
+          <h2 className="text-lg font-semibold">Hardware and servers</h2>
           <p className="text-sm text-muted-foreground">
-            Range devices this team uses. rangeplay groups them as one team (teams.csv).
+            Range devices this team uses. rangeplay groups them as one team (teams.csv). Servers
+            that register themselves are added here on their own.
           </p>
         </div>
         <Button variant="outline" disabled={!canWrite} onClick={() => void openPicker()}>
@@ -111,38 +113,7 @@ export function TeamEquipment({ teamId, canWrite }: { teamId: string; canWrite: 
         </div>
       )}
 
-      <div className="rounded-md border overflow-hidden">
-        <table className="w-full text-sm">
-          <thead className="bg-muted/40">
-            <tr>
-              <th className="px-3 py-2 text-left">Device</th>
-              <th className="px-3 py-2 text-left">Seat network</th>
-              <th className="px-3 py-2 text-left">Manage it at</th>
-              <th className="px-3 py-2 text-left">Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((e) => (
-              <tr key={e.id} className="border-t">
-                <td className="px-3 py-2 font-medium">{e.name}</td>
-                <td className="px-3 py-2 font-mono">{e.seat_network ?? "—"}</td>
-                <td className="px-3 py-2 font-mono">
-                  <ManageLink kind={e.kind} address={e.mgmt_address} />
-                </td>
-                <td className="px-3 py-2 text-muted-foreground">{e.status.replace("_", " ")}</td>
-              </tr>
-            ))}
-            {items.length === 0 && (
-              <tr>
-                <td colSpan={4} className="px-3 py-4 text-center text-muted-foreground">
-                  No equipment yet.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-      {items.length > 0 && <SshLinksHelp />}
+      <TeamDevices teamId={teamId} items={items} canSetHost={canWrite} onItems={setItems} />
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">

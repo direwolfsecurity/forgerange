@@ -402,6 +402,9 @@ works (`users.must_change_password`). Migration `016_team_equipment_first_login.
 
 * GET `/api/teams/{team_id}/equipment` — the team's devices
 * PUT `/api/teams/{team_id}/equipment` — `{asset_ids}`; replaces the set, moves devices off other teams of the same org, 409 if another org holds one
+* PUT `/api/teams/{team_id}/equipment/{asset_id}/host` — `{host}`: which of the team's Proxmox hosts a VM/container runs on (null = not known)
+* GET `/api/teams/{team_id}/live` — team members or team readers: is each device (ping/TCP) and each TCP service (connect) answering; cached a minute per address
+* The equipment list splits into hardware and servers (`is_server`: kind vm/container) and carries `runs_on` (host, else the team's only Proxmox host, `runs_on_guessed`), `services`, `added_by`, and for self-registered boxes `marker` and `last_check_in`
 * GET `/api/range/equipment` — every device that can be given out (not retired), with its team; another org's team shows as "(taken)"
 * GET `/api/range/teams.csv` — rangeplay's teams.csv for the org (platform admin: all)
 * POST `/api/users/roster` — `{csv, apply, org_id?}`, columns `alias,team,role`; preview unless `apply`; any error row blocks the apply; missing teams are created; each new login's setup code is returned once
