@@ -355,6 +355,11 @@ function SignoffGrid({
     <Panel>
       <PanelBody className="flex flex-col gap-3 p-4">
         <SectionHead label="Teams (teachers)" count={grid?.teams.length} />
+        <p className="text-sm">
+          <Link href={`/paths/${path.id}/progress`} className="underline">
+            Tier progress: timeline, dates and services for grading
+          </Link>
+        </p>
         <p className="text-sm text-comp-text-dim">
           Set each team&apos;s company network (its guides then show its own
           addresses) and the step it is working on. Tick a step&apos;s box when

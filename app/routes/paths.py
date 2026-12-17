@@ -11,7 +11,10 @@ from __future__ import annotations
 from datetime import date, datetime, timezone
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+import csv
+import io
+
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 from sqlalchemy.orm import Session
 
 from app.core.capabilities import has_capability, resolve_nav_capabilities
@@ -39,12 +42,17 @@ from app.schemas.paths import (
     PathTaskOut,
     PathTeamRowOut,
     PathTeamsOut,
+    PathProgressOut,
+    ProgressCellOut,
+    ProgressServicesOut,
+    ProgressTeamOut,
     SignoffCellOut,
     SignoffIn,
     TaskTickIn,
     TeamStateAllIn,
     TeamStateIn,
 )
+from app.services import checker_feed, checker_live
 from app.services.learn import library
 from app.services.paths import progress
 from app.services.paths.docs import for_students
@@ -382,6 +390,122 @@ def path_teams(path_id: UUID, class_id: UUID | None = None, db: Session = Depend
     order = {s["id"]: n for n, s in enumerate(path.steps or [])}
     out = [_team_row(db, path, team, [r for r in rows if r.team_id == team.id], order) for team in teams]
     return PathTeamsOut(steps=[PathGuideOut(id=s["id"], title=s["title"]) for s in path.steps or []], teams=out)
+
+
+# ------------------------------------------------------------ tier progress (grading evidence)
+# One row per team: when each tier was signed off, how many of its tasks the team ticked and
+# when, and what the service checker last found. Evidence for the teacher, never a grade.
+
+def _parse_time(text) -> datetime | None:
+    if not text:
+        return None
+    try:
+        return datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def _checker_entries() -> tuple[str, str | None, list[dict]]:
+    """("off" | "ok" | "error", error text, every team entry the checker has)."""
+    if not checker_feed.configured():
+        return "off", None, []
+    try:
+        entries = checker_live.live()["entries"]
+    except checker_feed.CheckerError as err:
+        return "error", str(err), []
+    return "ok", None, [e for e in entries if not e.get("cell")]
+
+
+def _team_services(entries: list[dict], team_name: str) -> ProgressServicesOut | None:
+    mine = [e for e in entries if e.get("team") == team_name]
+    if not mine:
+        return None
+    times = [t for t in (_parse_time(e.get("checked_at")) for e in mine) if t]
+    return ProgressServicesOut(
+        up=sum(1 for e in mine if e.get("state") == "up"),
+        total=len(mine),
+        regressed=sum(1 for e in mine if e.get("regressed")),
+        checked_at=max(times) if times else None,
+    )
+
+
+def _progress_team(db: Session, path: ContentPath, team: Team, entries: list[dict]) -> ProgressTeamOut:
+    signed = _signoffs(db, path, team_id=team.id)
+    ticks = _ticks(db, path, team.id)
+    state = _state(db, path, team.id)
+    cells: list[ProgressCellOut] = []
+    activity: list[datetime] = []
+    for step in path.steps or []:
+        sid = step["id"]
+        tasks = _step_tasks(path, step)
+        task_ids = {t.id for t in tasks}
+        mine = [t for tid, t in ticks.get(sid, {}).items() if tid in task_ids]
+        times = sorted(t.done_at for t in mine)
+        row = signed.get(sid)
+        cells.append(ProgressCellOut(
+            step_id=sid,
+            signed_at=row.signed_at if row else None,
+            ticks_done=len(mine),
+            ticks_total=len(tasks),
+            first_tick_at=times[0] if times else None,
+            last_tick_at=times[-1] if times else None,
+        ))
+        activity.extend(times)
+        if row:
+            activity.append(row.signed_at)
+    return ProgressTeamOut(
+        team_id=team.id, name=team.name, class_id=team.class_id,
+        current_step=state.current_step if state else None,
+        passed=sum(1 for c in cells if c.signed_at),
+        cells=cells,
+        last_activity_at=max(activity) if activity else None,
+        services=_team_services(entries, team.name),
+    )
+
+
+def _progress(db: Session, path: ContentPath, user, class_id: UUID | None) -> PathProgressOut:
+    teams = [t for t in _org_teams(db, user) if class_id is None or t.class_id == class_id]
+    checker, error, entries = _checker_entries()
+    return PathProgressOut(
+        steps=[PathGuideOut(id=s["id"], title=s["title"]) for s in path.steps or []],
+        teams=[_progress_team(db, path, team, entries) for team in teams],
+        checker=checker, checker_error=error,
+    )
+
+
+@router.get("/{path_id}/progress", response_model=PathProgressOut)
+def path_progress(path_id: UUID, class_id: UUID | None = None, db: Session = Depends(get_db),
+                  user=Depends(get_current_user)):
+    """Every team's progress along the path, with dates, for the teacher's chart."""
+    _need(user, "teams:read")
+    path = _path_or_404(db, path_id, user)
+    return _progress(db, path, user, class_id)
+
+
+def _when(value: datetime | None) -> str:
+    return value.isoformat(timespec="minutes") if value else ""
+
+
+@router.get("/{path_id}/progress.csv")
+def path_progress_csv(path_id: UUID, class_id: UUID | None = None, db: Session = Depends(get_db),
+                      user=Depends(get_current_user)):
+    """The same, one line per team x step, for a spreadsheet."""
+    _need(user, "teams:read")
+    path = _path_or_404(db, path_id, user)
+    data = _progress(db, path, user, class_id)
+    titles = {s.id: s.title for s in data.steps}
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow(["team", "step", "title", "signed_off", "tasks_done", "tasks_total",
+                     "first_tick", "last_tick", "current_step"])
+    for team in data.teams:
+        for cell in team.cells:
+            writer.writerow([team.name, cell.step_id, titles.get(cell.step_id, ""), _when(cell.signed_at),
+                             cell.ticks_done, cell.ticks_total, _when(cell.first_tick_at),
+                             _when(cell.last_tick_at), "yes" if team.current_step == cell.step_id else ""])
+    name = (path.path_key or "path") + "-progress.csv"
+    return Response(content=out.getvalue(), media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 def _team_row(db: Session, path: ContentPath, team: Team, rows: list[PathSignoff] | None = None,
