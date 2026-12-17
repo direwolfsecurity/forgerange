@@ -6,6 +6,15 @@
 import { get, post } from "./client";
 import type { PackChange, PackCredits, PackLevel } from "./learn";
 
+/** The student's own finished tries of a lab (null: none yet). */
+export interface PlayedSummary {
+  tries: number;
+  last_score: number;
+  last_level_name: string;
+  last_played_at: string;
+  best_score: number;
+}
+
 export interface PracticeLab extends PackCredits {
   id: string;
   key: string;
@@ -22,6 +31,7 @@ export interface PracticeLab extends PackCredits {
   machines: number;
   added_at: string;
   updated_at: string;
+  played: PlayedSummary | null;
 }
 
 export interface DreyfusLevel {

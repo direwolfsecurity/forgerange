@@ -216,6 +216,19 @@ def _seat(db: Session, path: ContentPath, team: Team | None) -> int | None:
     return _suggested_seat(db, team.id)
 
 
+def _proxmox_url(db: Session, team: Team | None, seat: int | None) -> str | None:
+    """The team's Proxmox web page, from its equipment: the one hypervisor
+    with a management address. With several, the one on the team's seat."""
+    if team is None:
+        return None
+    hosts = (db.query(RangeAsset).join(TeamAsset, TeamAsset.asset_id == RangeAsset.id)
+             .filter(TeamAsset.team_id == team.id, RangeAsset.kind == "hypervisor",
+                     RangeAsset.mgmt_address.isnot(None)).all())
+    if len(hosts) > 1 and seat is not None:
+        hosts = [h for h in hosts if seat_of(h) == seat] or hosts
+    return progress.proxmox_url([str(h.mgmt_address) for h in hosts])
+
+
 def _ticks(db: Session, path: ContentPath, team_id) -> dict[str, dict[str, PathTaskTick]]:
     """{step id: {task id: tick}} for one team."""
     out: dict[str, dict[str, PathTaskTick]] = {}
@@ -310,9 +323,10 @@ def get_doc(path_id: UUID, doc_id: str, team_id: UUID | None = None, db: Session
         _, team = _passed_for(db, path, user)
     seat = _seat(db, path, team)
     name = team.name if team else None
+    pve = _proxmox_url(db, team, seat)
 
     def shaped(doc: str | None) -> str:
-        return progress.fill(_doc_text(path, doc, teacher), seat=seat, team_name=name)
+        return progress.fill(_doc_text(path, doc, teacher), seat=seat, team_name=name, proxmox_url=pve)
 
     if doc_id == "intro" and path.intro_doc:
         return PathDocOut(id="intro", title=path.title, markdown=shaped(path.intro_doc), seat=seat, team_name=name)

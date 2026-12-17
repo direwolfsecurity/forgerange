@@ -154,23 +154,37 @@ a `super_admin`. Add `--role instructor` for another teacher.
 ### Servers that register themselves (dw-register)
 
 Team servers and red Kali boxes add themselves to the Range inventory with a
-range package from mirror.lab (range repo: `assets/grey/mirrors/packages`):
+range package from mirror.lab (range repo: `assets/grey/mirrors/packages`).
 
-1. On the team's page (Admin > Teams > the team), **Register a server** >
-   **New code**. Red Kali codes are on Admin > Range. The code is shown once.
-2. On the box: `sudo apt install direwolf-register` (Kali: `direwolf-redcell`),
-   then `sudo dw-register CODE`.
+**Team servers need no code.** ForgeRange picks the team from the address the
+box connects from. A box inside a team firewall goes out through the firewall's
+NAT, so it comes from the team's company network (192.168.105.x for team 1),
+and the team's equipment on the Teams page has that seat network.
+
+1. Give each team its equipment first (Admin > Teams > the team > Equipment):
+   at least its seat firewall, so the team owns its company network.
+2. On the box: `sudo apt install direwolf-register`, then `dw-register`
+   (containers log in as root, so no `sudo`).
 3. The box appears on Range Inventory ("Registered itself"), on the team's
    Equipment list, and in `GET /api/range/services` (team x service x address
    + the team's marker) for the service checker.
 
+If the box's address names no team, or two teams have the same seat network,
+it is refused with the address it came from. Fix the team's equipment, or make
+a code on the team's page (**Register a server** > **New code**, shown once)
+and run `dw-register CODE`. A code always wins over the address.
+
+Red Kali boxes always use a code: Admin > Range > red codes, then
+`sudo apt install direwolf-redcell` and `sudo dw-redcell enroll CODE`.
+
 The box reaches ForgeRange on plain HTTP port 80 (`http://register.lab/api/enroll`):
 with HTTPS on, port 80 still answers `/trust/` and `POST /api/enroll` and redirects
-everything else. Point the range name `register.lab` at the address players reach
-(10.10.35.8 on the classroom server). No new firewall hole: it is the port players
-already use. No token or key is left on the box; to update its record, run
-`dw-register` again with a new code. Ten wrong
-codes from one address in ten minutes get "wait ten minutes".
+everything else. Point the range name `register.lab` at the address game boxes
+reach (the WHITECELL address 172.16.12.20 on the classroom server). nginx passes
+the real source address to ForgeRange (`X-Forwarded-For $remote_addr`, which a
+box cannot fake). No token or key is left on the box; to update its record, run
+`dw-register` again. Ten wrong codes from one address in ten minutes get "wait
+ten minutes".
 
 ### Live status on Range Inventory
 

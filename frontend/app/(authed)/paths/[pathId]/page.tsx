@@ -16,6 +16,8 @@ import {
   Check,
   FlaskConical,
   FileText,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from "lucide-react";
 
 import { api } from "@/lib/api";
@@ -34,6 +36,9 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 const INTRO = "intro";
+// Whether the step list is folded away, so the guide gets the whole width.
+// Remembered in this browser only.
+const LIST_KEY = "forgerange.paths.stepListHidden";
 
 function RefLink({ item, kind }: { item: PathRef; kind: "learn" | "lab" }) {
   const Icon = kind === "learn" ? BookOpen : FlaskConical;
@@ -497,6 +502,18 @@ export default function PathPage() {
       );
   }, [pathId]);
 
+  const [listHidden, setListHidden] = useState(false);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    setListHidden(window.localStorage.getItem(LIST_KEY) === "1");
+  }, []);
+  const toggleList = () => {
+    const next = !listHidden;
+    setListHidden(next);
+    if (typeof window !== "undefined")
+      window.localStorage.setItem(LIST_KEY, next ? "1" : "0");
+  };
+
   const viewAsId = viewAs?.id;
   useEffect(() => {
     api
@@ -592,8 +609,25 @@ export default function PathPage() {
         )}
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[22rem_1fr]">
-        <div className="flex flex-col gap-2">
+      {/* minmax(0, 1fr): a wide code block or table scrolls inside the guide
+          instead of pushing the guide off the right edge of the screen. */}
+      <div
+        className={cn(
+          "grid gap-6",
+          listHidden
+            ? "grid-cols-[minmax(0,1fr)]"
+            : "lg:grid-cols-[17rem_minmax(0,1fr)] xl:grid-cols-[19rem_minmax(0,1fr)]",
+        )}
+      >
+        <div className={cn("flex min-w-0 flex-col gap-2", listHidden && "hidden")}>
+          <button
+            type="button"
+            onClick={toggleList}
+            className="flex items-center gap-2 self-start text-left text-xs text-comp-text-dim hover:text-comp-text"
+            title="Hide the steps so the guide gets the whole width"
+          >
+            <PanelLeftClose className="h-4 w-4" /> Hide steps
+          </button>
           <button
             type="button"
             onClick={() => showDoc(INTRO)}
@@ -656,8 +690,19 @@ export default function PathPage() {
           )}
         </div>
 
-        <Panel>
-          <PanelBody className="p-6">
+        <Panel className="min-w-0">
+          <PanelBody className="p-4 sm:p-6">
+            {listHidden && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="mb-4"
+                onClick={toggleList}
+                title="Show the steps and their build tasks again"
+              >
+                <PanelLeftOpen className="mr-1 h-4 w-4" /> Show steps
+              </Button>
+            )}
             {viewAs && (
               <p className="mb-4 flex flex-wrap items-center gap-2 text-sm text-comp-text-dim">
                 Reading as {viewAs.name}

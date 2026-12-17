@@ -2,9 +2,11 @@
 
 // One-time codes for dw-register. A student installs the range package
 // direwolf-register (red Kali boxes: direwolf-redcell) from mirror.lab and
-// runs `sudo dw-register CODE`; the box adds itself to the Range inventory
-// (and, with a team code, to the team). The code is shown once, right after
-// it is made: ForgeRange keeps only a hash of it.
+// runs `dw-register`; the box adds itself to the Range inventory and to the
+// team whose company network it comes from (Teams page equipment), so a team
+// needs no code. A team code is only for a box whose address names no team;
+// red Kali boxes always use a red code. A code is shown once, right after it
+// is made: ForgeRange keeps only a hash of it.
 
 import { useCallback, useEffect, useState } from "react";
 
@@ -97,8 +99,19 @@ export function EnrollCodes({
           <p className="text-sm text-muted-foreground max-w-2xl">
             On the {red ? "Kali box" : "team's server"}:{" "}
             <code className="font-mono">sudo apt install {pkg}</code>, then{" "}
-            <code className="font-mono">sudo dw-register CODE</code>. It adds itself to the
-            Range inventory{red ? " in the red zone" : " and to this team"}. Codes are shown once.
+            {red ? (
+              <>
+                <code className="font-mono">sudo dw-redcell enroll CODE</code>. It adds itself to the
+                Range inventory in the red zone. Codes are shown once.
+              </>
+            ) : (
+              <>
+                <code className="font-mono">dw-register</code>. No code needed: ForgeRange finds this
+                team from the company network the server comes from (the seat network of the team&apos;s
+                equipment). Make a code only for a server on a network that is not the team&apos;s:{" "}
+                <code className="font-mono">dw-register CODE</code>. Codes are shown once.
+              </>
+            )}
           </p>
         </div>
         {canWrite && (

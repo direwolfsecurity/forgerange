@@ -2,7 +2,7 @@
 #
 # Servers that register themselves (app/services/self_register.py).
 #
-#   POST   /api/enroll                         dw-register on the box (no login: the code is the proof)
+#   POST   /api/enroll                         dw-register on the box (no login: the address or a code is the proof)
 #   GET    /api/teams/{team_id}/enroll-codes   a team's codes (teams:read)
 #   POST   /api/teams/{team_id}/enroll-codes   a new code for the team (teams:write)
 #   GET    /api/range/enroll-codes             every code (platform admin)
@@ -11,8 +11,10 @@
 #   GET    /api/range/services                 team x service x address + marker, for the service checker
 #
 # /api/enroll is the only part a student's server needs. nginx also answers it on
-# plain HTTP port 80 (deploy/classroom/install.sh), next to /trust/. It counts
-# wrong codes per address and stops answering after too many.
+# plain HTTP port 80 (deploy/classroom/install.sh), next to /trust/. With no
+# code, the team comes from the address the box connects from (the team's
+# company network, through its firewall's NAT). It counts wrong codes per
+# address and stops answering after too many.
 
 from __future__ import annotations
 
@@ -41,7 +43,9 @@ from app.schemas.self_register import (
 )
 from app.services import range_feed
 from app.services.operations.admin_log import log_admin
-from app.services.self_register import EnrollError, make_code, register_box, use_code
+from app.services.self_register import (
+    EnrollError, NoTeamError, make_code, register_box, team_for_address, use_code,
+)
 from app.services.team_equipment import assert_team_access, is_platform_admin
 
 router = APIRouter(tags=["Self registration"])
@@ -97,15 +101,24 @@ def _team_or_404(db: Session, team_id: UUID) -> Team:
 @router.post("/api/enroll", response_model=EnrollOut)
 def enroll(body: EnrollIn, request: Request, db: Session = Depends(get_db)):
     ip = _client_ip(request)
-    if _too_many_fails(ip):
-        raise HTTPException(status_code=429, detail="Too many wrong codes. Wait ten minutes.")
-    try:
-        code = use_code(db, body.code)
-    except EnrollError as err:
-        # use_code changed nothing; nothing to undo.
-        _count_fail(ip)
-        raise HTTPException(status_code=403, detail=str(err))
-    result = register_box(db, code, body, ip)
+    if not body.code.strip():
+        # No code: the box's own address picks the team (blue only).
+        try:
+            team = team_for_address(db, ip)
+        except NoTeamError as err:
+            raise HTTPException(status_code=403, detail=str(err))
+        result = register_box(db, "blue", team, body, ip)
+    else:
+        if _too_many_fails(ip):
+            raise HTTPException(status_code=429, detail="Too many wrong codes. Wait ten minutes.")
+        try:
+            code = use_code(db, body.code)
+        except EnrollError as err:
+            # use_code changed nothing; nothing to undo.
+            _count_fail(ip)
+            raise HTTPException(status_code=403, detail=str(err))
+        team = db.get(Team, code.team_id) if code.team_id else None
+        result = register_box(db, code.side, team, body, ip)
     log_admin(
         db,
         actor_id=None,

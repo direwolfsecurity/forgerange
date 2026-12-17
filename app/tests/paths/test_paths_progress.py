@@ -35,6 +35,8 @@ nat (DMZ,outside) static 192.168.{seat}.80
 **N2. Let customers in.** Then check `{web_public}` shows {team}.
 
 **N1. Same id again is ignored.**
+
+Proxmox: {proxmox_url}
 """
 
 
@@ -61,6 +63,20 @@ def test_fill_without_a_seat_keeps_seat_placeholders():
     text = progress.fill(GUIDE, seat=None, team_name=None)
     assert "static 192.168.{seat}.80" in text and "`{web_public}`" in text
     assert "static address `10.9.9.80`" in text     # needs no seat
+
+
+def test_fill_proxmox_url_or_kept_as_written():
+    guide = "Open [your team's Proxmox]({proxmox_url}) at {proxmox_url}.\n"
+    text = progress.fill(guide, seat=105, team_name="Acme", proxmox_url="https://10.10.35.207:8006")
+    assert text == "Open [your team's Proxmox](https://10.10.35.207:8006) at https://10.10.35.207:8006.\n"
+    assert progress.fill(guide, seat=105, team_name="Acme") == guide
+
+
+def test_proxmox_url_needs_exactly_one_address():
+    assert progress.proxmox_url(["10.10.35.207/32"]) == "https://10.10.35.207:8006"
+    assert progress.proxmox_url(["10.10.35.207", "10.10.35.207"]) == "https://10.10.35.207:8006"
+    assert progress.proxmox_url(["10.10.35.207", "10.10.35.208"]) is None
+    assert progress.proxmox_url([]) is None
 
 
 def test_services_later_step_changes_first_step_stays():
@@ -151,6 +167,24 @@ def test_student_guide_has_their_own_addresses(client, auth_as, school, db):
     assert "192.168.{seat}.80" in plain["markdown"]
     copy = client.get(f"/api/paths/{path_id}/docs/tier-1", params={"team_id": str(school["team"].id)}).json()
     assert "static 192.168.105.80" in copy["markdown"]
+
+
+def test_guide_links_the_teams_own_proxmox(client, auth_as, school, db):
+    _firewall(db, school["team"], 105)
+    pve = RangeAsset(name=f"pve-{uuid4().hex[:6]}", kind="hypervisor", zone="seat", role="Team Proxmox",
+                     mgmt_address="10.10.35.207", seat_network="192.168.105.0/24", status="built")
+    db.add(pve)
+    db.flush()
+    db.add(TeamAsset(asset_id=pve.id, team_id=school["team"].id))
+    db.flush()
+    path_id = _load(client, auth_as, school)
+    auth_as(school["alice"])
+    doc = client.get(f"/api/paths/{path_id}/docs/tier-1").json()
+    assert "Proxmox: https://10.10.35.207:8006" in doc["markdown"]
+    # Another team without a Proxmox keeps the placeholder.
+    auth_as(school["eve"])
+    other = client.get(f"/api/paths/{path_id}/docs/tier-1").json()
+    assert "Proxmox: {proxmox_url}" in other["markdown"]
 
 
 def test_two_firewalls_need_the_teacher_to_pick(client, auth_as, school, db):

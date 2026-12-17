@@ -2,10 +2,15 @@
 #
 # Servers that register themselves in the Range inventory.
 #
-# The teacher makes a one-time enrollment code (for a team, or for the red
-# cell). A student installs the range package direwolf-register and runs
-# `sudo dw-register CODE`. The box sends what it is (name, addresses, OS,
-# the services it runs) to POST /api/enroll, and ForgeRange:
+# A student installs the range package direwolf-register and runs
+# `dw-register` (no code). ForgeRange picks the team from the address the
+# box comes from: the team firewall's NAT makes a box inside it come from
+# the team's company network (192.168.105.x), and the Teams page equipment
+# says which team has that network. A one-time enrollment code still works
+# (`dw-register CODE`), for a box whose address names no team, and red cell
+# boxes always use one (dw-redcell enroll CODE). The box sends what it is
+# (name, addresses, OS, the services it runs) to POST /api/enroll, and
+# ForgeRange:
 #
 #   - adds the box to the inventory (added_by self_register) or updates it,
 #   - gives it to the code's team (blue codes),
@@ -13,7 +18,7 @@
 #   - answers with the team's marker, which range packages plant.
 #
 # Nothing secret goes back to the box and nothing is kept there: to update
-# the record, run dw-register again with a new code.
+# the record, run dw-register again.
 
 from __future__ import annotations
 
@@ -44,6 +49,10 @@ MAX_USES = 50
 class EnrollError(Exception):
     """The code is wrong, used up or out of date. One message for all three,
     so a guesser learns nothing."""
+
+
+class NoTeamError(Exception):
+    """No code, and the box's address names no team (or more than one)."""
 
 
 def now() -> datetime:
@@ -114,6 +123,39 @@ def use_code(db: Session, code: str) -> EnrollmentCode:
     return row
 
 
+# ------------------------------------------------------------------ team by address
+
+def team_for_address(db: Session, source_ip: Optional[str]) -> Team:
+    """The team whose company network the box comes from: the seat network
+    (192.168.105.0/24) of a device given to the team on the Teams page.
+    Raises NoTeamError when no team, or more than one, has that network."""
+    address = _ip(source_ip) if source_ip else None
+    if address is None:
+        raise NoTeamError("ForgeRange could not see your server's address.")
+    ip = ipaddress.ip_address(address)
+    rows = (
+        db.query(RangeAsset.seat_network, TeamAsset.team_id)
+        .join(TeamAsset, TeamAsset.asset_id == RangeAsset.id)
+        .filter(RangeAsset.seat_network.isnot(None))
+        .all()
+    )
+    teams = set()
+    for network, team_id in rows:
+        try:
+            net = ipaddress.ip_network(str(network), strict=False)
+        except ValueError:
+            continue
+        if net.version == ip.version and ip in net:
+            teams.add(team_id)
+    if len(teams) != 1:
+        why = "no team has" if not teams else "more than one team has"
+        raise NoTeamError(
+            f"Your server comes from {address}, and {why} that network on the Teams page. "
+            "Ask your teacher to check your team's equipment, or for a code: dw-register CODE."
+        )
+    return db.get(Team, teams.pop())
+
+
 # ------------------------------------------------------------------ markers
 
 def team_marker(db: Session, team_id: UUID) -> str:
@@ -160,11 +202,9 @@ def _team_prefix(team: Team) -> str:
     return _clean_name(team.name).lower()
 
 
-def register_box(db: Session, code: EnrollmentCode, box, source_ip: Optional[str]) -> dict:
-    """Add or update the box, give it to the team, save its services.
-    The caller commits."""
-    team = db.get(Team, code.team_id) if code.team_id else None
-    side = code.side
+def register_box(db: Session, side: str, team: Optional[Team], box, source_ip: Optional[str]) -> dict:
+    """Add or update the box, give it to the team (none for red), save its
+    services. The caller commits."""
     host = _clean_name(box.hostname).lower()
     if side == "red":
         name = f"red-{host}"
@@ -179,7 +219,8 @@ def register_box(db: Session, code: EnrollmentCode, box, source_ip: Optional[str
     if mgmt is None and addresses:
         mgmt = addresses[0]["address"]
 
-    notes = f"Registered by dw-register from {source_ip or 'unknown'}"
+    how = "a code" if getattr(box, "code", "") else "its address"
+    notes = f"Registered by dw-register from {source_ip or 'unknown'} (team by {how})"
     ref = _box_ref(box)
     # Found only by its own registration, never by name or address: a box
     # must not be able to take over a device someone else added.
