@@ -33,6 +33,11 @@ function when(iso: string | null | undefined): string {
   return new Date(iso).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
+function clock(iso: string | null | undefined): string {
+  if (!iso) return "";
+  return new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
+}
+
 function tone(state: string): string {
   if (state === "up") return "text-comp-telemetry";
   if (state === "degraded") return "text-comp-signal";
@@ -60,6 +65,7 @@ function EntryTable({ entries }: { entries: LiveEntry[] }) {
           <th className="py-1 pr-3">Address</th>
           <th className="py-1 pr-3">State</th>
           <th className="py-1 pr-3">Since</th>
+          <th className="py-1 pr-3">Checked</th>
           <th className="py-1">Why</th>
         </tr>
       </thead>
@@ -73,6 +79,7 @@ function EntryTable({ entries }: { entries: LiveEntry[] }) {
               {e.regressed && <span className="ml-1 text-xs text-comp-signal">(was up)</span>}
             </td>
             <td className="py-1 pr-3 text-comp-text-dim whitespace-nowrap">{when(e.changed_at)}</td>
+            <td className="py-1 pr-3 text-comp-text-dim whitespace-nowrap">{clock(e.checked_at)}</td>
             <td className="py-1 text-comp-text-dim">{e.state === "up" ? "" : e.problem}</td>
           </tr>
         ))}
@@ -97,13 +104,19 @@ export default function RangeHealthPage() {
   const allowed = canManageInfrastructure(capabilities);
   const [data, setData] = useState<RangeHealth | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loadedAt, setLoadedAt] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
 
   const load = useCallback(async () => {
+    setLoading(true);
     try {
       setData(await api.getRangeHealth(24));
+      setLoadedAt(new Date().toISOString());
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load range health");
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -140,12 +153,18 @@ export default function RangeHealthPage() {
           <Button variant="outline" asChild>
             <Link href="/admin/range/checker">Service checker</Link>
           </Button>
-          <Button variant="outline" onClick={() => void load()}>
-            <RefreshCw className="w-4 h-4 mr-1" /> Refresh
+          <Button variant="outline" onClick={() => void load()} disabled={loading}>
+            <RefreshCw className={`w-4 h-4 mr-1 ${loading ? "animate-spin" : ""}`} /> Refresh
           </Button>
         </div>
       </div>
 
+      {loadedAt && (
+        <p className="text-xs text-comp-text-faint">
+          Page updated {clock(loadedAt)}
+          {data?.live?.now ? ` · checker clock ${clock(data.live.now)}` : ""} · updates every 10 seconds
+        </p>
+      )}
       {error && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">{error}</div>
       )}
