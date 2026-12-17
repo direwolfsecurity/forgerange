@@ -56,6 +56,9 @@ class EquipmentOut(BaseModel):
     # last time dw-register ran on them.
     marker: Optional[str] = None
     last_check_in: Optional[datetime] = None
+    # Servers: where the service checker reaches it from outside the team
+    # firewall (static NAT, seen when it registered, or the ladder rule).
+    outside_address: Optional[str] = None
 
 
 class ServerHostIn(BaseModel):
@@ -66,11 +69,23 @@ class ServerHostIn(BaseModel):
 
 
 class LiveOut(BaseModel):
-    """Is it answering? reach: up, down, no_address, or not_checked
-    (switched off on purpose, or a UDP service, which a connect can't test)."""
+    """Is it answering? reach: up, degraded (some of the checker's levels
+    pass, not all), down, no_address, or not_checked (switched off on
+    purpose, not in the checker's list yet, or no checker).
 
-    reach: Literal["up", "down", "no_address", "not_checked"]
+    Hardware is pinged by ForgeRange. Services (and servers, which are their
+    services) come from the service checker: level reached of max_level,
+    the first problem, when it was checked, and "regressed" for something
+    that was up and isn't now."""
+
+    reach: Literal["up", "degraded", "down", "no_address", "not_checked"]
     how: Optional[str] = None
+    level: Optional[int] = None
+    max_level: Optional[int] = None
+    problem: Optional[str] = None
+    checked_at: Optional[datetime] = None
+    changed_at: Optional[datetime] = None
+    regressed: bool = False
 
 
 class TeamLiveOut(BaseModel):
@@ -78,6 +93,24 @@ class TeamLiveOut(BaseModel):
     # Keyed by device id, and by service id.
     devices: dict[str, LiveOut]
     services: dict[str, LiveOut]
+    # Where service results come from: "checker", or "forgerange" (no checker
+    # set up: a plain TCP connect from this server).
+    source: Literal["checker", "forgerange"] = "forgerange"
+    # Set when the checker is set up but didn't answer.
+    checker_error: Optional[str] = None
+
+
+class TeamCheckIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # One server of the team, or every service of the team when left out.
+    asset_id: Optional[UUID] = None
+
+
+class TeamCheckOut(BaseModel):
+    checked: int
+    # Inside services wait for the team's checker agent.
+    inside_left_to_agent: int = 0
 
 
 class TeamEquipmentIn(BaseModel):

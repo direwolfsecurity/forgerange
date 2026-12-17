@@ -35,6 +35,7 @@ from app.models import Team
 from app.models.range_asset import RangeAsset
 from app.models.self_register import AssetService, EnrollmentCode, TeamMarker
 from app.models.team_asset import TeamAsset
+from app.services.checker_live import OUTSIDE_LABEL, outside_seen
 from app.services.range_autoadd import _clean_name, _free_name
 
 # No 0/O, 1/I/L, 2/Z, 5/S, 8/B: easy to read out loud and type.
@@ -218,6 +219,11 @@ def register_box(db: Session, side: str, team: Optional[Team], box, source_ip: O
     mgmt = _ip(box.mgmt_address) if box.mgmt_address else None
     if mgmt is None and addresses:
         mgmt = addresses[0]["address"]
+    # Behind static NAT the box comes FROM its outside address (192.168.105.80
+    # for 10.9.9.80): keep it, it is where the service checker reaches the box.
+    outside = outside_seen(source_ip, addresses) if side != "red" else None
+    if outside:
+        addresses.append({"address": outside, "label": OUTSIDE_LABEL})
 
     how = "a code" if getattr(box, "code", "") else "its address"
     notes = f"Registered by dw-register from {source_ip or 'unknown'} (team by {how})"

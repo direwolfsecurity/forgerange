@@ -7,8 +7,13 @@
 //             its services in its own row.
 //   Servers and services: virtual machines and containers, with what they
 //             run on, what they serve, and how they were added.
-// Live status comes from the backend (ping or TCP connect, kept a minute).
+// Live status comes from the backend. Hardware: ForgeRange pings it. Servers
+// and services: the service checker, which checks them from outside the
+// team firewall (at the server's outside address). "Check my services" and
+// each server's "Check" ask the checker to check now (unscored, once a
+// minute per button).
 // No green here: green means territory held, nothing else (design rule).
+// Amber (signal) marks something partly up.
 
 import { useCallback, useEffect, useState } from "react";
 
@@ -16,7 +21,7 @@ import { api } from "@/lib/api";
 import type { DeviceService, Equipment, Live, TeamLive } from "@/lib/api/teamEquipment";
 import { ManageLink, SshLinksHelp } from "@/components/range/ManageLink";
 
-const LIVE_EVERY_MS = 60_000;
+const LIVE_EVERY_MS = 30_000;
 
 const TYPE_LABEL: Record<string, string> = {
   firewall: "Firewall",
@@ -47,21 +52,35 @@ function ago(iso: string | null | undefined): string {
 function liveTone(live: Live | undefined): string {
   if (!live) return "text-comp-text-faint";
   if (live.reach === "up") return "text-comp-telemetry";
+  if (live.reach === "degraded") return "text-comp-signal";
   if (live.reach === "down") return "text-destructive";
   return "text-comp-text-faint";
+}
+
+function liveWhy(live: Live | undefined): string {
+  if (!live) return "checking";
+  const parts: string[] = [];
+  if (live.level != null && live.max_level) parts.push(`level ${live.level} of ${live.max_level}`);
+  if (live.problem) parts.push(live.problem);
+  if (live.checked_at) parts.push(`checked ${ago(live.checked_at)}`);
+  if (live.changed_at && live.reach !== "not_checked") parts.push(`${live.reach} since ${ago(live.changed_at)}`);
+  if (parts.length === 0 && live.how) parts.push(`answered ${live.how}`);
+  return parts.join(" · ");
 }
 
 function LiveText({ live, loading }: { live: Live | undefined; loading: boolean }) {
   if (!live) return <span className="text-comp-text-faint">{loading ? "Checking…" : "Unknown"}</span>;
   const text: Record<Live["reach"], string> = {
     up: "● Answering",
+    degraded: "● Partly up",
     down: "● Not answering",
-    not_checked: "Not checked",
+    not_checked: "Not checked yet",
     no_address: "No address",
   };
   return (
-    <span className={`whitespace-nowrap ${liveTone(live)}`} title={live.how ? `Answered ${live.how}` : undefined}>
+    <span className={`whitespace-nowrap ${liveTone(live)}`} title={liveWhy(live) || undefined}>
       {text[live.reach]}
+      {live.regressed && <span className="ml-1 text-xs">(was up)</span>}
     </span>
   );
 }
@@ -72,7 +91,9 @@ function ServiceChips({ services, live }: { services: DeviceService[]; live: Tea
       {services.map((s) => {
         const l = live?.services[s.id];
         const why =
-          l?.reach === "up" ? "answering" : l?.reach === "down" ? "not answering" : "not checked (UDP or switched off)";
+          l?.reach === "not_checked" && !l.checked_at
+            ? "not checked yet (UDP, switched off, or the checker hasn't got it)"
+            : liveWhy(l);
         return (
           <span
             key={s.id}
@@ -105,6 +126,8 @@ export function TeamDevices({
   const [live, setLive] = useState<TeamLive | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [checking, setChecking] = useState<string | null>(null);   // "all" or a server id
+  const [checkNote, setCheckNote] = useState<string | null>(null);
 
   const loadLive = useCallback(async () => {
     try {
@@ -128,6 +151,23 @@ export function TeamDevices({
   const hardware = items.filter((i) => !i.is_server);
   const servers = items.filter((i) => i.is_server);
   const proxmoxHosts = hardware.filter((h) => h.kind === "hypervisor").map((h) => h.name);
+
+  async function checkNow(server?: Equipment) {
+    setChecking(server ? server.id : "all");
+    setCheckNote(null);
+    try {
+      const done = await api.checkTeamNow(teamId, server?.id);
+      let note = `Checked ${done.checked} service${done.checked === 1 ? "" : "s"}`;
+      if (server) note += ` on ${server.name}`;
+      if (done.inside_left_to_agent) note += `; ${done.inside_left_to_agent} inside service(s) wait for the team's agent`;
+      setCheckNote(note + ".");
+      await loadLive();
+    } catch (err) {
+      setCheckNote(err instanceof Error ? err.message : "Could not check now");
+    } finally {
+      setChecking(null);
+    }
+  }
 
   async function setHost(server: Equipment, host: string) {
     setError(null);
@@ -217,11 +257,28 @@ export function TeamDevices({
 
       <div className="space-y-2">
         <div>
-          <h3 className="text-base font-semibold">Servers and services</h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-base font-semibold">Servers and services</h3>
+            {live?.source === "checker" && items.length > 0 && (
+              <button
+                type="button"
+                className="rounded border border-comp-line-strong px-3 py-1 text-sm hover:border-comp-telemetry disabled:opacity-50"
+                disabled={checking !== null}
+                onClick={() => void checkNow()}
+              >
+                {checking === "all" ? "Checking…" : "Check my services"}
+              </button>
+            )}
+          </div>
           <p className="text-sm text-comp-text-dim">
             Virtual machines and containers, shown with the hardware they run on. The service
-            checker tests every service listed here and above.
+            checker tests every service listed here and above, from outside your firewall: it
+            reaches a server at its outside address.
           </p>
+          {checkNote && <p className="text-sm text-comp-text-dim">{checkNote}</p>}
+          {live?.checker_error && (
+            <p className="text-sm text-comp-signal">The service checker is not answering: {live.checker_error}</p>
+          )}
         </div>
         <div className="overflow-x-auto rounded-md border border-comp-line">
           <table className="w-full text-sm">
@@ -244,6 +301,11 @@ export function TeamDevices({
                     <div className="font-comp-mono text-xs">
                       <ManageLink kind={s.kind} address={s.mgmt_address} />
                     </div>
+                    {s.outside_address && s.outside_address !== s.mgmt_address && (
+                      <div className="font-comp-mono text-xs text-comp-text-dim" title="Where the service checker reaches it">
+                        outside {s.outside_address}
+                      </div>
+                    )}
                   </td>
                   <td className="px-3 py-2">
                     {canSetHost && proxmoxHosts.length > 0 ? (
@@ -295,6 +357,18 @@ export function TeamDevices({
                   </td>
                   <td className="px-3 py-2">
                     <LiveText live={live?.devices[s.id]} loading={loading} />
+                    {live?.source === "checker" && (s.services ?? []).length > 0 && (
+                      <div>
+                        <button
+                          type="button"
+                          className="mt-1 text-xs text-comp-text-dim underline hover:text-comp-telemetry disabled:opacity-50"
+                          disabled={checking !== null}
+                          onClick={() => void checkNow(s)}
+                        >
+                          {checking === s.id ? "Checking…" : "Check"}
+                        </button>
+                      </div>
+                    )}
                   </td>
                 </tr>
               ))}

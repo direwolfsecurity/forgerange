@@ -81,7 +81,52 @@ export interface CheckerRound {
   results: CheckerResult[];
 }
 
+export interface LiveEntry {
+  team: string;
+  service: string;
+  title: string;
+  address: string | null;
+  cell: "grey" | "white" | "red" | null;
+  state: "up" | "degraded" | "down" | "waiting" | "unknown";
+  level: number;
+  max_level: number;
+  problem: string;
+  checked_at: string;
+  checked_by: string;
+  changed_at: string;
+  last_up_at: string | null;
+  regressed: boolean;
+}
+
+export interface LiveChange {
+  at: string;
+  team: string;
+  service: string;
+  cell: string | null;
+  from: string | null;
+  to: string;
+  problem: string;
+  by: string;
+}
+
+export interface RangeHealth {
+  configured: boolean;
+  error: string | null;
+  live: { seq: number; now: string; entries: LiveEntry[] } | null;
+  history: { hours: number; changes: LiveChange[] } | null;
+  status: { healthy: boolean; items: { name: string; state: string; detail?: string }[] } | null;
+}
+
+export interface PublicStatus {
+  configured: boolean;
+  error: string | null;
+  now: string | null;
+  services: { service: string; title: string; state: string; changed_at: string | null; checked_at: string | null }[];
+}
+
 export const checkerApi = {
+  getRangeHealth: (hours = 24) => get<RangeHealth>(`/api/checker/health?hours=${hours}`),
+  getRangePublic: () => get<PublicStatus>("/api/checker/public"),
   getChecker: () => get<CheckerOverview>("/api/checker"),
   sendCheckerServices: (path_id: string) =>
     post<{ path_id: string }, CheckerSendResult>("/api/checker/services", { path_id }),

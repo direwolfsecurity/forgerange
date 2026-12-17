@@ -7,6 +7,8 @@
 #   POST /api/checker/clock      start or pause the scoring rounds  {"running": bool, "round_minutes"?: int}
 #   POST /api/checker/rounds     run one round now (even when paused)
 #   GET  /api/checker/rounds/latest   the latest round, every check's line
+#   GET  /api/checker/health     the whole range on one board: grey, white, red and every team (live)
+#   GET  /api/checker/public     the students' Range status strip (any signed-in user)
 #
 # Scoring (points, weights, red deductions) is not here yet: the checker
 # reports levels reached, and the defense event will turn them into points.
@@ -24,7 +26,7 @@ from app.core.policies import assert_platform_admin
 from app.core.security import get_current_user
 from app.db import get_db
 from app.routes.paths import path_services
-from app.services import checker_feed
+from app.services import checker_feed, checker_live
 from app.services.operations.admin_log import log_admin
 
 router = APIRouter(prefix="/api/checker", tags=["Service checker"])
@@ -83,6 +85,9 @@ def checker_overview(_user=Depends(_platform_admin)):
 @router.post("/services")
 def send_services(body: ServicesIn, db: Session = Depends(get_db), user=Depends(_platform_admin)):
     services, left_out = build_services(db, body.path_id, body.class_id, user)
+    # Every team's registered servers too (self-registered or by hand), at their outside address.
+    services, more_left_out = checker_live.merged(db, services)
+    left_out += [n for n in more_left_out if n not in left_out]
     try:
         result = checker_feed.call("POST", "/v1/services", services)
     except checker_feed.CheckerError as err:
@@ -133,3 +138,35 @@ def latest_round(_user=Depends(_platform_admin)):
         return checker_feed.call("GET", "/v1/rounds/latest")
     except checker_feed.CheckerError as err:
         _fail(err)
+
+
+@router.get("/health")
+def range_health(hours: float = 24, db: Session = Depends(get_db), _user=Depends(_platform_admin)):
+    """Instructors' one board: the checker's live status for the range cells
+    and every team, the changes of the last HOURS, and how fresh it all is.
+    Never raises for a checker that is down: the page says so."""
+    out: dict = {"configured": checker_feed.configured(), "error": None, "live": None, "history": None,
+                 "status": None}
+    if not out["configured"]:
+        return out
+    try:
+        out["live"] = checker_live.live()
+        out["history"] = checker_live.history(hours=max(0.1, min(hours, 24 * 30)))
+        out["status"] = checker_feed.call("GET", "/v1/status")
+    except checker_feed.CheckerError as err:
+        out["error"] = str(err)
+    return out
+
+
+@router.get("/public")
+def range_public(_user=Depends(get_current_user)):
+    """What students may see: the range's public services, up or down only
+    (every grey server, ForgeRange, the checker). Nothing about the white
+    cell's tools, the red cell or other teams."""
+    if not checker_feed.configured():
+        return {"configured": False, "services": [], "now": None, "error": None}
+    try:
+        data = checker_feed.call("GET", "/v1/public")
+    except checker_feed.CheckerError:
+        return {"configured": True, "services": [], "now": None, "error": "The service checker is not answering."}
+    return {"configured": True, "services": data.get("services", []), "now": data.get("now"), "error": None}
