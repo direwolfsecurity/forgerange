@@ -113,6 +113,14 @@ if [ -n "$CERT$KEY" ]; then
   [ -r "$KEY" ] || fail "cannot read $KEY"
   HTTPS=1
   note "HTTPS with $CERT"
+elif [ -r /etc/forgerange/tls/forgerange.crt ] && [ -r /etc/forgerange/tls/forgerange.key ]; then
+  # An update: keep the certificate an earlier run installed, so a plain
+  # "install.sh --go" never turns HTTPS off. Browsers remember HTTPS (HSTS)
+  # for a year and would stop loading the site.
+  CERT=/etc/forgerange/tls/forgerange.crt
+  KEY=/etc/forgerange/tls/forgerange.key
+  HTTPS=1
+  note "HTTPS with the certificate already installed ($CERT)"
 else
   HTTPS=0
   note "no certificate given: plain HTTP on port 80 (logins cross the network unencrypted)"
@@ -368,8 +376,10 @@ map $http_upgrade $connection_upgrade {
 EOF
   if [ "$HTTPS" = 1 ]; then
     install -d -m 750 /etc/forgerange/tls
-    install -m 644 "$CERT" /etc/forgerange/tls/forgerange.crt
-    install -m 600 "$KEY" /etc/forgerange/tls/forgerange.key
+    if [ "$CERT" != /etc/forgerange/tls/forgerange.crt ]; then
+      install -m 644 "$CERT" /etc/forgerange/tls/forgerange.crt
+      install -m 600 "$KEY" /etc/forgerange/tls/forgerange.key
+    fi
     cat > "$SITE" <<EOF
 # Written by deploy/classroom/install.sh
 server {

@@ -54,6 +54,7 @@ interface Dot {
   team: string;
   tier: number;
   title: string;
+  ready: boolean;
   at: number;
 }
 
@@ -81,14 +82,18 @@ function Timeline({ data, now }: { data: PathProgress; now: number }) {
   const dots: Dot[] = [];
   for (const team of data.teams) {
     for (const cell of team.cells) {
-      if (!cell.signed_at) continue;
       const tier = tierOf[cell.step_id];
       if (!tier) continue;
-      dots.push({ team: team.name, tier: tier.n, title: tier.title, at: new Date(cell.signed_at).getTime() });
+      if (cell.signed_at) {
+        dots.push({ team: team.name, tier: tier.n, title: tier.title, at: new Date(cell.signed_at).getTime(), ready: false });
+      } else if (cell.ticks_total > 0 && cell.ticks_done >= cell.ticks_total && cell.last_tick_at) {
+        // Every task ticked, not signed off yet: waiting for the teacher.
+        dots.push({ team: team.name, tier: tier.n, title: tier.title, at: new Date(cell.last_tick_at).getTime(), ready: true });
+      }
     }
   }
   if (dots.length === 0) {
-    return <p className="text-sm text-comp-text-dim">No tier has been signed off yet. Dots appear here as you sign teams off.</p>;
+    return <p className="text-sm text-comp-text-dim">No tier is signed off or waiting for you yet. Dots appear here as teams finish tiers.</p>;
   }
 
   const first = Math.min(...dots.map((d) => d.at));
@@ -119,28 +124,49 @@ function Timeline({ data, now }: { data: PathProgress; now: number }) {
         <line x1={x(now)} x2={x(now)} y1={AXIS_H - 6} y2={height - 4} className="stroke-comp-text-dim" strokeDasharray="3 3" />
         {rows.map((team, i) => {
           const cy = AXIS_H + i * ROW_H + ROW_H / 2;
-          const mine = dots.filter((d) => d.team === team.name).sort((a, b) => a.at - b.at);
+          const mine = dots.filter((d) => d.team === team.name).sort((a, b) => a.at - b.at || a.tier - b.tier);
+          // Dots on the same day would sit on top of each other: push each
+          // one right until it clears the one before.
+          const xs: number[] = [];
+          for (const d of mine) {
+            const want = x(d.at);
+            const prev = xs.length ? xs[xs.length - 1] : -Infinity;
+            xs.push(Math.max(want, prev + DOT_R * 2 + 3));
+          }
           return (
             <g key={team.team_id}>
               <text x={LABEL_W - 10} y={cy + 4} textAnchor="end" className="fill-comp-text" fontSize={13}>
                 {team.name}
               </text>
               <line x1={LABEL_W} x2={LABEL_W + PLOT_W} y1={cy} y2={cy} className="stroke-comp-line" strokeWidth={1} />
-              {mine.map((d) => (
+              {mine.map((d, j) => (
                 <g
                   key={`${d.tier}`}
                   onMouseEnter={() =>
                     setHover({
-                      x: x(d.at) / width,
+                      x: xs[j] / width,
                       y: cy / height,
-                      text: `${team.name}: ${d.title}, signed off ${longDate(new Date(d.at).toISOString())}`,
+                      text: d.ready
+                        ? `${team.name}: ${d.title}, every task ticked ${longDate(new Date(d.at).toISOString())}; waiting for your sign-off`
+                        : `${team.name}: ${d.title}, signed off ${longDate(new Date(d.at).toISOString())}`,
                     })
                   }
                 >
                   {/* A bigger invisible circle makes the dot easy to hover. */}
-                  <circle cx={x(d.at)} cy={cy} r={DOT_R + 5} fill="transparent" />
-                  <circle cx={x(d.at)} cy={cy} r={DOT_R} className="fill-comp-telemetry stroke-comp-panel" strokeWidth={2} />
-                  <text x={x(d.at)} y={cy + 4} textAnchor="middle" className="fill-comp-base" fontSize={11} fontWeight={600}>
+                  <circle cx={xs[j]} cy={cy} r={DOT_R + 5} fill="transparent" />
+                  {d.ready ? (
+                    <circle cx={xs[j]} cy={cy} r={DOT_R - 1} className="fill-comp-panel stroke-comp-telemetry" strokeWidth={2} strokeDasharray="3 2" />
+                  ) : (
+                    <circle cx={xs[j]} cy={cy} r={DOT_R} className="fill-comp-telemetry stroke-comp-panel" strokeWidth={2} />
+                  )}
+                  <text
+                    x={xs[j]}
+                    y={cy + 4}
+                    textAnchor="middle"
+                    className={d.ready ? "fill-comp-telemetry" : "fill-comp-base"}
+                    fontSize={11}
+                    fontWeight={600}
+                  >
                     {d.tier}
                   </text>
                 </g>
@@ -158,7 +184,7 @@ function Timeline({ data, now }: { data: PathProgress; now: number }) {
         </div>
       )}
       <p className="mt-1 text-xs text-comp-text-faint">
-        Each dot is a tier signed off; the number is the tier. The dashed line is now. Hover a dot for the date.
+        A filled dot is a tier you signed off. A hollow dot is a tier with every task ticked, waiting for your sign-off. The number is the tier; the dashed line is now. Hover a dot for the date.
       </p>
     </div>
   );
