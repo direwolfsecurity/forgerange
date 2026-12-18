@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session
 
-from app.core.policies import assert_platform_admin
+from app.core.policies import assert_can_operate_range
 from app.core.security import get_current_user
 from app.db import get_db
 from app.services import range_feed
@@ -35,7 +35,7 @@ VAR_NAME_OK = re.compile(r"^dw_[a-z0-9_]{1,40}$")
 
 
 def _platform_admin(user=Depends(get_current_user)):
-    assert_platform_admin(user)
+    assert_can_operate_range(user)
     return user
 
 

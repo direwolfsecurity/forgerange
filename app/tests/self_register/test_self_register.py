@@ -137,10 +137,12 @@ def test_only_the_teams_own_teacher_makes_codes(client, db, auth_as):
     auth_as(player)
     assert client.post(f"/api/teams/{team.id}/enroll-codes", json={}).status_code == 403
     assert client.post("/api/range/enroll-codes/red", json={}).status_code == 403
+    assert client.get("/api/range/services").status_code == 403
     auth_as(teacher)
     made = client.post(f"/api/teams/{team.id}/enroll-codes", json={})
     assert made.status_code == 201, made.text
-    assert client.get("/api/range/services").status_code == 403
+    # The teacher runs the white cell, so the range lists are theirs too.
+    assert client.get("/api/range/services").status_code == 200
     assert client.delete(f"/api/range/enroll-codes/{made.json()['id']}").status_code == 204
 
 

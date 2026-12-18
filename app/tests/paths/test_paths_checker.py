@@ -142,6 +142,7 @@ def test_bad_token_is_explained(client, fake_checker, monkeypatch):
     assert "FORGERANGE_CHECKER_TOKEN" in client.get("/api/checker").json()["error"]
 
 
-def test_only_platform_admins(client, school, auth_as):
-    auth_as(school["teacher"])
+def test_players_are_refused(client, school, auth_as, db):
+    # Teachers run the checker as the white cell (range:operate); players never do.
+    auth_as(make_user(db, RoleType.player, school["org"]))
     assert client.get("/api/checker").status_code == 403

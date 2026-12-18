@@ -4,6 +4,7 @@ from uuid import UUID
 from fastapi import HTTPException, status
 
 from app.models import User
+from app.models.enums import RoleType
 from app.core.capabilities import (
     resolve_capabilities,
     resolve_nav_capabilities,
@@ -188,6 +189,44 @@ def assert_platform_admin(user: User) -> None:
         user=user,
         capability="platform:admin",
     )
+
+
+def assert_can_operate_range(user: User) -> None:
+    """
+    The range section (health, inventory, map, checker, grey control, Ansible,
+    running labs): super admin, or a teacher/admin with range:operate. The
+    range is shared, so this is not org-scoped. Setting up servers (Proxmox
+    logins, practice servers, building the grey core) stays super-admin only.
+    """
+    try:
+        assert_platform_admin(user)
+        return
+    except HTTPException:
+        pass
+    assert_has_capability(user=user, capability="range:operate")
+
+
+def assert_can_reset_player(*, user: User, target: User) -> None:
+    """
+    Reset a forgotten password: super admin, anyone with directory:write in
+    the same org, or a teacher with players:reset, and then only for a PLAYER
+    in the teacher's own org (never a teacher or admin account).
+    """
+    try:
+        assert_platform_admin(user)
+        return
+    except HTTPException:
+        pass
+    if target.org_id is None or target.org_id != getattr(user, "org_id", None):
+        raise HTTPException(status_code=403, detail="Not enough permissions")
+    try:
+        assert_can_write_directory(user=user, org_id=target.org_id)
+        return
+    except HTTPException:
+        pass
+    assert_has_capability(user=user, capability="players:reset", org_id=target.org_id)
+    if target.role != RoleType.player:
+        raise HTTPException(status_code=403, detail="Teachers can reset player passwords only")
 
 
 # ============================================================

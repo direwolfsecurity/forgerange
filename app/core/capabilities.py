@@ -49,6 +49,11 @@ ROLE_CAPABILITIES: dict[RoleType, set[Capability]] = {
         "analytics:read",
         "experience:write",
         "experience:read",
+        # The teacher usually runs the white cell (Tim, 2026-12-18): the whole
+        # range section, and reading the class's logins to reset player passwords.
+        "range:operate",
+        "directory:read",
+        "players:reset",
     },
 
     RoleType.admin: {
@@ -66,6 +71,9 @@ ROLE_CAPABILITIES: dict[RoleType, set[Capability]] = {
         "analytics:export",
         "experience:write",
         "frameworks:sync",   # load and update the MITRE catalogs (server-wide)
+        "range:operate",
+        "directory:read",
+        "players:reset",
     },
 
     # Platform-level authority
