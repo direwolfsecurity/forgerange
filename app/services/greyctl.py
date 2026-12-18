@@ -62,7 +62,9 @@ def call(method: str, path: str, body: Optional[dict] = None, timeout: float = 3
         reply = httpx.request(method, url, json=body, timeout=timeout, verify=settings.GREYCTL_CA or True,
                               headers={"Authorization": "Bearer " + settings.GREYCTL_TOKEN})
     except httpx.HTTPError as err:
-        raise GreyError(f"greyctl is not answering ({type(err).__name__})")
+        raise GreyError(f"greyctl is not answering ({type(err).__name__}). On the control server check "
+                        "systemctl status greyctl-api: is it running, and on https or plain http "
+                        "(it uses plain http until it has a certificate)?")
     if reply.status_code in (400, 404, 409):
         raise GreyError(_explain(reply), status=422 if reply.status_code == 400 else reply.status_code)
     if reply.status_code != 200:
@@ -78,7 +80,8 @@ CHANGE_TIMEOUT = 660   # API.md: allow up to 11 minutes
 
 def overview() -> dict:
     """Everything the dashboard shows, in one answer. Never raises."""
-    out: dict = {"configured": configured(), "error": None, "health": None, "info": None,
+    out: dict = {"configured": configured(), "url": settings.GREYCTL_URL or None,
+                 "error": None, "health": None, "info": None,
                  "snapshots": [], "exercises": [], "mqtt": None, "mirror": None}
     if not out["configured"]:
         return out

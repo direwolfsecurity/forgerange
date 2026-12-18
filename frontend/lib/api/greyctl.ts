@@ -16,6 +16,7 @@ export interface GreySnapshot {
 
 export interface GreyOverview {
   configured: boolean;
+  url: string | null;
   error: string | null;
   health: { ok: boolean; version: string; tls: boolean } | null;
   info: {
