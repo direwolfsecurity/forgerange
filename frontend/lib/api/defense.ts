@@ -21,6 +21,14 @@ export interface Defense {
   rounds_scored: number;
   teams: { team_id: string; name: string }[];
   can_manage: boolean;
+  greyctl: boolean;
+  grey_snapshot: string | null;
+  start_report: string[];
+  score_by_name: boolean;
+  team_domains: Record<string, string>;
+  hostnames: Record<string, string>;
+  red_points: number;
+  ir_points: number;
 }
 
 export interface DefenseAdjustment {
@@ -57,6 +65,9 @@ export interface BoardTeam {
   score: number;
   service_points: number;
   adjustments: number;
+  injects: number;
+  incidents: number;
+  red: number;
   possible: number;
   percent: number;
   services: BoardService[];
@@ -101,14 +112,104 @@ export interface MyDefense {
   teams_in_event: number;
 }
 
+export interface RedRow {
+  time: string;
+  team: string;
+  operation: string;
+  target_host: string;
+  target_paw: string;
+  tactic: string;
+  technique_id: string;
+  technique_name: string;
+  ability: string;
+  command: string;
+  status: string;
+  result: string;
+}
+
+export interface RedImport {
+  added: number;
+  already: number;
+  not_a_hit: number;
+  outside_event: number;
+  no_team: string[];
+}
+
+export interface RedFinding {
+  id: string;
+  team_id: string | null;
+  team_name: string;
+  happened_at: string;
+  tactic: string;
+  technique_id: string;
+  technique_name: string;
+  target: string;
+  ability: string;
+  operation: string;
+  source: "caldera" | "white";
+  status: "counted" | "dismissed";
+  points: number;
+  note: string;
+}
+
+export interface InjectAnswer {
+  id: string;
+  team_id: string;
+  team_name: string;
+  answer: string;
+  submitted_at: string;
+  late: boolean;
+  score: number | null;
+  feedback: string;
+}
+
+export interface Inject {
+  id: string;
+  title: string;
+  body: string;
+  points: number;
+  released_at: string | null;
+  due_at: string | null;
+  due_minutes: number | null;
+  answers: InjectAnswer[];
+}
+
+export interface Incident {
+  id: string;
+  team_id: string;
+  team_name: string;
+  title: string;
+  detected_at: string | null;
+  target: string;
+  technique_id: string;
+  summary: string;
+  actions: string;
+  submitted_at: string;
+  score: number | null;
+  max_points: number;
+  feedback: string;
+  finding_id: string | null;
+}
+
+export interface DefenseSettings {
+  path_id?: string;
+  round_minutes?: number;
+  weights?: Record<string, number>;
+  score_by_name?: boolean;
+  team_domains?: Record<string, string>;
+  hostnames?: Record<string, string>;
+  red_points?: number;
+  ir_points?: number;
+}
+
 const base = (eventId: string) => `/api/events/${eventId}/defense`;
 
 export const defenseApi = {
   getDefense: (eventId: string) => get<Defense>(base(eventId)),
-  setDefense: (eventId: string, body: { path_id?: string; round_minutes?: number; weights?: Record<string, number> }) =>
-    put<typeof body, Defense>(base(eventId), body),
+  setDefense: (eventId: string, body: DefenseSettings) => put<DefenseSettings, Defense>(base(eventId), body),
   dryRun: (eventId: string) => post<Record<string, never>, DryRun>(`${base(eventId)}/dry-run`, {}),
-  startDefense: (eventId: string) => post<Record<string, never>, Defense>(`${base(eventId)}/start`, {}),
+  startDefense: (eventId: string, body: { grey_snapshot: boolean; team_snapshots: boolean }) =>
+    post<typeof body, Defense>(`${base(eventId)}/start`, body),
   pauseDefense: (eventId: string) => post<Record<string, never>, Defense>(`${base(eventId)}/pause`, {}),
   resumeDefense: (eventId: string) => post<Record<string, never>, Defense>(`${base(eventId)}/resume`, {}),
   endDefense: (eventId: string) => post<Record<string, never>, Defense>(`${base(eventId)}/end`, {}),
@@ -124,4 +225,32 @@ export const defenseApi = {
   getTeamScore: (eventId: string, teamId: string) => get<TeamScore>(`${base(eventId)}/teams/${teamId}`),
   getMyDefense: () => get<MyDefense[]>("/api/me/defense"),
   getPublicBoard: (key: string) => get<Board>(`/api/public/scoreboard/${encodeURIComponent(key)}`),
+
+  listRed: (eventId: string) => get<RedFinding[]>(`${base(eventId)}/red`),
+  importRed: (eventId: string, rows: RedRow[]) =>
+    post<{ rows: RedRow[] }, RedImport>(`${base(eventId)}/red/import`, { rows }),
+  addRed: (eventId: string, body: { team_id: string; note: string; technique_id?: string; target?: string; points?: number }) =>
+    post<typeof body, RedFinding>(`${base(eventId)}/red`, body),
+  updateRed: (eventId: string, id: string, body: { status?: "counted" | "dismissed"; points?: number; note?: string }) =>
+    put<typeof body, RedFinding>(`${base(eventId)}/red/${id}`, body),
+
+  listInjects: (eventId: string) => get<Inject[]>(`${base(eventId)}/injects`),
+  addInject: (eventId: string, body: { title: string; body: string; points: number; due_minutes?: number }) =>
+    post<typeof body, Inject>(`${base(eventId)}/injects`, body),
+  releaseInject: (eventId: string, id: string) =>
+    post<Record<string, never>, Inject>(`${base(eventId)}/injects/${id}/release`, {}),
+  deleteInject: (eventId: string, id: string) => del<{ deleted: boolean }>(`${base(eventId)}/injects/${id}`),
+  answerInject: (eventId: string, id: string, teamId: string, answer: string) =>
+    put<{ team_id: string; answer: string }, Inject>(`${base(eventId)}/injects/${id}/answer`, { team_id: teamId, answer }),
+  scoreAnswer: (eventId: string, injectId: string, answerId: string, score: number | null, feedback: string) =>
+    put<{ score: number | null; feedback: string }, InjectAnswer>(
+      `${base(eventId)}/injects/${injectId}/answers/${answerId}`, { score, feedback }),
+
+  listIncidents: (eventId: string) => get<Incident[]>(`${base(eventId)}/incidents`),
+  addIncident: (eventId: string, body: {
+    team_id: string; title: string; summary: string; actions: string; target: string; technique_id: string;
+    detected_at?: string;
+  }) => post<typeof body, Incident>(`${base(eventId)}/incidents`, body),
+  scoreIncident: (eventId: string, id: string, body: { score: number | null; feedback: string; finding_id: string | null }) =>
+    put<typeof body, Incident>(`${base(eventId)}/incidents/${id}`, body),
 };

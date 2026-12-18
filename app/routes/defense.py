@@ -42,11 +42,12 @@ from app.schemas.defense import (
     DryRunOut,
     MyDefenseOut,
     PublicLinkIn,
+    StartIn,
     RoundPointOut,
     TeamScoreOut,
     TeamServiceHistoryOut,
 )
-from app.services import checker_feed, checker_live, defense as score
+from app.services import checker_feed, checker_live, defense as score, greyctl, team_snapshots
 from app.services.operations.admin_log import log_admin
 
 router = APIRouter(prefix="/api/events/{event_id}/defense", tags=["Defense events"])
@@ -115,6 +116,13 @@ def _out(db: Session, event: Event, defense: EventDefense, manager: bool) -> Def
         board_visible=defense.board_visible, public_key=defense.public_key if manager else None,
         started_at=defense.started_at, ended_at=defense.ended_at, rounds_scored=_rounds_scored(db, event.id),
         teams=[DefenseTeamOut(team_id=t.id, name=t.name) for t in teams], can_manage=manager,
+        greyctl=greyctl.configured(), grey_snapshot=defense.grey_snapshot,
+        start_report=list(defense.start_report or []) if manager else [],
+        score_by_name=bool(defense.score_by_name),
+        team_domains=dict(defense.team_domains or {}) if manager else {},
+        hostnames=score.hostnames_of(defense),
+        red_points=float(defense.red_points if defense.red_points is not None else 25),
+        ir_points=float(defense.ir_points if defense.ir_points is not None else 50),
     )
 
 
@@ -125,6 +133,7 @@ def _send_services(db: Session, defense: EventDefense, user) -> list[str]:
     if defense.path_id is None:
         raise HTTPException(status_code=409, detail="Pick the path whose services count first.")
     services, left_out = build_services(db, defense.path_id, None, user)
+    services = score.apply_names(services, defense)
     services, more = checker_live.merged(db, services)
     try:
         checker_feed.call("POST", "/v1/services", services)
@@ -156,6 +165,7 @@ def _board_team(rank: int, line: score.TeamLine, public: bool) -> BoardTeamOut:
     return BoardTeamOut(
         rank=rank, team_id=None if public else line.team_id, name=line.name, score=float(line.total),
         service_points=float(line.service_points), adjustments=float(line.adjustments),
+        injects=float(line.injects), incidents=float(line.incidents), red=float(line.red),
         possible=float(line.possible), percent=round(line.percent, 1), services=services,
     )
 
@@ -216,6 +226,33 @@ def set_defense(event_id: UUID, body: DefenseIn, db: Session = Depends(get_db), 
             if bad:
                 raise HTTPException(status_code=422, detail="Weights are 0 to 1000: " + ", ".join(bad))
             row.weights = {k: v for k, v in body.weights.items()}
+    if body.score_by_name is not None:
+        row.score_by_name = body.score_by_name
+    if body.team_domains is not None:
+        event_ids = {str(t.id) for t in score.event_teams(db, event.id)}
+        clean: dict[str, str] = {}
+        for team_id, domain in body.team_domains.items():
+            domain = (domain or "").strip().lower().rstrip(".")
+            if not domain:
+                continue
+            if team_id not in event_ids:
+                raise HTTPException(status_code=422, detail="A domain is for a team that is not in this event.")
+            if not score.DOMAIN_RE.match(domain):
+                raise HTTPException(status_code=422, detail=f"{domain} is not a domain name (like kestrel.lab).")
+            clean[team_id] = domain
+        row.team_domains = clean
+    if body.hostnames is not None:
+        names: dict[str, str] = {}
+        for service, label in body.hostnames.items():
+            label = (label or "").strip().lower()
+            if label and not score.LABEL_RE.match(label):
+                raise HTTPException(status_code=422, detail=f"{label} is not a host name (like www).")
+            names[service[:40]] = label    # "" = check this service by address
+        row.hostnames = names
+    if body.red_points is not None:
+        row.red_points = Decimal(str(body.red_points))
+    if body.ir_points is not None:
+        row.ir_points = Decimal(str(body.ir_points))
     row.updated_at = _now()
     db.commit()
     return _out(db, event, row, True)
@@ -246,19 +283,42 @@ def dry_run(event_id: UUID, db: Session = Depends(get_db), user=Depends(get_curr
 
 
 @router.post("/start", response_model=DefenseOut)
-def start(event_id: UUID, db: Session = Depends(get_db), user=Depends(get_current_user)):
+def start(event_id: UUID, body: Optional[StartIn] = None, db: Session = Depends(get_db),
+          user=Depends(get_current_user)):
+    """Start the scored rounds. First, if asked and set up: save the fake internet
+    (a greyctl snapshot) and snapshot every VM on each team's own Proxmox server.
+    A greyctl failure stops the start (nothing changed); a team server that can't
+    be snapshotted is only reported."""
+    body = body or StartIn()
     event = _event_or_404(db, event_id)
     _manage(user, event)
     row = _defense(db, event, create=True)
     if row.state != "setup":
         raise HTTPException(status_code=409, detail="This event has already started.")
-    if not score.event_teams(db, event.id):
+    teams = score.event_teams(db, event.id)
+    if not teams:
         raise HTTPException(status_code=409, detail="Add the event's teams first.")
+    report: list[str] = []
     _send_services(db, row, user)
+    if body.grey_snapshot and greyctl.configured():
+        name = greyctl.event_snapshot_name(event.id)
+        try:
+            report += greyctl.save_snapshot(name, f"ForgeRange defense event start: {event.name}")
+        except greyctl.GreyError as err:
+            raise HTTPException(status_code=502, detail=f"greyctl could not save the snapshot, so the event did "
+                                                        f"not start: {err}. Untick it to start anyway.")
+        row.grey_snapshot = name
+    elif body.grey_snapshot:
+        report.append("greyctl is not set up: the fake internet was not saved")
+    if body.team_snapshots:
+        snapname = team_snapshots.event_snapname(event.id)
+        for team in teams:
+            report += team_snapshots.snapshot_team(db, team, snapname, f"Defense event start: {event.name}")
     clock = _set_clock(True, row.round_minutes)
     row.first_round = int(clock.get("round") or 0)
     row.last_round = row.first_round
     row.state, row.started_at, row.updated_at = "running", _now(), _now()
+    row.start_report = report[:500]
     event.phase = EventPhase.Active
     log_admin(db, actor_id=_who(user), kind="defense.start", server="checker", target=event.name,
               detail=f"Started: rounds every {row.round_minutes} min, after checker round {row.first_round}")

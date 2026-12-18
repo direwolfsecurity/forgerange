@@ -67,6 +67,8 @@ from app.routes.operations import router as operations_router
 from app.routes.team_equipment import router as team_equipment_router
 from app.routes.self_register import router as self_register_router
 from app.routes.defense import public_router as defense_public_router, router as defense_router
+from app.routes.greyctl import router as greyctl_router
+from app.routes.defense_play import router as defense_play_router
 from app.routes.me import router as me_router
 from app.routes.roster import router as roster_router
 from app.routes.paths import router as paths_router
@@ -167,6 +169,8 @@ app.include_router(team_equipment_router)
 app.include_router(self_register_router)
 app.include_router(defense_router)
 app.include_router(defense_public_router)
+app.include_router(greyctl_router)
+app.include_router(defense_play_router)
 app.include_router(me_router)
 app.include_router(roster_router)
 

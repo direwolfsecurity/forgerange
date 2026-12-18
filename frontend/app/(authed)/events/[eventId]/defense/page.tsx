@@ -18,6 +18,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Scoreboard } from "@/components/defense/Scoreboard";
+import { NamesSettings } from "@/components/defense/NamesSettings";
+import { RedPanel } from "@/components/defense/RedPanel";
+import { InjectsPanel } from "@/components/defense/InjectsPanel";
+import { IncidentsPanel } from "@/components/defense/IncidentsPanel";
 
 const EVERY_MS = 15_000;
 
@@ -46,6 +50,10 @@ export default function DefenseControlPage() {
   const [pathId, setPathId] = useState("");
   const [minutes, setMinutes] = useState("15");
   const [weights, setWeights] = useState<Record<string, string>>({});
+
+  // Start options
+  const [greySnap, setGreySnap] = useState(true);
+  const [teamSnaps, setTeamSnaps] = useState(true);
 
   // Adjustment form
   const [adjTeam, setAdjTeam] = useState("");
@@ -292,6 +300,20 @@ export default function DefenseControlPage() {
         </Panel>
       </div>
 
+      {/* 1b. Names */}
+      <div className="space-y-3">
+        <SectionHead label="Score by DNS name" />
+        <Panel>
+          <PanelBody>
+            <NamesSettings
+              key={`${defense.score_by_name}-${JSON.stringify(defense.team_domains)}`}
+              defense={defense}
+              onSaved={(d) => setDefense(d)}
+            />
+          </PanelBody>
+        </Panel>
+      </div>
+
       {/* 2. Clock */}
       <div className="space-y-3">
         <SectionHead label="2. Run it" />
@@ -309,10 +331,14 @@ export default function DefenseControlPage() {
               {inSetup && (
                 <Button
                   size="sm"
-                  onClick={() => void act("start", () => api.startDefense(eventId))}
+                  onClick={() =>
+                    void act("start", () =>
+                      api.startDefense(eventId, { grey_snapshot: greySnap, team_snapshots: teamSnaps }),
+                    )
+                  }
                   disabled={busy !== null || defense.teams.length === 0}
                 >
-                  Start the event
+                  {busy === "start" ? "Starting…" : "Start the event"}
                 </Button>
               )}
               {defense.state === "running" && (
@@ -345,6 +371,27 @@ export default function DefenseControlPage() {
                 </Button>
               )}
             </div>
+            {inSetup && (
+              <div className="space-y-1 text-sm text-comp-text">
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={greySnap} onChange={(e) => setGreySnap(e.target.checked)} />
+                  Save the fake internet first (greyctl snapshot)
+                  {!defense.greyctl && <span className="text-comp-text-faint">· greyctl is not set up</span>}
+                </label>
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={teamSnaps} onChange={(e) => setTeamSnaps(e.target.checked)} />
+                  Snapshot every VM and container on each team&apos;s own Proxmox server
+                </label>
+              </div>
+            )}
+            {defense.start_report.length > 0 && (
+              <details className="text-xs text-comp-text-dim">
+                <summary className="cursor-pointer">
+                  What Start did{defense.grey_snapshot ? ` (fake internet saved as ${defense.grey_snapshot})` : ""}
+                </summary>
+                <pre className="mt-2 whitespace-pre-wrap font-comp-mono">{defense.start_report.join("\n")}</pre>
+              </details>
+            )}
             <p className="font-comp-body text-xs text-comp-text-faint">
               Start sends the services to the checker and starts its clock. Only rounds the clock runs after
               Start count. A dry run and rounds run by hand never count.
@@ -534,6 +581,36 @@ export default function DefenseControlPage() {
                 </tbody>
               </table>
             )}
+          </PanelBody>
+        </Panel>
+      </div>
+
+      {/* 5. Red */}
+      <div className="space-y-3">
+        <SectionHead label="5. Red team hits" />
+        <Panel>
+          <PanelBody>
+            <RedPanel defense={defense} />
+          </PanelBody>
+        </Panel>
+      </div>
+
+      {/* 6. Injects */}
+      <div className="space-y-3">
+        <SectionHead label="6. Injects" />
+        <Panel>
+          <PanelBody>
+            <InjectsPanel defense={defense} />
+          </PanelBody>
+        </Panel>
+      </div>
+
+      {/* 7. Incident reports */}
+      <div className="space-y-3">
+        <SectionHead label="7. Incident reports" />
+        <Panel>
+          <PanelBody>
+            <IncidentsPanel defense={defense} />
           </PanelBody>
         </Panel>
       </div>

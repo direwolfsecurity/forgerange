@@ -15,6 +15,9 @@
 
 from __future__ import annotations
 
+import hashlib
+import ipaddress
+import re
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -23,7 +26,10 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
-from app.models.defense import EventAdjustment, EventDefense, EventRoundResult
+from app.models.defense import (
+    EventAdjustment, EventDefense, EventIncidentReport, EventInject, EventInjectAnswer, EventRedFinding,
+    EventRoundResult,
+)
 from app.models.event_team import EventTeam
 from app.models.team import Team
 from app.services import checker_feed
@@ -174,6 +180,9 @@ class TeamLine:
     name: str
     services: dict[str, ServiceLine] = field(default_factory=dict)
     adjustments: Decimal = Decimal("0")
+    injects: Decimal = Decimal("0")        # scored inject answers
+    incidents: Decimal = Decimal("0")      # scored incident reports
+    red: Decimal = Decimal("0")            # red hits that count (taken off)
 
     @property
     def service_points(self) -> Decimal:
@@ -185,7 +194,7 @@ class TeamLine:
 
     @property
     def total(self) -> Decimal:
-        return self.service_points + self.adjustments
+        return self.service_points + self.injects + self.incidents + self.adjustments - self.red
 
     @property
     def percent(self) -> float:
@@ -216,6 +225,19 @@ def tally(db: Session, event_id) -> tuple[list[TeamLine], int]:
     for adj in db.query(EventAdjustment).filter(EventAdjustment.event_id == event_id):
         if adj.team_id in lines:
             lines[adj.team_id].adjustments += adj.points
+    answers = (db.query(EventInjectAnswer).join(EventInject, EventInject.id == EventInjectAnswer.inject_id)
+               .filter(EventInject.event_id == event_id, EventInjectAnswer.score.isnot(None)))
+    for ans in answers:
+        if ans.team_id in lines:
+            lines[ans.team_id].injects += ans.score
+    for rep in db.query(EventIncidentReport).filter(EventIncidentReport.event_id == event_id,
+                                                    EventIncidentReport.score.isnot(None)):
+        if rep.team_id in lines:
+            lines[rep.team_id].incidents += rep.score
+    for hit in db.query(EventRedFinding).filter(EventRedFinding.event_id == event_id,
+                                                EventRedFinding.status == "counted"):
+        if hit.team_id in lines:
+            lines[hit.team_id].red += hit.points
     ordered = sorted(lines.values(), key=lambda t: (-t.total, t.name))
     return ordered, len(rounds)
 
@@ -227,3 +249,155 @@ def state_of(level: int, max_level: int) -> str:
     if level > 0:
         return "partly"
     return "down"
+
+
+# ------------------------------------------------------------------ score by DNS name
+
+# Which name each service answers on, by service id: www.<team domain>.
+# Services with no name here (the directory is inside, the specialty server
+# varies) keep their address. The white cell can change these per event.
+DEFAULT_HOSTNAMES: dict[str, str] = {"website": "www", "dns": "ns1", "mail": "mail", "vpn": "vpn"}
+DOMAIN_RE = re.compile(r"^(?=.{3,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
+LABEL_RE = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
+
+
+def hostnames_of(defense: EventDefense) -> dict[str, str]:
+    out = dict(DEFAULT_HOSTNAMES)
+    out.update({k: v for k, v in (defense.hostnames or {}).items()})
+    return {k: v for k, v in out.items() if v}
+
+
+def apply_names(services: dict, defense: EventDefense) -> dict:
+    """With score_by_name on, an event team's service is checked at <name>.<team domain>.
+
+    The domain also goes to the checker as the team value {domain}, which the
+    DNS checks use either way. A team without a domain keeps its addresses."""
+    domains = {k: v for k, v in (defense.team_domains or {}).items() if v}
+    names = hostnames_of(defense)
+    for team in services.get("teams", []):
+        domain = domains.get(str(team.get("team_id")))
+        if not domain:
+            continue
+        team.setdefault("vars", {})["domain"] = domain
+        if not defense.score_by_name:
+            continue
+        for svc in team.get("services", []):
+            label = names.get(svc.get("id"))
+            if label and svc.get("address"):
+                svc["address"] = f"{label}.{domain}"
+    return services
+
+
+# ------------------------------------------------------------------ the red ledger
+
+# Caldera marks a link that ran and worked with status 0. Anything else (failed,
+# timed out, discarded, still queued) is not a hit.
+SUCCESS = {"0", "success"}
+
+
+def _norm(name: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", (name or "").lower())
+
+
+def ledger_key(row: dict) -> str:
+    raw = "|".join(str(row.get(k, "")) for k in ("time", "operation", "target_paw", "target_host", "ability",
+                                                 "technique_id", "command"))
+    return hashlib.sha256(raw.encode()).hexdigest()[:32]
+
+
+def team_networks(db: Session, teams: list[Team]) -> list[tuple[object, object]]:
+    """(network, team) pairs to find the team an attacked address belongs to."""
+    from app.models.path import PathTeamState
+    from app.models.range_asset import RangeAsset
+    from app.models.team_asset import TeamAsset
+    nets: list[tuple[object, object]] = []
+    by_id = {t.id: t for t in teams}
+    rows = (db.query(TeamAsset.team_id, RangeAsset.seat_network, RangeAsset.addresses)
+            .join(RangeAsset, RangeAsset.id == TeamAsset.asset_id)
+            .filter(TeamAsset.team_id.in_(list(by_id))).all()) if by_id else []
+    for team_id, seat_net, addresses in rows:
+        values = [seat_net] + [a.get("address") if isinstance(a, dict) else a for a in (addresses or [])]
+        for value in values:
+            try:
+                nets.append((ipaddress.ip_network(str(value), strict=False), by_id[team_id]))
+            except (ValueError, TypeError):
+                pass
+    for st in db.query(PathTeamState).filter(PathTeamState.team_id.in_(list(by_id))).all() if by_id else []:
+        seat = getattr(st, "seat", None)
+        if seat:
+            try:
+                nets.append((ipaddress.ip_network(f"192.168.{int(seat)}.0/24"), by_id[st.team_id]))
+            except ValueError:
+                pass
+    # Most specific network first.
+    nets.sort(key=lambda pair: -pair[0].prefixlen)
+    return nets
+
+
+def team_for(row: dict, teams: list[Team], nets) -> Optional[Team]:
+    """The event team a ledger row hit: by its team name, else by the target's address."""
+    by_name = {_norm(t.name): t for t in teams}
+    hit = by_name.get(_norm(str(row.get("team", ""))))
+    if hit is not None:
+        return hit
+    host = str(row.get("target_host") or "").strip()
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return None
+    for net, team in nets:
+        if ip.version == net.version and ip in net:
+            return team
+    return None
+
+
+@dataclass
+class ImportResult:
+    added: int = 0
+    already: int = 0
+    not_a_hit: int = 0
+    outside_event: int = 0
+    no_team: list[str] = field(default_factory=list)
+
+
+def import_ledger(db: Session, defense: EventDefense, rows: list[dict], actor_id=None) -> ImportResult:
+    """Add the ledger's hits on this event's teams, during the event, once each.
+
+    Each hit takes off the event's red_points. The white cell can change a
+    hit's points or dismiss it afterwards."""
+    teams = event_teams(db, defense.event_id)
+    nets = team_networks(db, teams)
+    start = defense.started_at
+    end = defense.ended_at
+    have = {k for (k,) in db.query(EventRedFinding.key).filter(EventRedFinding.event_id == defense.event_id)}
+    out = ImportResult()
+    for row in rows:
+        if str(row.get("status", "")).strip().lower() not in SUCCESS:
+            out.not_a_hit += 1
+            continue
+        at = parse_time(str(row.get("time") or ""))
+        if at is None or (start and at < start) or (end and at > end):
+            out.outside_event += 1
+            continue
+        team = team_for(row, teams, nets)
+        if team is None:
+            label = str(row.get("team") or row.get("target_host") or "?")
+            if label not in out.no_team:
+                out.no_team.append(label)
+            continue
+        key = ledger_key(row)
+        if key in have:
+            out.already += 1
+            continue
+        have.add(key)
+        db.add(EventRedFinding(
+            event_id=defense.event_id, team_id=team.id, team_name=team.name, happened_at=at,
+            tactic=str(row.get("tactic") or "")[:80], technique_id=str(row.get("technique_id") or "")[:40],
+            technique_name=str(row.get("technique_name") or "")[:200],
+            target=str(row.get("target_host") or row.get("target_paw") or "")[:200],
+            ability=str(row.get("ability") or "")[:200], operation=str(row.get("operation") or "")[:200],
+            source="caldera", status="counted", points=defense.red_points, key=key, created_by=actor_id,
+        ))
+        out.added += 1
+    db.flush()
+    return out

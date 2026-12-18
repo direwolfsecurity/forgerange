@@ -109,6 +109,9 @@ export function MyDefenseCard() {
                 >
                   {open === key ? "Hide details" : "Show details"}
                 </button>
+                <Link className="underline text-comp-text-dim hover:text-comp-text" href={`/events/${e.event_id}/team`}>
+                  Injects and incident reports
+                </Link>
                 <Link className="underline text-comp-text-dim hover:text-comp-text" href={`/events/${e.event_id}/board`}>
                   Scoreboard
                 </Link>
