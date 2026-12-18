@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { TeamDevices } from "@/components/range/TeamDevices";
 import { RangeStatusStrip } from "@/components/range/RangeStatusStrip";
+import { MyDefenseCard } from "@/components/defense/MyDefenseCard";
 
 import { api } from "@/lib/api";
 import type { MyTeam } from "@/lib/api/teamEquipment";
@@ -74,6 +75,7 @@ export default function MyAccountPage() {
       <section className="space-y-3">
         <SectionHead label="My team" count={teams?.length} />
         <RangeStatusStrip />
+        <MyDefenseCard />
         {error && <p className="text-sm text-destructive">{error}</p>}
         {teams && teams.length === 0 && (
           <p className="text-sm text-muted-foreground">
