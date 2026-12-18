@@ -63,7 +63,7 @@ export default function SessionConsolePage() {
   }, [sessionId]);
 
   return (
-    <div className="flex h-screen w-screen flex-col bg-comp-base">
+    <div className="fr-screen-h flex w-screen flex-col bg-comp-base">
       <div className="flex items-center justify-between border-b border-comp-line px-4 py-2 font-comp-mono text-xs uppercase tracking-wide text-comp-text-dim">
         <span>session console — {sessionId}</span>
         <span
