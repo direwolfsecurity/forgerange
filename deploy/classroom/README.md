@@ -320,7 +320,9 @@ sudo bash deploy/classroom/install.sh --go --cert /root/forgerange.crt --key /ro
 ```
 
 The installer is safe to run again: it keeps `.env` and the data, applies new migrations, rebuilds the pages and
-restarts the services. (`--single-org` is remembered in `.env`; you do not have to give it again.)
+restarts the services. (`--single-org` is remembered in `.env`; you do not have to give it again. The certificate
+is remembered too: a later `install.sh --go` without `--cert`/`--key` keeps the one in `/etc/forgerange/tls/`, so HTTPS
+never turns off by accident. Browsers remember HTTPS for a year and stop loading a site that drops it.)
 
 ## Check it
 
