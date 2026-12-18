@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { RedTeamView } from "@/components/defense/RedTeamView";
 
 function when(iso: string | null): string {
   return iso ? new Date(iso).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "—";
@@ -204,6 +205,7 @@ export default function EventTeamPage() {
 
   const live = score?.state === "running" || score?.state === "paused";
   const t = score?.team;
+  const isRed = t?.side === "red";
 
   return (
     <div className="p-6 space-y-6 max-w-5xl">
@@ -234,22 +236,35 @@ export default function EventTeamPage() {
               <p className="font-comp-mono text-4xl text-comp-text">{Math.round(t.score)}</p>
               <p className="text-xs text-comp-text-dim">
                 {score?.board_visible && t.rank ? `Place ${t.rank} · ` : ""}
-                {Math.round(t.percent)}% of service points
+                {isRed ? "red team" : `${Math.round(t.percent)}% of service points`}
               </p>
             </div>
-            <ul className="text-sm space-y-0.5 text-right">
-              <li>Services <span className="font-comp-mono">+{Math.round(t.service_points)}</span></li>
-              <li>Injects <span className="font-comp-mono">+{Math.round(t.injects)}</span></li>
-              <li>Incident reports <span className="font-comp-mono">+{Math.round(t.incidents)}</span></li>
-              <li>Red team <span className="font-comp-mono">−{Math.round(t.red)}</span></li>
-              {t.adjustments !== 0 && (
-                <li>White cell <span className="font-comp-mono">{t.adjustments > 0 ? "+" : ""}{Math.round(t.adjustments)}</span></li>
-              )}
-            </ul>
+            {isRed ? (
+              <ul className="text-sm space-y-0.5 text-right">
+                <li>Beacons &amp; claims <span className="font-comp-mono">+{Math.round(t.red_earned)}</span></li>
+                {t.adjustments !== 0 && (
+                  <li>White cell <span className="font-comp-mono">{t.adjustments > 0 ? "+" : ""}{Math.round(t.adjustments)}</span></li>
+                )}
+              </ul>
+            ) : (
+              <ul className="text-sm space-y-0.5 text-right">
+                <li>Services <span className="font-comp-mono">+{Math.round(t.service_points)}</span></li>
+                <li>Injects <span className="font-comp-mono">+{Math.round(t.injects)}</span></li>
+                <li>Incident reports <span className="font-comp-mono">+{Math.round(t.incidents)}</span></li>
+                <li>Red team <span className="font-comp-mono">−{Math.round(t.red)}</span></li>
+                {t.adjustments !== 0 && (
+                  <li>White cell <span className="font-comp-mono">{t.adjustments > 0 ? "+" : ""}{Math.round(t.adjustments)}</span></li>
+                )}
+              </ul>
+            )}
           </PanelBody>
         </Panel>
       )}
 
+      {isRed ? (
+        <RedTeamView eventId={eventId} live={!!live} />
+      ) : (
+      <>
       <div className="space-y-3">
         <SectionHead label="Injects" count={injects.length} />
         {injects.length === 0 ? (
@@ -307,6 +322,8 @@ export default function EventTeamPage() {
             </Panel>
           )}
         </div>
+      )}
+      </>
       )}
     </div>
   );

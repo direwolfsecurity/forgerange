@@ -38,6 +38,10 @@ class EventDefense(Base):
     started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     ended_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
+    # Red scoring numbers (migration 036), tunable before start.
+    beacon_root_points: Mapped[Decimal] = mapped_column(Numeric(8, 2), nullable=False, server_default=text("15"))
+    beacon_user_points: Mapped[Decimal] = mapped_column(Numeric(8, 2), nullable=False, server_default=text("10"))
+    winback_percent: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False, server_default=text("50"))
     # Migration 035
     grey_snapshot: Mapped[Optional[str]] = mapped_column(Text)
     start_report: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
@@ -127,8 +131,69 @@ class EventRedFinding(Base):
     points: Mapped[Decimal] = mapped_column(Numeric(8, 2), nullable=False, server_default=text("0"))
     note: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
     key: Mapped[str] = mapped_column(Text, nullable=False)
+    # Who earns the points (blue still loses them), and the scoring round a
+    # beacon finding belongs to (null for Caldera, white and claim findings).
+    red_team_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("forgerange.teams.id", ondelete="SET NULL")
+    )
+    red_user_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("forgerange.users.id", ondelete="SET NULL")
+    )
+    round: Mapped[Optional[int]] = mapped_column(Integer)
     created_by: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
+
+
+class EventRedAgent(Base):
+    """A red player's beacon identity for one event. The token goes in dw-beacon
+    on a box the player has taken, and is their king-of-the-hill handle too."""
+
+    __tablename__ = "event_red_agents"
+    __table_args__ = {"schema": "forgerange"}
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    event_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("forgerange.events.id", ondelete="CASCADE"), nullable=False
+    )
+    red_team_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("forgerange.teams.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("forgerange.users.id", ondelete="SET NULL")
+    )
+    handle: Mapped[str] = mapped_column(Text, nullable=False)
+    token: Mapped[str] = mapped_column(Text, nullable=False)
+    created_by: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
+
+
+class EventBeaconPing(Base):
+    """One box a red agent has called home from, newest call kept. first_seen to
+    last_seen is how long red has owned the box without blue noticing."""
+
+    __tablename__ = "event_beacon_pings"
+    __table_args__ = {"schema": "forgerange"}
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    event_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("forgerange.events.id", ondelete="CASCADE"), nullable=False
+    )
+    agent_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("forgerange.event_red_agents.id", ondelete="CASCADE"), nullable=False
+    )
+    blue_team_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("forgerange.teams.id", ondelete="SET NULL")
+    )
+    box_host: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
+    box_address: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
+    privilege: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'user'"))
+    first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
+    last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
+    pings: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("1"))
 
 
 class EventInject(Base):

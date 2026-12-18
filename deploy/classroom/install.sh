@@ -407,6 +407,19 @@ server {
         proxy_set_header X-Forwarded-For \$remote_addr;
         proxy_set_header X-Forwarded-Proto http;
     }
+    # dw-beacon (range package dw-beacon) on a box the red cell has taken calls
+    # home over HTTPS (served by the 443 block below, via the shared app
+    # locations). This plain-HTTP POST path stays only as a fallback for a
+    # beacon installed with --insecure; it keeps the real source address.
+    location = /api/beacon {
+        limit_except POST { deny all; }
+        client_max_body_size 8k;
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$remote_addr;
+        proxy_set_header X-Forwarded-Proto http;
+    }
     location / {
         return 301 https://\$host\$request_uri;
     }

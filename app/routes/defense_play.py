@@ -29,9 +29,12 @@ from sqlalchemy.orm import Session
 from app.core.security import get_current_user
 from app.db import get_db
 from app.models.defense import (
-    EventDefense, EventIncidentReport, EventInject, EventInjectAnswer, EventRedFinding,
+    EventBeaconPing, EventDefense, EventIncidentReport, EventInject, EventInjectAnswer, EventRedAgent,
+    EventRedFinding,
 )
+from app.models.event_team import EventTeam
 from app.models.team_member import TeamMember
+from app.models.user import User
 from app.routes._event_guards import assert_can_read_event
 from app.routes.defense import _can_manage, _defense, _event_or_404, _manage
 from app.schemas.defense import (
@@ -42,14 +45,23 @@ from app.schemas.defense import (
     InjectIn,
     InjectOut,
     InjectUpdate,
+    BeaconBoxOut,
+    ClaimIn,
+    MyRedOut,
+    RedAgentIn,
+    RedAgentOut,
     RedFindingIn,
     RedFindingOut,
     RedFindingUpdate,
+    SideIn,
+    SideOut,
     RedImportIn,
     RedImportOut,
     ScoreIn,
 )
+from app.config import settings
 from app.services import defense as score
+from app.services import red
 from app.services.operations.admin_log import log_admin
 
 router = APIRouter(prefix="/api/events/{event_id}/defense", tags=["Defense events"])
@@ -88,11 +100,13 @@ def _live(defense: EventDefense) -> None:
 
 # ------------------------------------------------------------ red
 
-def _finding_out(f: EventRedFinding) -> RedFindingOut:
+def _finding_out(f: EventRedFinding, red_names: Optional[dict] = None) -> RedFindingOut:
+    red_name = (red_names or {}).get(f.red_team_id, "") if f.red_team_id else ""
     return RedFindingOut(id=f.id, team_id=f.team_id, team_name=f.team_name, happened_at=f.happened_at,
                          tactic=f.tactic, technique_id=f.technique_id, technique_name=f.technique_name,
                          target=f.target, ability=f.ability, operation=f.operation, source=f.source,
-                         status=f.status, points=float(f.points), note=f.note)
+                         status=f.status, points=float(f.points), note=f.note,
+                         red_team_id=f.red_team_id, red_team_name=red_name)
 
 
 @router.get("/red", response_model=list[RedFindingOut])
@@ -106,7 +120,8 @@ def list_red(event_id: UUID, db: Session = Depends(get_db), user=Depends(get_cur
         if row.state != "ended":
             raise HTTPException(status_code=403, detail="Red's actions are shown to teams after the event ends.")
         query = query.filter(EventRedFinding.team_id.in_(_my_event_teams(db, event.id, user)))
-    return [_finding_out(f) for f in query.order_by(EventRedFinding.happened_at.desc())]
+    red_names = _team_names(db, event.id)
+    return [_finding_out(f, red_names) for f in query.order_by(EventRedFinding.happened_at.desc())]
 
 
 @router.post("/red/import", response_model=RedImportOut)
@@ -163,6 +178,138 @@ def update_red(event_id: UUID, finding_id: UUID, body: RedFindingUpdate, db: Ses
         finding.note = body.note.strip()
     db.commit()
     return _finding_out(finding)
+
+
+# ------------------------------------------------------------ red/blue sides
+
+@router.get("/sides", response_model=list[SideOut])
+def list_sides(event_id: UUID, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    event = _event_or_404(db, event_id)
+    assert_can_read_event(user=user, org_id=event.org_id)
+    _defense(db, event)
+    names = _team_names(db, event.id)
+    rows = db.query(EventTeam).filter(EventTeam.event_id == event.id)
+    return [SideOut(team_id=et.team_id, name=names.get(et.team_id, ""), side=et.side)
+            for et in rows if et.team_id in names]
+
+
+@router.put("/sides/{team_id}", response_model=SideOut)
+def set_side(event_id: UUID, team_id: UUID, body: SideIn, db: Session = Depends(get_db),
+             user=Depends(get_current_user)):
+    event = _event_or_404(db, event_id)
+    _manage(user, event)
+    et = (db.query(EventTeam)
+          .filter(EventTeam.event_id == event.id, EventTeam.team_id == team_id).first())
+    if et is None:
+        raise HTTPException(status_code=404, detail="That team is not in this event.")
+    et.side = body.side
+    db.commit()
+    names = _team_names(db, event.id)
+    return SideOut(team_id=team_id, name=names.get(team_id, ""), side=et.side)
+
+
+# ------------------------------------------------------------ red agents (tokens)
+
+def _agent_out(db: Session, agent: EventRedAgent, names: dict) -> RedAgentOut:
+    user_name = ""
+    if agent.user_id:
+        u = db.get(User, agent.user_id)
+        user_name = (getattr(u, "display_name", None) or getattr(u, "username", "")) if u else ""
+    boxes = db.query(EventBeaconPing).filter(EventBeaconPing.agent_id == agent.id).all()
+    return RedAgentOut(id=agent.id, red_team_id=agent.red_team_id,
+                       team_name=names.get(agent.red_team_id, ""), handle=agent.handle,
+                       token=agent.token, user_id=agent.user_id, user_name=user_name,
+                       boxes=len(boxes), owned=sum(1 for b in boxes if b.blue_team_id))
+
+
+@router.get("/red-agents", response_model=list[RedAgentOut])
+def list_red_agents(event_id: UUID, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """The white cell: every red token in this event."""
+    event = _event_or_404(db, event_id)
+    _manage(user, event)
+    _defense(db, event)
+    names = _team_names(db, event.id)
+    rows = db.query(EventRedAgent).filter(EventRedAgent.event_id == event.id).order_by(EventRedAgent.handle)
+    return [_agent_out(db, a, names) for a in rows]
+
+
+@router.post("/red-agents", response_model=RedAgentOut)
+def add_red_agent(event_id: UUID, body: RedAgentIn, db: Session = Depends(get_db),
+                  user=Depends(get_current_user)):
+    event = _event_or_404(db, event_id)
+    _manage(user, event)
+    _defense(db, event)
+    et = (db.query(EventTeam)
+          .filter(EventTeam.event_id == event.id, EventTeam.team_id == body.red_team_id).first())
+    if et is None:
+        raise HTTPException(status_code=422, detail="That team is not in this event.")
+    if et.side != "red":
+        raise HTTPException(status_code=422, detail="Make the team red first, then give it a token.")
+    agent = EventRedAgent(event_id=event.id, red_team_id=body.red_team_id, user_id=body.user_id,
+                          handle=body.handle.strip(), token=red.new_token(), created_by=_who(user))
+    db.add(agent)
+    db.commit()
+    return _agent_out(db, agent, _team_names(db, event.id))
+
+
+@router.delete("/red-agents/{agent_id}")
+def delete_red_agent(event_id: UUID, agent_id: UUID, db: Session = Depends(get_db),
+                     user=Depends(get_current_user)):
+    event = _event_or_404(db, event_id)
+    _manage(user, event)
+    agent = db.get(EventRedAgent, agent_id)
+    if agent is None or agent.event_id != event.id:
+        raise HTTPException(status_code=404, detail="No such red token")
+    db.delete(agent)
+    db.commit()
+    return {"ok": True}
+
+
+# ------------------------------------------------------------ a red player's own view
+
+@router.get("/my-red", response_model=MyRedOut)
+def my_red(event_id: UUID, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """A red player: their own tokens, the boxes they own, and the beacon URL."""
+    event = _event_or_404(db, event_id)
+    assert_can_read_event(user=user, org_id=event.org_id)
+    _defense(db, event)
+    mine = _my_event_teams(db, event.id, user)
+    names = _team_names(db, event.id)
+    agents = (db.query(EventRedAgent)
+              .filter(EventRedAgent.event_id == event.id, EventRedAgent.red_team_id.in_(mine or [None]))
+              .order_by(EventRedAgent.handle).all())
+    agent_ids = [a.id for a in agents]
+    boxes = []
+    if agent_ids:
+        for b in (db.query(EventBeaconPing)
+                  .filter(EventBeaconPing.agent_id.in_(agent_ids))
+                  .order_by(EventBeaconPing.last_seen.desc())):
+            boxes.append(BeaconBoxOut(
+                box_host=b.box_host, box_address=b.box_address, privilege=b.privilege,
+                blue_team_name=names.get(b.blue_team_id, "") if b.blue_team_id else "",
+                first_seen=b.first_seen, last_seen=b.last_seen, pings=b.pings))
+    return MyRedOut(beacon_url=settings.BEACON_URL,
+                    agents=[_agent_out(db, a, names) for a in agents], boxes=boxes)
+
+
+@router.post("/claims", response_model=RedFindingOut)
+def submit_claim(event_id: UUID, body: ClaimIn, db: Session = Depends(get_db),
+                 user=Depends(get_current_user)):
+    """A red player claims a king-of-the-hill marker on a blue team. It waits for
+    the white cell to sign it off."""
+    event = _event_or_404(db, event_id)
+    assert_can_read_event(user=user, org_id=event.org_id)
+    row = _defense(db, event)
+    _live(row)
+    agent = db.get(EventRedAgent, body.agent_id)
+    if agent is None or agent.event_id != event.id:
+        raise HTTPException(status_code=404, detail="No such red token")
+    _member_of(db, event.id, agent.red_team_id, user)
+    try:
+        finding = red.submit_claim(db, row, agent, body.blue_team_id, body.target, body.note)
+    except red.RedError as err:
+        raise HTTPException(status_code=422, detail=str(err))
+    return _finding_out(finding, _team_names(db, event.id))
 
 
 # ------------------------------------------------------------ injects
@@ -357,15 +504,21 @@ def score_incident(event_id: UUID, report_id: UUID, body: ScoreIn, db: Session =
     report = db.get(EventIncidentReport, report_id)
     if report is None or report.event_id != event.id:
         raise HTTPException(status_code=404, detail="No such incident report")
-    if body.score is not None and body.score > float(row.ir_points):
-        raise HTTPException(status_code=422, detail=f"An incident report is worth at most {float(row.ir_points):g}.")
+    score_value = Decimal(str(body.score)) if body.score is not None else None
     if body.finding_id is not None:
         finding = db.get(EventRedFinding, body.finding_id)
         if finding is None or finding.event_id != event.id or finding.team_id != report.team_id:
             raise HTTPException(status_code=422, detail="That red hit is not on this team.")
+        # Win-back: a correct, signed report wins the team back winback_percent
+        # of the hit it caught. If the white cell gave no score of its own, use
+        # that; the win-back is not capped by ir_points.
+        if score_value is None:
+            score_value = (finding.points * row.winback_percent / Decimal("100")).quantize(Decimal("0.01"))
+    if score_value is not None and body.finding_id is None and score_value > row.ir_points:
+        raise HTTPException(status_code=422, detail=f"An incident report is worth at most {float(row.ir_points):g}.")
     report.finding_id = body.finding_id
-    report.score = Decimal(str(body.score)) if body.score is not None else None
+    report.score = score_value
     report.feedback = body.feedback.strip()
-    report.scored_at = _now() if body.score is not None else None
+    report.scored_at = _now() if score_value is not None else None
     db.commit()
     return _incident_out(report, _team_names(db, event.id), row, True)

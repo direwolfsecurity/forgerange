@@ -38,10 +38,11 @@ from app.schemas.self_register import (
     EnrollCodeOut,
     EnrollIn,
     EnrollOut,
+    BeaconIn,
     RedCodeIn,
     TeamServiceOut,
 )
-from app.services import range_feed
+from app.services import range_feed, red
 from app.services.operations.admin_log import log_admin
 from app.services.self_register import (
     EnrollError, NoTeamError, make_code, register_box, team_for_address, use_code,
@@ -129,6 +130,25 @@ def enroll(body: EnrollIn, request: Request, db: Session = Depends(get_db)):
     db.commit()
     range_feed.send_soon("self-register")
     return EnrollOut(**result)
+
+
+# ------------------------------------------------------------ red beacons (dw-beacon)
+
+@router.post("/api/beacon")
+def beacon(body: BeaconIn, request: Request, db: Session = Depends(get_db)):
+    """dw-beacon on a box the red cell has taken calls here. No login: the red
+    player's token is the proof, and the box's source address picks the blue
+    team. Replies 200 on a good token even if the box is off any team network,
+    so the beacon stays quiet; 403 on a bad token or no running event."""
+    ip = _client_ip(request)
+    if _too_many_fails(ip):
+        raise HTTPException(status_code=429, detail="Too many bad beacons. Wait ten minutes.")
+    try:
+        result = red.ingest_beacon(db, body.token, ip, body.host, body.privilege, body.addresses)
+    except red.RedError as err:
+        _count_fail(ip)
+        raise HTTPException(status_code=403, detail=str(err))
+    return result
 
 
 # ------------------------------------------------------------ team codes

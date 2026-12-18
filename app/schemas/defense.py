@@ -119,12 +119,14 @@ class BoardTeamOut(BaseModel):
     rank: int
     team_id: Optional[UUID] = None      # not on the public board
     name: str
+    side: str = "blue"
     score: float                        # services + injects + incidents + adjustments - red
     service_points: float
     adjustments: float
     injects: float = 0
     incidents: float = 0
-    red: float = 0
+    red: float = 0                      # red hits against this blue team
+    red_earned: float = 0               # what this red team earned
     possible: float
     percent: float
     services: list[BoardServiceOut]
@@ -245,6 +247,64 @@ class RedFindingOut(BaseModel):
     status: str
     points: float
     note: str
+    red_team_id: Optional[UUID] = None
+    red_team_name: str = ""
+
+
+# ------------------------------------------------------------ red/blue sides and agents
+
+class SideOut(BaseModel):
+    team_id: UUID
+    name: str
+    side: str
+
+
+class SideIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    side: Literal["blue", "red"]
+
+
+class RedAgentIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    red_team_id: UUID
+    handle: str = Field(min_length=1, max_length=40)
+    user_id: Optional[UUID] = None
+
+
+class RedAgentOut(BaseModel):
+    id: UUID
+    red_team_id: UUID
+    team_name: str
+    handle: str
+    token: str
+    user_id: Optional[UUID] = None
+    user_name: str = ""
+    boxes: int = 0            # how many boxes this token has called home from
+    owned: int = 0           # how many of those are on a blue team (scored)
+
+
+class BeaconBoxOut(BaseModel):
+    box_host: str
+    box_address: str
+    privilege: str
+    blue_team_name: str = ""
+    first_seen: datetime
+    last_seen: datetime
+    pings: int
+
+
+class MyRedOut(BaseModel):
+    beacon_url: str
+    agents: list[RedAgentOut]
+    boxes: list[BeaconBoxOut]
+
+
+class ClaimIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    agent_id: UUID
+    blue_team_id: UUID
+    target: str = Field(default="", max_length=200)
+    note: str = Field(min_length=3, max_length=500)
 
 
 class InjectIn(BaseModel):

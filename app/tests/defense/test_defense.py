@@ -414,3 +414,104 @@ def test_team_snapshots_use_the_teams_own_proxmox_login(world, db):
     assert len(lines) == 2
     zeta_lines = team_snapshots.snapshot_team(db, zeta, snap, "start", client_for=lambda node_id: FakePve())
     assert "no Proxmox login" in zeta_lines[0]
+
+
+# ------------------------------------------------------------ red side
+
+def _make_red_team(db, world, handle="viper", user=None):
+    from app.models.defense import EventRedAgent
+    from app.services import red as red_svc
+    et = (db.query(EventTeam)
+          .filter(EventTeam.event_id == world["event"].id, EventTeam.team_id == world["zeta"].id).first())
+    et.side = "red"
+    agent = EventRedAgent(event_id=world["event"].id, red_team_id=world["zeta"].id,
+                          user_id=(user.id if user else None), handle=handle, token=red_svc.new_token())
+    db.add(agent)
+    db.flush()
+    return agent
+
+
+def test_red_team_earns_what_blue_loses(db, world):
+    from app.models.defense import EventRedFinding
+    _make_red_team(db, world)
+    db.add(EventRedFinding(
+        event_id=world["event"].id, team_id=world["acme"].id, team_name="Acme",
+        happened_at=datetime.now(timezone.utc), source="beacon", status="counted",
+        points=Decimal("15"), red_team_id=world["zeta"].id, round=6, key="beacon:x:1.2.3.4:6"))
+    db.flush()
+    lines = {t.name: t for t in score.tally(db, world["event"].id)[0]}
+    assert lines["Acme"].side == "blue" and lines["Acme"].red == Decimal("15")
+    assert lines["Zeta"].side == "red" and lines["Zeta"].red_earned == Decimal("15")
+    assert lines["Zeta"].total == Decimal("15")
+
+
+def test_beacon_scores_once_a_round_by_privilege(db, world):
+    from app.models.defense import EventBeaconPing, EventDefense, EventRedFinding
+    from app.services import red as red_svc
+    agent = _make_red_team(db, world)
+    defense = EventDefense(event_id=world["event"].id, weights={}, state="running", first_round=5)
+    db.add(defense)
+    db.add(EventBeaconPing(event_id=world["event"].id, agent_id=agent.id, blue_team_id=world["acme"].id,
+                           box_host="www", box_address="192.0.2.50", privilege="root",
+                           first_seen=datetime.now(timezone.utc), last_seen=datetime.now(timezone.utc)))
+    db.flush()
+    assert red_svc.score_beacons_for_round(db, defense, 6) == 1
+    assert red_svc.score_beacons_for_round(db, defense, 6) == 0
+    assert red_svc.score_beacons_for_round(db, defense, 7) == 1
+    findings = db.query(EventRedFinding).filter(EventRedFinding.source == "beacon").all()
+    assert {f.points for f in findings} == {Decimal("15")}
+    assert all(f.red_team_id == world["zeta"].id and f.team_id == world["acme"].id for f in findings)
+
+
+def test_beacon_ingest_rejects_bad_token_and_needs_running_event(db, world, monkeypatch):
+    from app.models.defense import EventBeaconPing, EventDefense
+    from app.services import red as red_svc
+    agent = _make_red_team(db, world)
+    monkeypatch.setattr(red_svc, "team_for_address", lambda db, ip: world["acme"])
+    with pytest.raises(red_svc.RedError):
+        red_svc.ingest_beacon(db, "rh-nope", "192.0.2.50", "www", "root", "")
+    with pytest.raises(red_svc.RedError):
+        red_svc.ingest_beacon(db, agent.token, "192.0.2.50", "www", "root", "")
+    db.add(EventDefense(event_id=world["event"].id, weights={}, state="running", first_round=5))
+    db.flush()
+    out = red_svc.ingest_beacon(db, agent.token, "192.0.2.50", "www", "user", "")
+    assert out["ok"] and out["team"] and out["privilege"] == "user"
+    ping = db.query(EventBeaconPing).filter(EventBeaconPing.agent_id == agent.id).one()
+    assert ping.blue_team_id == world["acme"].id and ping.privilege == "user"
+
+
+def test_white_sets_sides_makes_a_token_and_signs_a_claim(client, auth_as, world, db, checker):
+    _running(client, auth_as, world, db)
+    base = _base(world)
+    auth_as(world["teacher"])
+    assert client.put(base + f"/sides/{world['zeta'].id}", json={"side": "red"}).status_code == 200
+    agent = client.post(base + "/red-agents",
+                        json={"red_team_id": str(world["zeta"].id), "handle": "viper",
+                              "user_id": str(world["eve"].id)}).json()
+    assert agent["token"].startswith("rh-") and agent["team_name"] == "Zeta"
+    auth_as(world["eve"])
+    claim = client.post(base + "/claims", json={"agent_id": agent["id"], "blue_team_id": str(world["acme"].id),
+                                                "target": "www", "note": "dropped my handle"})
+    assert claim.status_code == 200, claim.text
+    assert claim.json()["status"] == "pending"
+    board = {t["name"]: t for t in client.get(base + "/board").json()["teams"]}
+    assert board["Zeta"]["red_earned"] == 0
+    auth_as(world["teacher"])
+    cid = claim.json()["id"]
+    assert client.put(base + f"/red/{cid}", json={"status": "counted", "points": 30}).status_code == 200
+    board = {t["name"]: t for t in client.get(base + "/board").json()["teams"]}
+    assert board["Zeta"]["side"] == "red" and board["Zeta"]["red_earned"] == 30
+    assert board["Acme"]["red"] == 30
+
+
+def test_a_player_cannot_claim_for_a_team_they_are_not_on(client, auth_as, world, db, checker):
+    _running(client, auth_as, world, db)
+    base = _base(world)
+    auth_as(world["teacher"])
+    client.put(base + f"/sides/{world['zeta'].id}", json={"side": "red"})
+    agent = client.post(base + "/red-agents",
+                        json={"red_team_id": str(world["zeta"].id), "handle": "viper"}).json()
+    auth_as(world["alice"])
+    answer = client.post(base + "/claims", json={"agent_id": agent["id"], "blue_team_id": str(world["acme"].id),
+                                                 "note": "not mine to claim"})
+    assert answer.status_code == 403

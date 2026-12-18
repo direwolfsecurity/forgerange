@@ -83,8 +83,8 @@ from .framework_catalog import FrameworkItem, FrameworkLink, FrameworkSync  # no
 from .learn import ContentPack, ContentPackFramework, LearnAttempt, LearnSource  # noqa: F401
 from .path import ContentPath, PathSignoff, PathTaskTick, PathTeamState  # noqa: F401
 from .defense import (  # noqa: F401
-    EventAdjustment, EventDefense, EventIncidentReport, EventInject, EventInjectAnswer, EventRedFinding,
-    EventRoundResult,
+    EventAdjustment, EventBeaconPing, EventDefense, EventIncidentReport, EventInject, EventInjectAnswer,
+    EventRedAgent, EventRedFinding, EventRoundResult,
 )
 from .practice import LearningStatement, PracticeBackupServer, PracticeRun  # noqa: F401
 from .admin_event import AdminEvent  # noqa: F401

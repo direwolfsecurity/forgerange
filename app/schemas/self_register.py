@@ -78,6 +78,19 @@ class EnrollOut(BaseModel):
     services: int
 
 
+class BeaconIn(BaseModel):
+    """What dw-beacon sends from a box the red cell has taken."""
+
+    token: str = Field(min_length=1, max_length=64)
+    host: str = Field(default="", max_length=120)
+    user: str = Field(default="", max_length=64)
+    privilege: str = Field(default="user", max_length=16)
+    uname: str = Field(default="", max_length=120)
+    addresses: str = Field(default="", max_length=400)
+    agent: str = Field(default="", max_length=40)
+    version: str = Field(default="", max_length=20)
+
+
 class AssetServiceOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
