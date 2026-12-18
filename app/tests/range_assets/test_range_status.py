@@ -136,11 +136,11 @@ def test_backup_server_down_never_breaks_the_page(client, monkeypatch):
     assert out["oxidized"]["configured"] is False and out["oxidized"]["error"] is None
 
 
-def test_status_is_platform_admin_only(client, auth_as):
+def test_status_is_refused_to_players(client, auth_as):
     from app.models.enums import RoleType
     from .helpers import make_user
 
-    auth_as(make_user(RoleType.instructor))
+    auth_as(make_user(RoleType.player))
     assert client.get("/api/range/status").status_code == 403
 
 

@@ -84,7 +84,7 @@ def test_bad_values_are_refused(client, field, value):
     assert client.post(BASE, json=unique(CORE) | {field: value}).status_code == 422
 
 
-@pytest.mark.parametrize("role", [RoleType.admin, RoleType.instructor, RoleType.player])
+@pytest.mark.parametrize("role", [RoleType.observer, RoleType.player])
 def test_other_roles_are_refused(role, auth_as, db, client):
     org = make_org(db)
     db.commit()

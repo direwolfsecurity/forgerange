@@ -7,7 +7,7 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from app.core.policies import assert_platform_admin
+from app.core.policies import assert_can_operate_range
 from app.core.security import get_current_user
 from app.db import get_db
 from app.models import Team
@@ -21,7 +21,7 @@ router = APIRouter(prefix="/api/range", tags=["Range"])
 
 
 def _platform_admin(user=Depends(get_current_user)):
-    assert_platform_admin(user)
+    assert_can_operate_range(user)
     return user
 
 

@@ -202,10 +202,10 @@ def test_run_output_ids_are_checked(client, backup_server):
     assert client.get("/api/range/ansible/runs/..%2F..%2Fetc").status_code == 404
 
 
-def test_ansible_is_platform_admin_only(client, auth_as):
+def test_ansible_is_refused_to_players(client, auth_as):
     from .helpers import make_user
     from app.models.enums import RoleType
-    auth_as(make_user(RoleType.instructor))
+    auth_as(make_user(RoleType.player))
     assert client.get("/api/range/ansible").status_code == 403
     assert client.post("/api/range/sync").status_code == 403
 

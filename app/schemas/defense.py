@@ -182,6 +182,20 @@ class MyDefenseOut(BaseModel):
     teams_in_event: int
 
 
+class LiveEventOut(BaseModel):
+    """A running or paused defense event one of my teams is in. The frontend
+    switches to competition mode for that player while this list is not empty."""
+    event_id: UUID
+    event_name: str
+    state: Literal["running", "paused"]
+    team_id: UUID
+    team_name: str
+    side: str
+    round: int                          # last round counted so far (0 before the first)
+    round_minutes: int
+    started_at: Optional[datetime] = None
+
+
 # ------------------------------------------------------------------ red, injects, incidents
 
 class RedRowIn(BaseModel):

@@ -29,6 +29,7 @@ from app.models.team_member import TeamMember
 from app.routes._event_guards import assert_can_manage_event, assert_can_read_event
 from app.routes.checker import build_services
 from app.schemas.defense import (
+    LiveEventOut,
     AdjustmentIn,
     AdjustmentOut,
     BoardIn,
@@ -513,6 +514,30 @@ def my_defense(db: Session = Depends(get_db), user=Depends(get_current_user)):
                     team_name=line.name, score=float(line.total), percent=round(line.percent, 1),
                     rank=rank if defense.board_visible else None, teams_in_event=len(lines),
                 ))
+    return out
+
+
+@public_router.get("/api/me/live-events", response_model=list[LiveEventOut])
+def my_live_events(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Running or paused defense events that one of MY teams is in. Competition
+    mode is per player: a pickup event between two teams changes nothing for
+    anyone else. More than one row means the player is in two live events."""
+    team_ids = [m.team_id for m in db.query(TeamMember).filter(TeamMember.user_id == _who(user))]
+    if not team_ids:
+        return []
+    rows = (db.query(EventDefense, Event, EventTeam, Team)
+            .join(Event, Event.id == EventDefense.event_id)
+            .join(EventTeam, EventTeam.event_id == Event.id)
+            .join(Team, Team.id == EventTeam.team_id)
+            .filter(EventTeam.team_id.in_(team_ids), EventDefense.state.in_(("running", "paused")))
+            .order_by(EventDefense.started_at.desc()).all())
+    out = []
+    for defense, event, link, team in rows:
+        out.append(LiveEventOut(
+            event_id=event.id, event_name=event.name, state=defense.state, team_id=team.id,
+            team_name=team.name, side=link.side or "blue", round=defense.last_round or 0,
+            round_minutes=defense.round_minutes, started_at=defense.started_at,
+        ))
     return out
 
 

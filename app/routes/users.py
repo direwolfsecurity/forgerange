@@ -11,6 +11,7 @@ from app.core.orgs import single_org_id
 from app.core.security import get_current_user, hash_password
 from app.core.policies import (
     assert_platform_admin,
+    assert_can_reset_player,
     assert_can_read_directory,
     assert_can_write_directory,
     assert_org_context_or_platform_admin,
@@ -239,13 +240,7 @@ def reset_password(
     if not target:
         raise HTTPException(status_code=404, detail="User not found")
 
-    try:
-        assert_platform_admin(user)
-    except HTTPException:
-        if target.org_id != user.org_id:
-            raise HTTPException(status_code=403, detail="Not enough permissions")
-
-        assert_can_write_directory(user=user, org_id=user.org_id)
+    assert_can_reset_player(user=user, target=target)
 
     target.password_hash = hash_password(data.password)
     db.commit()

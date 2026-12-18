@@ -26,7 +26,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy.orm import Session
 
-from app.core.policies import assert_platform_admin
+from app.core.policies import assert_can_operate_range
 from app.core.security import get_current_user
 from app.db import get_db
 from app.models import Team
@@ -189,7 +189,7 @@ def make_team_code(
 # ------------------------------------------------------------ all codes, red codes
 
 def _platform_admin(user=Depends(get_current_user)):
-    assert_platform_admin(user)
+    assert_can_operate_range(user)
     return user
 
 
@@ -222,7 +222,7 @@ def delete_code(code_id: UUID, db: Session = Depends(get_db), user=Depends(get_c
     if row.team_id is not None and not is_platform_admin(user):
         assert_team_access(user, _team_or_404(db, row.team_id), write=True)
     else:
-        assert_platform_admin(user)
+        assert_can_operate_range(user)
     db.delete(row)
     db.commit()
     return Response(status_code=204)
