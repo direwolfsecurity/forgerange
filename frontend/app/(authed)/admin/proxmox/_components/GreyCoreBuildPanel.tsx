@@ -51,6 +51,10 @@ export function GreyCoreBuildPanel() {
         stands in for the core switch&quot;: the grey then stays inside that host, so it can&apos;t clash with the
         range&apos;s own grey.
       </p>
+      <p className="text-sm text-muted-foreground">
+        <strong>Only for a new or test server.</strong> The live range&apos;s core is already built: run it from
+        Range Inventory, <strong>Grey control</strong>. Don&apos;t point this at the server that holds the live core.
+      </p>
       <div className="flex gap-2">
         <Button onClick={() => { setFollowOnly(false); setShowJob(null); setOpen(true); }}>Build the grey core</Button>
         <Button variant="outline" onClick={() => { setFollowOnly(true); setShowJob(null); setOpen(true); }}>

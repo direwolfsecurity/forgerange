@@ -88,6 +88,12 @@ export default function GreyControlPage() {
           The fake internet: GeoIP, whois, DNS, the registrar, MQTT and the package mirror, through greyctl.
           A change waits until every grey server is done, which can take a few minutes.
         </p>
+        <p className="mt-1 text-sm text-comp-text-dim">
+          This page runs the <strong>live range&apos;s</strong> grey core, the one already built
+          {data?.url ? <> (control server <code className="font-comp-mono">{data.url}</code>)</> : null}. Nothing
+          here builds a core: that is the &quot;Build the grey core&quot; button on Proxmox Nodes, for a new or test
+          server.
+        </p>
       </div>
 
       {error && (
