@@ -80,5 +80,12 @@ class Settings:
     CHECKER_URL = os.getenv("FORGERANGE_CHECKER_URL") or None
     CHECKER_TOKEN = os.getenv("FORGERANGE_CHECKER_TOKEN") or None
     CHECKER_CA = os.getenv("FORGERANGE_CHECKER_CA") or None
+    # greyctl, the range control server (range repo assets/white/control,
+    # https://172.16.12.40:8443). A token with scope "exercise":
+    #   sudo greyctl token add forgerange exercise
+    # GREYCTL_CA: the range CA certificate (often the same file as CHECKER_CA).
+    GREYCTL_URL = os.getenv("FORGERANGE_GREYCTL_URL") or None
+    GREYCTL_TOKEN = os.getenv("FORGERANGE_GREYCTL_TOKEN") or None
+    GREYCTL_CA = os.getenv("FORGERANGE_GREYCTL_CA") or None
 
 settings = Settings()

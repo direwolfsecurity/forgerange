@@ -229,3 +229,188 @@ def test_public_link_works_without_login_and_respects_hiding(client, auth_as, wo
     assert hidden["visible"] is False and hidden["teams"] == []
     client.post(_base(world) + "/public-link", json={"on": False})
     assert client.get(f"/api/public/scoreboard/{key}").status_code == 404
+
+
+# ------------------------------------------------------------ part 2: names, start, red, injects, incidents
+
+def test_score_by_name_rewrites_only_event_teams_with_a_domain():
+    class D:
+        score_by_name = True
+        team_domains = {"t1": "kestrel.lab"}
+        hostnames = {"dns": ""}          # "" = keep dns on its address
+    services = {"teams": [
+        {"team_id": "t1", "services": [{"id": "website", "address": "192.168.105.80"},
+                                       {"id": "dns", "address": "192.168.105.53"},
+                                       {"id": "directory", "address": "10.10.10.10"}]},
+        {"team_id": "t2", "services": [{"id": "website", "address": "192.168.106.80"}]}]}
+    out = score.apply_names(services, D)
+    t1, t2 = out["teams"]
+    assert [s["address"] for s in t1["services"]] == ["www.kestrel.lab", "192.168.105.53", "10.10.10.10"]
+    assert t1["vars"]["domain"] == "kestrel.lab"
+    assert t2["services"][0]["address"] == "192.168.106.80" and "vars" not in t2
+    D.score_by_name = False
+    again = score.apply_names({"teams": [{"team_id": "t1", "services": [{"id": "website", "address": "1.2.3.4"}]}]}, D)
+    assert again["teams"][0]["services"][0]["address"] == "1.2.3.4" and again["teams"][0]["vars"]["domain"]
+
+
+def test_start_saves_the_fake_internet_and_reports_team_servers(client, auth_as, world, db, checker, monkeypatch):
+    from app.services import greyctl, team_snapshots
+    saved = []
+    monkeypatch.setattr(greyctl, "configured", lambda: True)
+    monkeypatch.setattr(greyctl, "save_snapshot", lambda name, note: saved.append(name) or [f"snapshot {name} saved"])
+    monkeypatch.setattr(team_snapshots, "snapshot_team", lambda db, team, snap, note: [f"{team.name}: {snap} started"])
+    _set_up(client, auth_as, world, db)
+    answer = client.post(_base(world) + "/start", json={"grey_snapshot": True, "team_snapshots": True})
+    assert answer.status_code == 200, answer.text
+    body = answer.json()
+    assert saved == [body["grey_snapshot"]] and body["grey_snapshot"].startswith("ev-")
+    assert any("Acme: dw_ev" in line for line in body["start_report"])
+
+
+def test_a_greyctl_failure_stops_the_start(client, auth_as, world, db, checker, monkeypatch):
+    from app.services import greyctl
+
+    def boom(name, note):
+        raise greyctl.GreyError("registrar did not answer")
+    monkeypatch.setattr(greyctl, "configured", lambda: True)
+    monkeypatch.setattr(greyctl, "save_snapshot", boom)
+    _set_up(client, auth_as, world, db)
+    answer = client.post(_base(world) + "/start", json={"grey_snapshot": True, "team_snapshots": False})
+    assert answer.status_code == 502 and "did not start" in answer.json()["detail"]
+    assert client.get(_base(world)).json()["state"] == "setup"
+    ok = client.post(_base(world) + "/start", json={"grey_snapshot": False, "team_snapshots": False})
+    assert ok.status_code == 200 and ok.json()["state"] == "running"
+
+
+def test_team_domains_must_be_event_teams_and_real_names(client, auth_as, world, db, checker):
+    _set_up(client, auth_as, world, db)
+    acme = str(world["acme"].id)
+    bad = client.put(_base(world), json={"team_domains": {acme: "not a domain"}})
+    assert bad.status_code == 422
+    good = client.put(_base(world), json={"score_by_name": True, "team_domains": {acme: "Kestrel.lab."}})
+    assert good.status_code == 200 and good.json()["team_domains"] == {acme: "kestrel.lab"}
+
+
+def _running(client, auth_as, world, db):
+    _set_up(client, auth_as, world, db)
+    answer = client.post(_base(world) + "/start", json={"grey_snapshot": False, "team_snapshots": False})
+    assert answer.status_code == 200, answer.text
+
+
+def test_red_ledger_counts_hits_once_and_only_during_the_event(client, auth_as, world, db, checker):
+    _running(client, auth_as, world, db)
+    now = datetime.now(timezone.utc).isoformat()
+    rows = [
+        {"time": now, "team": "acme", "operation": "op1", "target_host": "192.168.105.80", "target_paw": "abc",
+         "tactic": "initial-access", "technique_id": "T1190", "technique_name": "Exploit", "ability": "x",
+         "command": "c1", "status": "0"},
+        {"time": now, "team": "redcell", "operation": "op1", "target_host": "203.0.113.9", "status": "0",
+         "command": "c2"},
+        {"time": now, "team": "zeta", "operation": "op1", "status": "1", "command": "c3"},
+        {"time": "2020-01-01T00:00:00Z", "team": "zeta", "operation": "op0", "status": "0", "command": "c4"},
+    ]
+    first = client.post(_base(world) + "/red/import", json={"rows": rows}).json()
+    assert (first["added"], first["not_a_hit"], first["outside_event"], first["no_team"]) == (1, 1, 1, ["redcell"])
+    again = client.post(_base(world) + "/red/import", json={"rows": rows}).json()
+    assert again["added"] == 0 and again["already"] == 1
+
+    board = {t["name"]: t for t in client.get(_base(world) + "/board").json()["teams"]}
+    assert board["Acme"]["red"] == 25
+
+    hits = client.get(_base(world) + "/red").json()
+    client.put(_base(world) + f"/red/{hits[0]['id']}", json={"status": "dismissed"})
+    board = {t["name"]: t for t in client.get(_base(world) + "/board").json()["teams"]}
+    assert board["Acme"]["red"] == 0
+
+    auth_as(world["alice"])
+    assert client.get(_base(world) + "/red").status_code == 403    # not until the event ends
+
+
+def test_injects_release_answer_and_score(client, auth_as, world, db, checker):
+    _running(client, auth_as, world, db)
+    inject = client.post(_base(world) + "/injects", json={"title": "Write a password policy", "body": "One page.",
+                                                          "points": 30, "due_minutes": 60}).json()
+    auth_as(world["alice"])
+    assert client.get(_base(world) + "/injects").json() == []       # not out yet
+
+    auth_as(world["teacher"])
+    out = client.post(_base(world) + f"/injects/{inject['id']}/release").json()
+    assert out["due_at"] is not None
+
+    auth_as(world["alice"])
+    acme = str(world["acme"].id)
+    assert client.put(_base(world) + f"/injects/{inject['id']}/answer",
+                      json={"team_id": str(world["zeta"].id), "answer": "x"}).status_code == 403
+    mine = client.put(_base(world) + f"/injects/{inject['id']}/answer", json={"team_id": acme, "answer": "Done."})
+    assert mine.status_code == 200 and len(mine.json()["answers"]) == 1
+
+    auth_as(world["teacher"])
+    answer_id = client.get(_base(world) + "/injects").json()[0]["answers"][0]["id"]
+    assert client.put(_base(world) + f"/injects/{inject['id']}/answers/{answer_id}",
+                      json={"score": 31}).status_code == 422
+    assert client.put(_base(world) + f"/injects/{inject['id']}/answers/{answer_id}",
+                      json={"score": 20, "feedback": "Good"}).status_code == 200
+    board = {t["name"]: t for t in client.get(_base(world) + "/board").json()["teams"]}
+    assert board["Acme"]["injects"] == 20
+
+    auth_as(world["alice"])
+    assert client.put(_base(world) + f"/injects/{inject['id']}/answer",
+                      json={"team_id": acme, "answer": "Changed"}).status_code == 409
+
+
+def test_incident_reports_are_scored_and_matched(client, auth_as, world, db, checker):
+    _running(client, auth_as, world, db)
+    auth_as(world["teacher"])
+    hit = client.post(_base(world) + "/red", json={"team_id": str(world["acme"].id), "note": "SSH guess worked",
+                                                   "technique_id": "T1110.001"}).json()
+    auth_as(world["alice"])
+    report = client.post(_base(world) + "/incidents", json={
+        "team_id": str(world["acme"].id), "title": "SSH brute force", "technique_id": "t1110.001",
+        "summary": "Many failed logins, then one worked.", "actions": "Turned off password login."}).json()
+    assert report["technique_id"] == "T1110.001" and report["max_points"] == 50
+    auth_as(world["eve"])
+    assert client.get(_base(world) + "/incidents").json() == []      # Zeta sees only its own
+
+    auth_as(world["teacher"])
+    scored = client.put(_base(world) + f"/incidents/{report['id']}",
+                        json={"score": 40, "feedback": "Found it fast", "finding_id": hit["id"]})
+    assert scored.status_code == 200 and scored.json()["finding_id"] == hit["id"]
+    acme = {t["name"]: t for t in client.get(_base(world) + "/board").json()["teams"]}["Acme"]
+    assert acme["incidents"] == 40 and acme["red"] == 25
+    assert acme["score"] == acme["service_points"] + 40 - 25
+
+
+def test_team_snapshots_use_the_teams_own_proxmox_login(world, db):
+    from app.models import ProxmoxNode
+    from app.models.range_asset import RangeAsset
+    from app.models.team_asset import TeamAsset
+    from app.services import team_snapshots
+
+    acme, zeta = world["acme"], world["zeta"]
+    pve = RangeAsset(name="pve-acme-test", kind="hypervisor", zone="seat", mgmt_address="10.10.35.201")
+    lonely = RangeAsset(name="pve-zeta-test", kind="hypervisor", zone="seat", mgmt_address="10.10.35.202")
+    db.add_all([pve, lonely])
+    db.flush()
+    db.add_all([TeamAsset(asset_id=pve.id, team_id=acme.id), TeamAsset(asset_id=lonely.id, team_id=zeta.id)])
+    node = ProxmoxNode(name="pve-acme", ip_address="10.10.35.201", api_url="https://10.10.35.201:8006",
+                       username="root@pam", password_encrypted="x", role="blue")
+    db.add(node)
+    db.flush()
+
+    posted = []
+
+    class FakePve:
+        def list_guests(self):
+            return [{"vmid": 100, "node": "pve4", "type": "lxc", "name": "www"},
+                    {"vmid": 101, "node": "pve4", "type": "qemu", "name": "dc"},
+                    {"vmid": 9000, "node": "pve4", "type": "qemu", "template": 1}]
+
+        def api_post(self, path, data):
+            posted.append((path, data["snapname"]))
+
+    snap = team_snapshots.event_snapname(world["event"].id)
+    lines = team_snapshots.snapshot_team(db, acme, snap, "start", client_for=lambda node_id: FakePve())
+    assert posted == [("nodes/pve4/lxc/100/snapshot", snap), ("nodes/pve4/qemu/101/snapshot", snap)]
+    assert len(lines) == 2
+    zeta_lines = team_snapshots.snapshot_team(db, zeta, snap, "start", client_for=lambda node_id: FakePve())
+    assert "no Proxmox login" in zeta_lines[0]
