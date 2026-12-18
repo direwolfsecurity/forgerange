@@ -51,9 +51,11 @@ export function AppShell({
     <AppShellContext.Provider
       value={{ me, scopeContext, capabilities }}
     >
-      <div className="flex h-screen w-full overflow-hidden">
-        {/* Desktop sidebar */}
-        <div className="hidden md:flex">
+      {/* fr-screen-h: the height the screen really shows (globals.css). */}
+      <div className="fr-screen-h flex w-full overflow-hidden">
+        {/* Desktop sidebar: it scrolls by itself when the menu is taller
+            than the screen (big screens with large text, tablets). */}
+        <div className="hidden min-h-0 md:flex">
           <SidebarRenderer
             navItems={NAV_ITEMS}
             navGroups={NAV_GROUPS}
@@ -63,14 +65,14 @@ export function AppShell({
         </div>
 
         {/* Main column */}
-        <div className="flex flex-1 flex-col overflow-hidden">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           <TopbarRenderer
             me={me}
             capabilities={capabilities}
             scopeContext={scopeContext}
           />
 
-          <main className="flex-1 overflow-auto p-4">
+          <main className="fr-touch-scroll min-h-0 flex-1 overflow-auto p-4">
             {children}
           </main>
           <VersionFooter className="border-t border-border" />
