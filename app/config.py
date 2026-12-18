@@ -87,5 +87,9 @@ class Settings:
     GREYCTL_URL = os.getenv("FORGERANGE_GREYCTL_URL") or None
     GREYCTL_TOKEN = os.getenv("FORGERANGE_GREYCTL_TOKEN") or None
     GREYCTL_CA = os.getenv("FORGERANGE_GREYCTL_CA") or None
+    # The door red players put in dw-beacon (the same address their boxes reach
+    # ForgeRange on). Shown on the red player's page; dw-beacon posts to
+    # BEACON_URL/api/beacon over HTTPS, so the token is encrypted on the wire.
+    BEACON_URL = os.getenv("FORGERANGE_BEACON_URL") or "https://register.lab"
 
 settings = Settings()

@@ -149,6 +149,9 @@ def pull(db: Session, defense: EventDefense, force: bool = False) -> Optional[st
             number = int(summary["round"])
             if scored(defense, summary):
                 store_round(db, defense, checker_feed.call("GET", f"/v1/rounds/{number}"), teams)
+                # Each scoring round, every live beacon earns its red player.
+                from app.services import red
+                red.score_beacons_for_round(db, defense, number)
             newest = max(newest, number)
     except checker_feed.CheckerError as err:
         db.commit()
@@ -178,11 +181,13 @@ class ServiceLine:
 class TeamLine:
     team_id: object
     name: str
+    side: str = "blue"
     services: dict[str, ServiceLine] = field(default_factory=dict)
     adjustments: Decimal = Decimal("0")
     injects: Decimal = Decimal("0")        # scored inject answers
     incidents: Decimal = Decimal("0")      # scored incident reports
-    red: Decimal = Decimal("0")            # red hits that count (taken off)
+    red: Decimal = Decimal("0")            # red hits against this blue team (taken off)
+    red_earned: Decimal = Decimal("0")     # what this red team earned (added)
 
     @property
     def service_points(self) -> Decimal:
@@ -194,6 +199,9 @@ class TeamLine:
 
     @property
     def total(self) -> Decimal:
+        if self.side == "red":
+            # A red team scores what it earned, plus any white-cell adjustment.
+            return self.red_earned + self.adjustments
         return self.service_points + self.injects + self.incidents + self.adjustments - self.red
 
     @property
@@ -205,7 +213,9 @@ class TeamLine:
 def tally(db: Session, event_id) -> tuple[list[TeamLine], int]:
     """Every event team's line, best first, and how many rounds were scored."""
     teams = event_teams(db, event_id)
-    lines = {t.id: TeamLine(team_id=t.id, name=t.name) for t in teams}
+    sides = {et.team_id: et.side for et in
+             db.query(EventTeam).filter(EventTeam.event_id == event_id)}
+    lines = {t.id: TeamLine(team_id=t.id, name=t.name, side=sides.get(t.id, "blue")) for t in teams}
     rows = (db.query(EventRoundResult).filter(EventRoundResult.event_id == event_id)
             .order_by(EventRoundResult.round.asc()).all())
     rounds = set()
@@ -236,8 +246,11 @@ def tally(db: Session, event_id) -> tuple[list[TeamLine], int]:
             lines[rep.team_id].incidents += rep.score
     for hit in db.query(EventRedFinding).filter(EventRedFinding.event_id == event_id,
                                                 EventRedFinding.status == "counted"):
+        # Blue loses the points; the red team that did it earns them.
         if hit.team_id in lines:
             lines[hit.team_id].red += hit.points
+        if hit.red_team_id in lines:
+            lines[hit.red_team_id].red_earned += hit.points
     ordered = sorted(lines.values(), key=lambda t: (-t.total, t.name))
     return ordered, len(rounds)
 

@@ -126,9 +126,9 @@ export function RedPanel({ defense }: { defense: Defense }) {
     }
   }
 
-  async function toggle(h: RedFinding) {
+  async function setStatus(h: RedFinding, status: "counted" | "dismissed") {
     try {
-      await api.updateRed(eventId, h.id, { status: h.status === "counted" ? "dismissed" : "counted" });
+      await api.updateRed(eventId, h.id, { status });
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not change it");
@@ -203,7 +203,8 @@ export function RedPanel({ defense }: { defense: Defense }) {
             <thead className="text-left text-comp-text-dim">
               <tr>
                 <th className="py-1 pr-3">When</th>
-                <th className="py-1 pr-3">Team</th>
+                <th className="py-1 pr-3">Team hit</th>
+                <th className="py-1 pr-3">By red</th>
                 <th className="py-1 pr-3">Technique</th>
                 <th className="py-1 pr-3">Target</th>
                 <th className="py-1 pr-3">Points</th>
@@ -216,14 +217,30 @@ export function RedPanel({ defense }: { defense: Defense }) {
                   <td className="py-1 pr-3 whitespace-nowrap">{new Date(h.happened_at).toLocaleString()}</td>
                   <td className="py-1 pr-3">{h.team_name}</td>
                   <td className="py-1 pr-3">
+                    {h.red_team_name || "—"}
+                    <span className="ml-1 text-xs text-comp-text-dim">{h.source}</span>
+                  </td>
+                  <td className="py-1 pr-3">
                     <span className="font-comp-mono">{h.technique_id || "—"}</span> {h.technique_name || h.note}
                   </td>
                   <td className="py-1 pr-3 font-comp-mono">{h.target || "—"}</td>
                   <td className="py-1 pr-3 font-comp-mono">{h.status === "counted" ? `−${h.points}` : "0"}</td>
-                  <td className="py-1 text-right">
-                    <Button size="sm" variant="ghost" onClick={() => void toggle(h)}>
-                      {h.status === "counted" ? "Dismiss" : "Count it"}
-                    </Button>
+                  <td className="py-1 text-right whitespace-nowrap">
+                    {h.status === "pending" ? (
+                      <>
+                        <Button size="sm" variant="ghost" onClick={() => void setStatus(h, "counted")}>
+                          Sign off
+                        </Button>
+                        <Button size="sm" variant="ghost" onClick={() => void setStatus(h, "dismissed")}>
+                          Turn down
+                        </Button>
+                      </>
+                    ) : (
+                      <Button size="sm" variant="ghost"
+                        onClick={() => void setStatus(h, h.status === "counted" ? "dismissed" : "counted")}>
+                        {h.status === "counted" ? "Dismiss" : "Count it"}
+                      </Button>
+                    )}
                   </td>
                 </tr>
               ))}

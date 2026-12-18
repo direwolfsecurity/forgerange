@@ -163,9 +163,10 @@ def _board_team(rank: int, line: score.TeamLine, public: bool) -> BoardTeamOut:
             points=float(s.points), problem=None if public else s.last_problem,
         ))
     return BoardTeamOut(
-        rank=rank, team_id=None if public else line.team_id, name=line.name, score=float(line.total),
-        service_points=float(line.service_points), adjustments=float(line.adjustments),
+        rank=rank, team_id=None if public else line.team_id, name=line.name, side=line.side,
+        score=float(line.total), service_points=float(line.service_points), adjustments=float(line.adjustments),
         injects=float(line.injects), incidents=float(line.incidents), red=float(line.red),
+        red_earned=float(line.red_earned),
         possible=float(line.possible), percent=round(line.percent, 1), services=services,
     )
 

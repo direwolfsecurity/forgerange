@@ -20,6 +20,7 @@ import { Label } from "@/components/ui/label";
 import { Scoreboard } from "@/components/defense/Scoreboard";
 import { NamesSettings } from "@/components/defense/NamesSettings";
 import { RedPanel } from "@/components/defense/RedPanel";
+import { SidesPanel } from "@/components/defense/SidesPanel";
 import { InjectsPanel } from "@/components/defense/InjectsPanel";
 import { IncidentsPanel } from "@/components/defense/IncidentsPanel";
 
@@ -585,9 +586,19 @@ export default function DefenseControlPage() {
         </Panel>
       </div>
 
-      {/* 5. Red */}
+      {/* 5. Sides and red tokens */}
       <div className="space-y-3">
-        <SectionHead label="5. Red team hits" />
+        <SectionHead label="5. Red and blue sides" />
+        <Panel>
+          <PanelBody>
+            <SidesPanel eventId={defense.event_id} />
+          </PanelBody>
+        </Panel>
+      </div>
+
+      {/* 6. Red */}
+      <div className="space-y-3">
+        <SectionHead label="6. Red team hits" />
         <Panel>
           <PanelBody>
             <RedPanel defense={defense} />
@@ -597,7 +608,7 @@ export default function DefenseControlPage() {
 
       {/* 6. Injects */}
       <div className="space-y-3">
-        <SectionHead label="6. Injects" />
+        <SectionHead label="7. Injects" />
         <Panel>
           <PanelBody>
             <InjectsPanel defense={defense} />
@@ -607,7 +618,7 @@ export default function DefenseControlPage() {
 
       {/* 7. Incident reports */}
       <div className="space-y-3">
-        <SectionHead label="7. Incident reports" />
+        <SectionHead label="8. Incident reports" />
         <Panel>
           <PanelBody>
             <IncidentsPanel defense={defense} />

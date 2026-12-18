@@ -62,12 +62,14 @@ export interface BoardTeam {
   rank: number;
   team_id: string | null;
   name: string;
+  side: "blue" | "red";
   score: number;
   service_points: number;
   adjustments: number;
   injects: number;
   incidents: number;
   red: number;
+  red_earned: number;
   possible: number;
   percent: number;
   services: BoardService[];
@@ -146,10 +148,46 @@ export interface RedFinding {
   target: string;
   ability: string;
   operation: string;
-  source: "caldera" | "white";
-  status: "counted" | "dismissed";
+  source: "caldera" | "white" | "beacon" | "claim";
+  status: "counted" | "dismissed" | "pending";
   points: number;
   note: string;
+  red_team_id: string | null;
+  red_team_name: string;
+}
+
+export interface TeamSide {
+  team_id: string;
+  name: string;
+  side: "blue" | "red";
+}
+
+export interface RedAgent {
+  id: string;
+  red_team_id: string;
+  team_name: string;
+  handle: string;
+  token: string;
+  user_id: string | null;
+  user_name: string;
+  boxes: number;
+  owned: number;
+}
+
+export interface BeaconBox {
+  box_host: string;
+  box_address: string;
+  privilege: "root" | "user";
+  blue_team_name: string;
+  first_seen: string;
+  last_seen: string;
+  pings: number;
+}
+
+export interface MyRed {
+  beacon_url: string;
+  agents: RedAgent[];
+  boxes: BeaconBox[];
 }
 
 export interface InjectAnswer {
@@ -233,6 +271,17 @@ export const defenseApi = {
     post<typeof body, RedFinding>(`${base(eventId)}/red`, body),
   updateRed: (eventId: string, id: string, body: { status?: "counted" | "dismissed"; points?: number; note?: string }) =>
     put<typeof body, RedFinding>(`${base(eventId)}/red/${id}`, body),
+
+  listSides: (eventId: string) => get<TeamSide[]>(`${base(eventId)}/sides`),
+  setSide: (eventId: string, teamId: string, side: "blue" | "red") =>
+    put<{ side: "blue" | "red" }, TeamSide>(`${base(eventId)}/sides/${teamId}`, { side }),
+  listRedAgents: (eventId: string) => get<RedAgent[]>(`${base(eventId)}/red-agents`),
+  addRedAgent: (eventId: string, body: { red_team_id: string; handle: string; user_id?: string }) =>
+    post<typeof body, RedAgent>(`${base(eventId)}/red-agents`, body),
+  deleteRedAgent: (eventId: string, id: string) => del<{ ok: boolean }>(`${base(eventId)}/red-agents/${id}`),
+  getMyRed: (eventId: string) => get<MyRed>(`${base(eventId)}/my-red`),
+  submitRedClaim: (eventId: string, body: { agent_id: string; blue_team_id: string; target?: string; note: string }) =>
+    post<typeof body, RedFinding>(`${base(eventId)}/claims`, body),
 
   listInjects: (eventId: string) => get<Inject[]>(`${base(eventId)}/injects`),
   addInject: (eventId: string, body: { title: string; body: string; points: number; due_minutes?: number }) =>
