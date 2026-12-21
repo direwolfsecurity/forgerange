@@ -154,7 +154,7 @@ const ALL_NAV_ITEMS: NavItem[] = [
   { id: "play.practice", label: "Practice", icon: "flask-conical", group: "play", placement: "sidebar", order: 4,
     scope: "self", requiredCapabilities: [], route: () => "/practice" },
   { id: "play.myTeam", label: "My team", icon: "users", group: "play", placement: "sidebar", order: 5,
-    scope: "self", requiredCapabilities: [], route: () => "/account/profile" },
+    scope: "self", requiredCapabilities: [], route: () => "/team" },
 
   /* ---------------- COMPETITION MODE (a player in a live event) ---------------- */
   { id: "live.event", label: "Event", icon: "swords", group: "play", placement: "sidebar", order: 1,

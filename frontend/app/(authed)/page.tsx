@@ -81,7 +81,7 @@ export default function AuthedHome() {
           <p className="text-sm text-muted-foreground">You are not on a team yet. Your teacher puts you on one.</p>
         ) : (
           teams.map((team) => (
-            <Link key={team.team_id} href="/account/profile" className="block">
+            <Link key={team.team_id} href="/team" className="block">
               <Panel>
                 <PanelBody>
                   <div className="font-medium">{team.name}</div>
