@@ -12,9 +12,9 @@ import { UserMenu } from "@/components/navigation/UserMenu";
 import {
   NAV_ITEMS,
   NAV_GROUPS,
+  navItemVisible,
   type NavItem,
   type Capability,
-  type Scope,
   type ScopeContext,
 } from "@/lib/nav/navRegistry";
 
@@ -33,39 +33,6 @@ export type TopbarRendererProps = {
 };
 
 /* ============================================================
- * Guards (same semantics as SidebarRenderer)
- * ============================================================
- */
-
-function hasCapabilities(item: NavItem, caps: Capability[]): boolean {
-  if (!item.requiredCapabilities.length) return true;
-  const set = new Set(caps);
-  if (set.has("*")) return true; // platform-admin wildcard, mirrors backend has_capability
-  return item.requiredCapabilities.every((c) => set.has(c));
-}
-
-function scopeSatisfied(scope: Scope, ctx: ScopeContext): boolean {
-  switch (scope) {
-    case "global":
-    case "self":
-      return true;
-    case "org":
-      return Boolean(ctx.orgId);
-    case "event":
-      return Boolean(ctx.eventId);
-    case "team":
-      return Boolean(ctx.teamId);
-    default:
-      return false;
-  }
-}
-
-function hasScope(item: NavItem, ctx: ScopeContext): boolean {
-  const scopes = Array.isArray(item.scope) ? item.scope : [item.scope];
-  return scopes.some((s) => scopeSatisfied(s, ctx));
-}
-
-/* ============================================================
  * Topbar Renderer
  * ============================================================
  */
@@ -79,13 +46,9 @@ export function TopbarRenderer({
 
   /* ---------------- Visible topbar items ---------------- */
 
-  const visibleItems = NAV_ITEMS.filter((item) => {
-    if (item.placement !== "topbar") return false;
-    if (!hasCapabilities(item, capabilities)) return false;
-    if (!hasScope(item, scopeContext)) return false;
-    if (item.visibleWhen && !item.visibleWhen(scopeContext)) return false;
-    return true;
-  });
+  const visibleItems = NAV_ITEMS.filter(
+    (item) => item.placement === "topbar" && navItemVisible(item, capabilities, scopeContext),
+  );
 
   const topbarGroups = NAV_GROUPS
     .filter((g) => g.placement === "topbar")

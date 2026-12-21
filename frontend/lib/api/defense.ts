@@ -102,6 +102,18 @@ export interface TeamScore {
   adjustments: DefenseAdjustment[];
 }
 
+export interface LiveEvent {
+  event_id: string;
+  event_name: string;
+  state: "running" | "paused";
+  team_id: string;
+  team_name: string;
+  side: string;
+  round: number;
+  round_minutes: number;
+  started_at: string | null;
+}
+
 export interface MyDefense {
   event_id: string;
   event_name: string;
@@ -262,6 +274,8 @@ export const defenseApi = {
   getBoard: (eventId: string) => get<Board>(`${base(eventId)}/board`),
   getTeamScore: (eventId: string, teamId: string) => get<TeamScore>(`${base(eventId)}/teams/${teamId}`),
   getMyDefense: () => get<MyDefense[]>("/api/me/defense"),
+  // Running or paused events my teams are in (competition mode, per player).
+  getMyLiveEvents: () => get<LiveEvent[]>("/api/me/live-events"),
   getPublicBoard: (key: string) => get<Board>(`/api/public/scoreboard/${encodeURIComponent(key)}`),
 
   listRed: (eventId: string) => get<RedFinding[]>(`${base(eventId)}/red`),

@@ -3,11 +3,12 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 
 import { api } from "@/lib/api";
 import { AppShell } from "@/components/shell/AppShell";
-import type { ScopeContext, Capability } from "@/lib/nav/navRegistry";
+import { COMPETITION_REDIRECTS, type ScopeContext, type Capability } from "@/lib/nav/navRegistry";
+import type { LiveEvent } from "@/lib/api/defense";
 import type { RoleType } from "@/types/auth";
 import { PasswordForm } from "@/components/account/PasswordForm";
 
@@ -33,6 +34,7 @@ export default function AuthedLayout({
   children: React.ReactNode;
 }) {
   const router = useRouter();
+  const pathname = usePathname();
   const [me, setMe] = useState<Me | null>(null);
   const [capabilities, setCapabilities] = useState<Capability[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -86,16 +88,64 @@ export default function AuthedLayout({
   }, []);
 
   // ------------------------------------------------------------------
-  // Scope Context (Org now, Event later)
+  // Competition mode (menu plan, Tim 2026-12-18): PER PLAYER. A player whose
+  // team is in a running or paused defense event gets the event menu; anyone
+  // who manages events (the teacher) keeps the full menu. Checked every 30 s,
+  // so the normal menu comes back soon after the white cell presses End.
+  // ------------------------------------------------------------------
+  const [liveEvents, setLiveEvents] = useState<LiveEvent[]>([]);
+  const [multiOrg, setMultiOrg] = useState(false);
+  const managesEvents = capabilities.includes("*") || capabilities.includes("event:manage");
+  const canCompete = Boolean(me) && capabilities.length > 0 && !managesEvents && !me?.must_change_password;
+
+  useEffect(() => {
+    if (!canCompete) {
+      setLiveEvents([]);
+      return;
+    }
+    let cancelled = false;
+    const load = () => {
+      api.getMyLiveEvents()
+        .then((rows) => { if (!cancelled) setLiveEvents(rows ?? []); })
+        .catch(() => undefined);
+    };
+    load();
+    const timer = window.setInterval(load, 30_000);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [canCompete]);
+
+  useEffect(() => {
+    if (!me || me.must_change_password) return;
+    api.getServerVersion()
+      .then((v) => setMultiOrg(v?.org_mode !== "single"))
+      .catch(() => undefined);
+  }, [me]);
+
+  // Two live events at once: the newest one drives the menu; the event page
+  // offers the others.
+  const live = liveEvents[0];
+
+  // Learn, Paths and Practice send a player in a live event to the event page.
+  useEffect(() => {
+    if (!live || !pathname) return;
+    if (COMPETITION_REDIRECTS.some((p) => pathname === p || pathname.startsWith(p + "/"))) {
+      router.replace(`/events/${live.event_id}/team`);
+    }
+  }, [live, pathname, router]);
+
+  // ------------------------------------------------------------------
+  // Scope Context
   // ------------------------------------------------------------------
   const scopeContext: ScopeContext = useMemo(() => {
     if (!me) return {};
     return {
       orgId: me.org_id,
-      // eventId intentionally omitted for now
-      // teamId can be inferred later from route or selector
+      multiOrg,
+      liveEvent: live
+        ? { eventId: live.event_id, teamId: live.team_id, eventName: live.event_name }
+        : undefined,
     };
-  }, [me]);
+  }, [me, multiOrg, live]);
 
   // ------------------------------------------------------------------
   // Render States
