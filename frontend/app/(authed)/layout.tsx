@@ -114,6 +114,25 @@ export default function AuthedLayout({
     return () => { cancelled = true; window.clearInterval(timer); };
   }, [canCompete]);
 
+  // The white cell's strip: live events this person manages.
+  const [whiteEvents, setWhiteEvents] = useState<LiveEvent[]>([]);
+  const runsEvents = Boolean(me) && managesEvents && !me?.must_change_password;
+  useEffect(() => {
+    if (!runsEvents) {
+      setWhiteEvents([]);
+      return;
+    }
+    let cancelled = false;
+    const load = () => {
+      api.getLiveEventsIRun()
+        .then((rows) => { if (!cancelled) setWhiteEvents(rows ?? []); })
+        .catch(() => undefined);
+    };
+    load();
+    const timer = window.setInterval(load, 30_000);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [runsEvents]);
+
   useEffect(() => {
     if (!me || me.must_change_password) return;
     api.getServerVersion()
@@ -142,7 +161,7 @@ export default function AuthedLayout({
       orgId: me.org_id,
       multiOrg,
       liveEvent: live
-        ? { eventId: live.event_id, teamId: live.team_id, eventName: live.event_name }
+        ? { eventId: live.event_id, teamId: live.team_id ?? "", eventName: live.event_name }
         : undefined,
     };
   }, [me, multiOrg, live]);
@@ -193,6 +212,8 @@ export default function AuthedLayout({
       me={me}
       scopeContext={scopeContext}
       capabilities={capabilities}
+      liveEvents={canCompete ? liveEvents : whiteEvents}
+      liveRole={canCompete ? "player" : "white"}
     >
       {children}
     </AppShell>
