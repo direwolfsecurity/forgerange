@@ -40,6 +40,8 @@ class DefenseOut(BaseModel):
     hostnames: dict[str, str] = Field(default_factory=dict)      # service id -> name (www)
     red_points: float = 25
     ir_points: float = 50
+    # Freeze at End (migration 037)
+    frozen_at: Optional[datetime] = None
 
 
 class DefenseIn(BaseModel):
@@ -402,3 +404,34 @@ class IncidentOut(BaseModel):
     max_points: float
     feedback: str = ""
     finding_id: Optional[UUID] = None    # white cell only
+
+
+# ------------------------------------------------------------ event history (migration 037)
+
+class HistoryEventOut(BaseModel):
+    event_id: UUID
+    name: str
+    ended_at: Optional[datetime] = None
+    teams_in_event: int
+
+
+class HistoryCellOut(BaseModel):
+    team_name: str
+    side: str
+    rank: int
+    teams_in_event: int
+    total: float
+    percent: float              # service points out of possible
+    red_earned: float
+
+
+class HistoryRowOut(BaseModel):
+    id: UUID                    # team id or user id
+    name: str
+    cells: dict[str, HistoryCellOut]   # event uuid -> result
+
+
+class HistoryOut(BaseModel):
+    events: list[HistoryEventOut]
+    teams: list[HistoryRowOut]
+    players: list[HistoryRowOut]

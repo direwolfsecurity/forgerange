@@ -3,7 +3,7 @@
 // Class > Progress (menu plan, Tim 2026-12-18): one page with tabs.
 //   Learn: each student against each Learn activity.
 //   Tiers: each team on one path (the tier ladder), picked from a list.
-// Event history comes later as a third tab.
+//   Event history: every ended defense event, as frozen at End.
 // The tab and path are kept in the address (?tab=tiers&path=...), so a
 // link or a refresh opens the same view.
 
@@ -14,12 +14,14 @@ import { api } from "@/lib/api";
 import type { PathSummary } from "@/lib/api/paths";
 import { LearnProgress } from "@/components/progress/LearnProgress";
 import { TierProgress } from "@/components/progress/TierProgress";
+import { EventHistory } from "@/components/progress/EventHistory";
 
-type Tab = "learn" | "tiers";
+type Tab = "learn" | "tiers" | "events";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "learn", label: "Learn" },
   { id: "tiers", label: "Tiers" },
+  { id: "events", label: "Event history" },
 ];
 
 function TiersTab({ pathId, onPick }: { pathId: string; onPick: (id: string) => void }) {
@@ -69,7 +71,8 @@ function ProgressTabs() {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
-  const tab: Tab = params.get("tab") === "tiers" ? "tiers" : "learn";
+  const asked = params.get("tab");
+  const tab: Tab = asked === "tiers" || asked === "events" ? asked : "learn";
   const pathId = params.get("path") ?? "";
 
   function go(next: Tab, nextPath = pathId) {
@@ -77,6 +80,8 @@ function ProgressTabs() {
     if (next === "tiers") {
       q.set("tab", "tiers");
       if (nextPath) q.set("path", nextPath);
+    } else if (next === "events") {
+      q.set("tab", "events");
     }
     const s = q.toString();
     router.replace(s ? `${pathname}?${s}` : pathname);
@@ -105,7 +110,9 @@ function ProgressTabs() {
           ))}
         </div>
       </div>
-      {tab === "learn" ? <LearnProgress /> : <TiersTab pathId={pathId} onPick={(id) => go("tiers", id)} />}
+      {tab === "learn" && <LearnProgress />}
+      {tab === "tiers" && <TiersTab pathId={pathId} onPick={(id) => go("tiers", id)} />}
+      {tab === "events" && <EventHistory />}
     </div>
   );
 }

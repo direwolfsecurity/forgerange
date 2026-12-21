@@ -29,6 +29,7 @@ export interface Defense {
   hostnames: Record<string, string>;
   red_points: number;
   ir_points: number;
+  frozen_at: string | null;   // Freeze at End: when the final copy was made
 }
 
 export interface DefenseAdjustment {
@@ -256,7 +257,55 @@ export interface DefenseSettings {
 
 const base = (eventId: string) => `/api/events/${eventId}/defense`;
 
+// Event history (Class > Progress): final results frozen at End.
+export interface HistoryEvent {
+  event_id: string;
+  name: string;
+  ended_at: string | null;
+  teams_in_event: number;
+}
+
+export interface HistoryCell {
+  team_name: string;
+  side: "blue" | "red";
+  rank: number;
+  teams_in_event: number;
+  total: number;
+  percent: number;
+  red_earned: number;
+}
+
+export interface HistoryRow {
+  id: string;
+  name: string;
+  cells: Record<string, HistoryCell>;
+}
+
+export interface EventHistory {
+  events: HistoryEvent[];
+  teams: HistoryRow[];
+  players: HistoryRow[];
+}
+
+export interface HistoryFilter {
+  classId?: string;
+  since?: string;   // YYYY-MM-DD
+  until?: string;   // YYYY-MM-DD
+}
+
+function historyQuery(f: HistoryFilter): string {
+  const q = new URLSearchParams();
+  if (f.classId) q.set("class_id", f.classId);
+  if (f.since) q.set("since", `${f.since}T00:00:00`);
+  if (f.until) q.set("until", `${f.until}T23:59:59`);
+  const s = q.toString();
+  return s ? `?${s}` : "";
+}
+
 export const defenseApi = {
+  getEventHistory: (f: HistoryFilter = {}) => get<EventHistory>(`/api/defense/history${historyQuery(f)}`),
+  getEventHistoryCsv: (f: HistoryFilter = {}) => get<string>(`/api/defense/history.csv${historyQuery(f)}`),
+  refreezeDefense: (eventId: string) => post<Record<string, never>, Defense>(`${base(eventId)}/freeze`, {}),
   getDefense: (eventId: string) => get<Defense>(base(eventId)),
   setDefense: (eventId: string, body: DefenseSettings) => put<DefenseSettings, Defense>(base(eventId), body),
   dryRun: (eventId: string) => post<Record<string, never>, DryRun>(`${base(eventId)}/dry-run`, {}),

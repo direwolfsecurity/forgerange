@@ -47,6 +47,8 @@ class EventDefense(Base):
     start_report: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
     score_by_name: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
     team_domains: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    # Freeze at End (migration 037): when the final copy was made.
+    frozen_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     hostnames: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     red_points: Mapped[Decimal] = mapped_column(Numeric(8, 2), nullable=False, server_default=text("25"))
     ir_points: Mapped[Decimal] = mapped_column(Numeric(8, 2), nullable=False, server_default=text("50"))
@@ -270,3 +272,44 @@ class EventIncidentReport(Base):
         UUID(as_uuid=True), ForeignKey("forgerange.event_red_findings.id", ondelete="SET NULL")
     )
     scored_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+
+
+class EventFinalTeam(Base):
+    """A team's final result in an ended event (migration 037). Copied at End:
+    later team, roster or setting changes never rewrite it."""
+
+    __tablename__ = "event_final_teams"
+    __table_args__ = {"schema": "forgerange"}
+
+    event_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("forgerange.events.id", ondelete="CASCADE"), primary_key=True
+    )
+    team_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    team_name: Mapped[str] = mapped_column(Text, nullable=False)
+    side: Mapped[str] = mapped_column(Text, nullable=False)
+    rank: Mapped[int] = mapped_column(Integer, nullable=False)
+    teams_in_event: Mapped[int] = mapped_column(Integer, nullable=False)
+    total: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    service_points: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    possible: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    injects: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    incidents: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    red: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    red_earned: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    adjustments: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    rounds: Mapped[int] = mapped_column(Integer, nullable=False)
+    frozen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
+
+
+class EventFinalMember(Base):
+    """Who was on a team when the event ended (migration 037)."""
+
+    __tablename__ = "event_final_members"
+    __table_args__ = {"schema": "forgerange"}
+
+    event_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("forgerange.events.id", ondelete="CASCADE"), primary_key=True
+    )
+    team_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    username: Mapped[str] = mapped_column(Text, nullable=False)
