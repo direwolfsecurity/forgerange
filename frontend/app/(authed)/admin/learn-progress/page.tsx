@@ -1,121 +1,120 @@
 "use client";
 
-// Learning progress: each student against each activity in Learn. A cell
-// shows the best score, the latest score and how many tries. Pick a class
-// to see just its students.
+// Class > Progress (menu plan, Tim 2026-12-18): one page with tabs.
+//   Learn: each student against each Learn activity.
+//   Tiers: each team on one path (the tier ladder), picked from a list.
+// Event history comes later as a third tab.
+// The tab and path are kept in the address (?tab=tiers&path=...), so a
+// link or a refresh opens the same view.
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import { api } from "@/lib/api";
-import type { SchoolClass } from "@/lib/api/classes";
-import { itemCount, type LearnProgress, type ProgressCell } from "@/lib/api/learn";
-import { PersonPicture } from "@/components/account/AvatarPicker";
+import type { PathSummary } from "@/lib/api/paths";
+import { LearnProgress } from "@/components/progress/LearnProgress";
+import { TierProgress } from "@/components/progress/TierProgress";
 
-function Cell({ cell }: { cell: ProgressCell }) {
-  if (!cell.started) return <span className="text-muted-foreground">—</span>;
-  if (!cell.done) return <span className="text-muted-foreground">started</span>;
-  return (
-    <span title={`Best ${cell.best}%, latest ${cell.latest}%, ${cell.tries} tries`}>
-      <span className="font-medium">{cell.best}%</span>
-      <span className="text-xs text-muted-foreground">
-        {" "}
-        last {cell.latest}% · {cell.tries}×
-      </span>
-    </span>
-  );
-}
+type Tab = "learn" | "tiers";
 
-export default function LearnProgressPage() {
-  const [classes, setClasses] = useState<SchoolClass[]>([]);
-  const [classId, setClassId] = useState("");
-  const [data, setData] = useState<LearnProgress | null>(null);
-  const [error, setError] = useState<string | null>(null);
+const TABS: { id: Tab; label: string }[] = [
+  { id: "learn", label: "Learn" },
+  { id: "tiers", label: "Tiers" },
+];
+
+function TiersTab({ pathId, onPick }: { pathId: string; onPick: (id: string) => void }) {
+  const [paths, setPaths] = useState<PathSummary[] | null>(null);
 
   useEffect(() => {
     api
-      .listClasses()
-      .then((c) => setClasses(c ?? []))
-      .catch(() => setClasses([]));
+      .listPaths()
+      .then((p) => setPaths((p ?? []).filter((x) => x.unit === "team")))
+      .catch(() => setPaths([]));
   }, []);
 
+  // No path picked yet: open the first active one.
   useEffect(() => {
-    setData(null);
-    api
-      .getLearnProgress(classId || undefined)
-      .then((d) => {
-        setData(d);
-        setError(null);
-      })
-      .catch((err) => setError(err instanceof Error ? err.message : "Could not load progress"));
-  }, [classId]);
+    if (pathId || !paths || paths.length === 0) return;
+    const first = paths.find((p) => p.active) ?? paths[0];
+    onPick(first.id);
+  }, [pathId, paths, onPick]);
+
+  if (paths === null) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (paths.length === 0) {
+    return <p className="text-sm text-muted-foreground">No team paths yet. Load one on the Paths page.</p>;
+  }
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold">Learning progress</h1>
-          <p className="mt-1 text-sm text-muted-foreground max-w-2xl">
-            Each student&apos;s best and latest score on every activity under Learn, and how many times they tried.
-            Students can redo an activity as often as they like.
-          </p>
-        </div>
+    <div className="space-y-4">
+      {paths.length > 1 && (
         <select
           className="h-9 rounded-md border bg-background px-2 text-sm"
-          value={classId}
-          onChange={(e) => setClassId(e.target.value)}
+          value={pathId}
+          onChange={(e) => onPick(e.target.value)}
         >
-          <option value="">All players in the school</option>
-          {classes.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
+          {paths.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.title}
+              {p.active ? "" : " (not active)"}
             </option>
           ))}
         </select>
-      </div>
-
-      {error && <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">{error}</div>}
-      {!data && !error && <p className="text-sm text-muted-foreground">Loading…</p>}
-      {data && data.packs.length === 0 && (
-        <p className="text-sm text-muted-foreground">No activities yet. Load some in the Content library.</p>
       )}
-      {data && data.packs.length > 0 && data.students.length === 0 && (
-        <p className="text-sm text-muted-foreground">No students {classId ? "in this class" : "yet"}.</p>
-      )}
-
-      {data && data.packs.length > 0 && data.students.length > 0 && (
-        <div className="rounded-md border overflow-x-auto">
-          <table className="text-sm">
-            <thead className="bg-muted/40 text-left">
-              <tr>
-                <th className="px-3 py-2 sticky left-0 bg-muted/40">Student</th>
-                {data.packs.map((p) => (
-                  <th key={p.id} className="px-3 py-2 whitespace-nowrap">
-                    {p.title}
-                    <span className="block text-xs font-normal text-muted-foreground">{itemCount(p.type, p.items)}</span>
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {data.students.map((s) => (
-                <tr key={s.user_id} className="border-t">
-                  <td className="px-3 py-2 sticky left-0 bg-background">
-                    <span className="flex items-center gap-2 whitespace-nowrap">
-                      <PersonPicture username={s.username} avatarUrl={s.avatar_url} size={22} />
-                      {s.username}
-                    </span>
-                  </td>
-                  {s.cells.map((c) => (
-                    <td key={c.pack_id} className="px-3 py-2 whitespace-nowrap">
-                      <Cell cell={c} />
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      {pathId && <TierProgress key={pathId} pathId={pathId} embedded />}
     </div>
+  );
+}
+
+function ProgressTabs() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const tab: Tab = params.get("tab") === "tiers" ? "tiers" : "learn";
+  const pathId = params.get("path") ?? "";
+
+  function go(next: Tab, nextPath = pathId) {
+    const q = new URLSearchParams();
+    if (next === "tiers") {
+      q.set("tab", "tiers");
+      if (nextPath) q.set("path", nextPath);
+    }
+    const s = q.toString();
+    router.replace(s ? `${pathname}?${s}` : pathname);
+  }
+
+  return (
+    <div className="p-6 space-y-6">
+      <div>
+        <h1 className="text-2xl font-semibold">Progress</h1>
+        <div role="tablist" className="mt-4 flex gap-1 border-b border-border">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              role="tab"
+              aria-selected={tab === t.id}
+              onClick={() => go(t.id)}
+              className={
+                "px-4 py-2 text-sm -mb-px border-b-2 " +
+                (tab === t.id
+                  ? "border-comp-signal text-foreground font-medium"
+                  : "border-transparent text-muted-foreground hover:text-foreground")
+              }
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {tab === "learn" ? <LearnProgress /> : <TiersTab pathId={pathId} onPick={(id) => go("tiers", id)} />}
+    </div>
+  );
+}
+
+// useSearchParams needs a Suspense boundary in the app router.
+export default function ProgressPage() {
+  return (
+    <Suspense fallback={<p className="p-6 text-sm text-muted-foreground">Loading…</p>}>
+      <ProgressTabs />
+    </Suspense>
   );
 }
