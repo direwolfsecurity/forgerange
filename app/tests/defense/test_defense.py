@@ -515,3 +515,71 @@ def test_a_player_cannot_claim_for_a_team_they_are_not_on(client, auth_as, world
     answer = client.post(base + "/claims", json={"agent_id": agent["id"], "blue_team_id": str(world["acme"].id),
                                                  "note": "not mine to claim"})
     assert answer.status_code == 403
+
+
+# ------------------------------------------------------------ freeze at End + event history (migration 037)
+
+def _run_and_end(client, auth_as, world, db, checker):
+    _set_up(client, auth_as, world, db)
+    client.post(_base(world) + "/start")
+    checker._round("clock")
+    ended = client.post(_base(world) + "/end").json()
+    assert ended["state"] == "ended" and ended["frozen_at"]
+    return ended
+
+
+def test_end_freezes_scores_sides_and_members(client, auth_as, world, db, checker):
+    from app.models.defense import EventFinalMember, EventFinalTeam
+    from app.models.team_member import TeamMember
+    _run_and_end(client, auth_as, world, db, checker)
+    finals = {f.team_name: f for f in db.query(EventFinalTeam).filter(EventFinalTeam.event_id == world["event"].id)}
+    assert set(finals) == {"Acme", "Zeta"}
+    assert finals["Acme"].rank == 1 and finals["Acme"].teams_in_event == 2 and finals["Acme"].side == "blue"
+    assert float(finals["Acme"].service_points) == 20.0   # website 10 + dns 20 x 2/4, one round
+    members = {(m.team_id, m.username) for m in db.query(EventFinalMember)
+               .filter(EventFinalMember.event_id == world["event"].id)}
+    assert (world["acme"].id, world["alice"].username) in members
+
+    # Sides are locked after End.
+    assert client.put(_base(world) + f"/sides/{world['acme'].id}", json={"side": "red"}).status_code == 409
+
+    # Roster changes after End do not rewrite who played; a refresh updates scores only.
+    db.query(TeamMember).filter(TeamMember.team_id == world["acme"].id).delete()
+    db.flush()
+    client.post(_base(world) + "/adjustments",
+                json={"team_id": str(world["acme"].id), "points": 5, "reason": "late report"})
+    assert client.post(_base(world) + "/freeze").status_code == 200
+    acme = db.query(EventFinalTeam).filter(EventFinalTeam.event_id == world["event"].id,
+                                          EventFinalTeam.team_id == world["acme"].id).one()
+    db.refresh(acme)
+    assert float(acme.total) == 25.0
+    still = {m.username for m in db.query(EventFinalMember)
+             .filter(EventFinalMember.event_id == world["event"].id, EventFinalMember.team_id == world["acme"].id)}
+    assert still == {world["alice"].username}
+
+
+def test_freeze_only_after_end(client, auth_as, world, db, checker):
+    _set_up(client, auth_as, world, db)
+    assert client.post(_base(world) + "/freeze").status_code == 409
+
+
+def test_event_history_teams_players_csv_and_scope(client, auth_as, world, db, checker):
+    _run_and_end(client, auth_as, world, db, checker)
+    history = client.get("/api/defense/history").json()
+    assert [e["name"] for e in history["events"]] == ["Winter defense"]
+    eid = str(world["event"].id)
+    teams = {t["name"]: t for t in history["teams"]}
+    assert teams["Acme"]["cells"][eid]["rank"] == 1 and teams["Zeta"]["cells"][eid]["rank"] == 2
+    players = {p["name"]: p for p in history["players"]}
+    assert players[world["alice"].username]["cells"][eid]["team_name"] == "Acme"
+
+    csv_text = client.get("/api/defense/history.csv").text
+    assert csv_text.splitlines()[0].startswith("player,event,ended,team,side,place")
+    assert f"{world['alice'].username},Winter defense," in csv_text
+
+    # A teacher from another school sees nothing; a player may not look.
+    other = make_user(db, RoleType.instructor, make_org(db))
+    auth_as(other)
+    assert client.get("/api/defense/history").json()["events"] == []
+    auth_as(world["alice"])
+    assert client.get("/api/defense/history").status_code == 403

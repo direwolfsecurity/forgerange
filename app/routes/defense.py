@@ -9,27 +9,32 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import secrets
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.core.policies import assert_has_capability
 from app.core.security import get_current_user
 from app.db import get_db
 from app.models.defense import EventAdjustment, EventDefense, EventRoundResult
 from app.models.enums import EventPhase
 from app.models.event import Event
 from app.models.event_team import EventTeam
+from app.models.school_class import ClassMember, SchoolClass
 from app.models.team import Team
 from app.models.team_member import TeamMember
 from app.routes._event_guards import assert_can_manage_event, assert_can_read_event
 from app.routes.checker import build_services
 from app.schemas.defense import (
+    HistoryCellOut, HistoryEventOut, HistoryOut, HistoryRowOut,
     LiveEventOut,
     AdjustmentIn,
     AdjustmentOut,
@@ -49,8 +54,9 @@ from app.schemas.defense import (
     TeamScoreOut,
     TeamServiceHistoryOut,
 )
-from app.services import checker_feed, checker_live, defense as score, greyctl, team_snapshots
+from app.services import checker_feed, checker_live, defense as score, event_history, greyctl, team_snapshots
 from app.services.operations.admin_log import log_admin
+from app.services.team_equipment import is_platform_admin
 
 router = APIRouter(prefix="/api/events/{event_id}/defense", tags=["Defense events"])
 public_router = APIRouter(tags=["Defense events"])
@@ -125,6 +131,7 @@ def _out(db: Session, event: Event, defense: EventDefense, manager: bool) -> Def
         hostnames=score.hostnames_of(defense),
         red_points=float(defense.red_points if defense.red_points is not None else 25),
         ir_points=float(defense.ir_points if defense.ir_points is not None else 50),
+        frozen_at=defense.frozen_at,
     )
 
 
@@ -372,8 +379,26 @@ def end(event_id: UUID, db: Session = Depends(get_db), user=Depends(get_current_
     row.ended_at = _now()
     score.pull(db, row, force=True)
     row.state, row.updated_at = "ended", _now()
+    # Freeze at End: the final scores, sides and members, kept for history.
+    event_history.freeze(db, row)
     event.phase = EventPhase.Reporting
     log_admin(db, actor_id=_who(user), kind="defense.end", server="checker", target=event.name, detail="Ended")
+    db.commit()
+    return _out(db, event, row, True)
+
+
+@router.post("/freeze", response_model=DefenseOut)
+def refreeze(event_id: UUID, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """After End: copy the scores again (for example after scoring the last
+    incident reports). Who was on each team stays as it was at End."""
+    event = _event_or_404(db, event_id)
+    _manage(user, event)
+    row = _defense(db, event)
+    if row.state != "ended":
+        raise HTTPException(status_code=409, detail="Only an ended event has final scores.")
+    teams = event_history.freeze(db, row)
+    log_admin(db, actor_id=_who(user), kind="defense.freeze", target=event.name,
+              detail=f"Final scores updated ({teams} teams)")
     db.commit()
     return _out(db, event, row, True)
 
@@ -591,3 +616,66 @@ def public_board(key: str, db: Session = Depends(get_db)):
         return BoardOut(event_name=event.name, state=row.state, rounds=0, round_minutes=row.round_minutes,
                         visible=False, updated_at=_now(), teams=[])
     return _board(db, event, row, public=True)
+
+
+# ------------------------------------------------------------ event history (migration 037)
+
+def _history_scope(db: Session, user, class_id: Optional[UUID]):
+    """Teachers: their own school (super admin: every school, or theirs if
+    they have one). A class narrows it to that class's students."""
+    assert_has_capability(user=user, capability="teams:read", org_id=getattr(user, "org_id", None))
+    admin = is_platform_admin(user)
+    org_id = getattr(user, "org_id", None)
+    students = None
+    if class_id:
+        klass = db.get(SchoolClass, class_id)
+        if klass is None or (not admin and klass.org_id != org_id):
+            raise HTTPException(status_code=404, detail="Class not found")
+        students = {m.user_id for m in db.query(ClassMember)
+                    .filter(ClassMember.class_id == klass.id, ClassMember.role == "student")}
+    return org_id, students
+
+
+def _history_rows(rows) -> list[HistoryRowOut]:
+    return [HistoryRowOut(id=r.key, name=r.name,
+                          cells={str(k): HistoryCellOut(**vars(c)) for k, c in r.cells.items()})
+            for r in rows]
+
+
+@public_router.get("/api/defense/history", response_model=HistoryOut)
+def event_history_view(class_id: Optional[UUID] = None, since: Optional[datetime] = None,
+                       until: Optional[datetime] = None, db: Session = Depends(get_db),
+                       user=Depends(get_current_user)):
+    """Every ended defense event: each team's and each player's final place,
+    side and score, as frozen at End. For Class > Progress > Event history."""
+    org_id, students = _history_scope(db, user, class_id)
+    events, teams, players = event_history.history(db, org_id=org_id, students=students,
+                                                   since=since, until=until)
+    return HistoryOut(
+        events=[HistoryEventOut(event_id=e.event_id, name=e.name, ended_at=e.ended_at,
+                                teams_in_event=e.teams_in_event) for e in events],
+        teams=_history_rows(teams), players=_history_rows(players))
+
+
+@public_router.get("/api/defense/history.csv")
+def event_history_csv(class_id: Optional[UUID] = None, since: Optional[datetime] = None,
+                      until: Optional[datetime] = None, db: Session = Depends(get_db),
+                      user=Depends(get_current_user)):
+    """The same, one line per player per event, for a gradebook."""
+    org_id, students = _history_scope(db, user, class_id)
+    events, _teams, players = event_history.history(db, org_id=org_id, students=students,
+                                                    since=since, until=until)
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow(["player", "event", "ended", "team", "side", "place", "teams", "score",
+                     "service_percent", "red_earned"])
+    for p in players:
+        for e in events:
+            c = p.cells.get(e.event_id)
+            if c is None:
+                continue
+            writer.writerow([p.name, e.name, e.ended_at.date().isoformat() if e.ended_at else "",
+                             c.team_name, c.side, c.rank, c.teams_in_event, f"{c.total:g}",
+                             f"{c.percent:g}", f"{c.red_earned:g}"])
+    return Response(content=out.getvalue(), media_type="text/csv",
+                    headers={"Content-Disposition": 'attachment; filename="event-history.csv"'})

@@ -198,6 +198,9 @@ def set_side(event_id: UUID, team_id: UUID, body: SideIn, db: Session = Depends(
              user=Depends(get_current_user)):
     event = _event_or_404(db, event_id)
     _manage(user, event)
+    existing = db.get(EventDefense, event.id)
+    if existing is not None and existing.state == "ended":
+        raise HTTPException(status_code=409, detail="The event has ended: sides are locked.")
     et = (db.query(EventTeam)
           .filter(EventTeam.event_id == event.id, EventTeam.team_id == team_id).first())
     if et is None:

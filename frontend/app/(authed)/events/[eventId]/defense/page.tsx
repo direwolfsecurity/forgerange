@@ -371,7 +371,25 @@ export default function DefenseControlPage() {
                   End the event
                 </Button>
               )}
+              {defense.state === "ended" && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void act("freeze", () => api.refreezeDefense(eventId))}
+                  disabled={busy !== null}
+                  title="Copy the scores again, for example after scoring the last incident reports"
+                >
+                  {busy === "freeze" ? "Updating…" : "Update final scores"}
+                </Button>
+              )}
             </div>
+            {defense.state === "ended" && defense.frozen_at && (
+              <p className="font-comp-body text-xs text-comp-text-dim">
+                Final scores, sides and team members were frozen {new Date(defense.frozen_at).toLocaleString()} and
+                kept for Event history (Class › Progress). Sides are locked. Scored something late? Press Update
+                final scores; the team members stay as they were at End.
+              </p>
+            )}
             {inSetup && (
               <div className="space-y-1 text-sm text-comp-text">
                 <label className="flex items-center gap-2">
