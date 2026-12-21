@@ -5,13 +5,8 @@ import { usePathname } from "next/navigation";
 import * as Icons from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
-import type {
-  Capability,
-  NavGroup,
-  NavItem,
-  Scope,
-  ScopeContext,
-} from "@/lib/nav/navRegistry";
+import { navItemVisible } from "@/lib/nav/navRegistry";
+import type { Capability, NavGroup, NavItem, ScopeContext } from "@/lib/nav/navRegistry";
 
 /* ============================================================
  * Props
@@ -24,41 +19,6 @@ type Props = {
   userCapabilities: Capability[];
   scopeContext: ScopeContext;
 };
-
-/* ============================================================
- * Capability + Scope Guards
- * ============================================================
- */
-
-
-function hasCapabilities(item: NavItem, caps: Capability[]): boolean {
-  if (!item.requiredCapabilities.length) return true;
-  const set = new Set(caps);
-  if (set.has("*")) return true; // platform-admin wildcard, mirrors backend has_capability
-  return item.requiredCapabilities.every((c) => set.has(c));
-}
-
-function scopeSatisfied(scope: Scope, ctx: ScopeContext): boolean {
-  switch (scope) {
-    case "global":
-      return true;
-    case "self":
-      return true;
-    case "org":
-      return Boolean(ctx.orgId);
-    case "event":
-      return Boolean(ctx.eventId);
-    case "team":
-      return Boolean(ctx.teamId);
-    default:
-      return false;
-  }
-}
-
-function hasScope(item: NavItem, ctx: ScopeContext): boolean {
-  const scopes = Array.isArray(item.scope) ? item.scope : [item.scope];
-  return scopes.some((s) => scopeSatisfied(s, ctx));
-}
 
 /* ============================================================
  * Sidebar Renderer
@@ -75,13 +35,18 @@ export function SidebarRenderer({
 
   /* ---------------- Filter visible sidebar items ---------------- */
 
-  const visibleItems = navItems.filter((item) => {
-    if (item.placement !== "sidebar") return false;
-    if (!hasCapabilities(item, userCapabilities)) return false;
-    if (!hasScope(item, scopeContext)) return false;
-    if (item.visibleWhen && !item.visibleWhen(scopeContext)) return false;
-    return true;
-  });
+  const visibleItems = navItems.filter(
+    (item) => item.placement === "sidebar" && navItemVisible(item, userCapabilities, scopeContext),
+  );
+
+  // Only the closest match is highlighted (Inventory /admin/range must not
+  // light up on /admin/range/health).
+  const matches = (href: string) =>
+    href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(href + "/");
+  const activeHref = visibleItems
+    .map((i) => i.route(scopeContext))
+    .filter(matches)
+    .sort((x, y) => y.length - x.length)[0];
 
   /* ---------------- Group + order ---------------- */
 
@@ -116,11 +81,7 @@ export function SidebarRenderer({
               {items.map((item) => {
                 const href = item.route(scopeContext);
 
-                const active =
-                  href === "/"
-                    ? pathname === "/"
-                    : pathname === href ||
-                      pathname.startsWith(href + "/");
+                const active = href === activeHref;
 
                 const Icon =
                   item.icon

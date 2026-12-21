@@ -15,6 +15,8 @@ import {
 import type { RoleType } from "@/types/auth";
 import { AppShellContext } from "./AppShellContext";
 import { VersionFooter } from "./VersionFooter";
+import { LiveStrip } from "@/components/competition/LiveStrip";
+import type { LiveEvent } from "@/lib/api/defense";
 
 /**
  * Matches GET /api/me (UserOut)
@@ -39,6 +41,8 @@ type AppShellProps = {
   scopeContext: ScopeContext;
   capabilities: Capability[];
   children: ReactNode;
+  liveEvents?: LiveEvent[];
+  liveRole?: "player" | "white";
 };
 
 export function AppShell({
@@ -46,6 +50,8 @@ export function AppShell({
   scopeContext,
   capabilities,
   children,
+  liveEvents = [],
+  liveRole = "player",
 }: AppShellProps) {
   return (
     <AppShellContext.Provider
@@ -71,6 +77,8 @@ export function AppShell({
             capabilities={capabilities}
             scopeContext={scopeContext}
           />
+
+          <LiveStrip events={liveEvents} role={liveRole} />
 
           <main className="fr-touch-scroll min-h-0 flex-1 overflow-auto p-4">
             {children}

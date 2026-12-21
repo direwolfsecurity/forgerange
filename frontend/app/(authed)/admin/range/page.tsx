@@ -18,13 +18,13 @@ import {
   type RangeStatus,
 } from "@/lib/api/rangeAssets";
 import { useAppShell } from "@/components/shell/AppShellContext";
-import { canManageInfrastructure } from "@/lib/capabilities/infrastructure";
+import { canOperateRange } from "@/lib/capabilities/infrastructure";
 
 import { Panel, PanelBody } from "@/components/competition/Panel";
 import { SectionHead } from "@/components/competition/SectionHead";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Download, Edit2, Plus, Terminal, Trash2, Waypoints, Gauge, Activity } from "lucide-react";
+import { Download, Edit2, Plus, Terminal, Trash2, Waypoints, Gauge, Activity, Globe } from "lucide-react";
 import Link from "next/link";
 
 import { AssetFormDialog } from "./_components/AssetFormDialog";
@@ -60,7 +60,7 @@ function matches(a: RangeAsset, needle: string): boolean {
 
 export default function RangeInventoryPage() {
   const { capabilities } = useAppShell();
-  const allowed = canManageInfrastructure(capabilities);
+  const allowed = canOperateRange(capabilities);
 
   const [assets, setAssets] = useState<RangeAsset[]>([]);
   const [loading, setLoading] = useState(true);
@@ -224,6 +224,12 @@ export default function RangeInventoryPage() {
             <Link href="/admin/range/checker">
               <Gauge className="w-4 h-4 mr-1" />
               Service checker
+            </Link>
+          </Button>
+          <Button variant="outline" asChild>
+            <Link href="/admin/range/grey">
+              <Globe className="w-4 h-4 mr-1" />
+              Grey control
             </Link>
           </Button>
           <Button variant="outline" asChild>

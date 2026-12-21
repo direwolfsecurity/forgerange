@@ -37,6 +37,9 @@ class EventTeam(Base):
     )
 
     status: Mapped[str] = mapped_column(Text, nullable=False, default="enrolled")
+    # 'blue' defends its company (scored by the checker) or 'red' attacks
+    # (scored by what red earns). Default blue.
+    side: Mapped[str] = mapped_column(Text, nullable=False, default="blue")
     seed: Mapped[Optional[int]] = mapped_column(Integer)
     bracket_position: Mapped[Optional[int]] = mapped_column(Integer)
 

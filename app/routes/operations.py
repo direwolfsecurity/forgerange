@@ -28,7 +28,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.core.policies import assert_platform_admin
+from app.core.policies import assert_can_operate_range
 from app.core.security import get_current_user
 from app.db import SessionLocal, get_db
 from app.models import ProxmoxNode, User
@@ -51,7 +51,7 @@ STOP_WORDS = {
 
 
 def _platform_admin(user=Depends(get_current_user)):
-    assert_platform_admin(user)
+    assert_can_operate_range(user)
     return user
 
 
@@ -232,7 +232,7 @@ async def admin_console_socket(websocket: WebSocket, run_id: UUID, ticket: Optio
         run = db.get(PracticeRun, run_id) if user is not None else None
         try:
             if user is not None:
-                assert_platform_admin(user)
+                assert_can_operate_range(user)
         except HTTPException:
             user = None
         if user is None:

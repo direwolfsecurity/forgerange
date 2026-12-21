@@ -17,7 +17,7 @@ import type { Running, RunningLab, RunningServer } from "@/lib/api/operations";
 import type { ProxmoxNode } from "@/lib/types";
 import { ROLE_LABEL } from "@/lib/proxmox/roles";
 import { useAppShell } from "@/components/shell/AppShellContext";
-import { canManageInfrastructure } from "@/lib/capabilities/infrastructure";
+import { canOperateRange } from "@/lib/capabilities/infrastructure";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { KaliConsole } from "@/components/practice/KaliConsole";
@@ -175,7 +175,7 @@ const STATE_TEXT: Record<RunningLab["state"], string> = {
 
 export default function RunningNowPage() {
   const { capabilities } = useAppShell();
-  const allowed = canManageInfrastructure(capabilities);
+  const allowed = canOperateRange(capabilities);
 
   const [data, setData] = useState<Running | null>(null);
   const [nodes, setNodes] = useState<ProxmoxNode[]>([]);
@@ -208,7 +208,7 @@ export default function RunningNowPage() {
 
   useEffect(() => {
     if (allowed && showAll && nodes.length === 0) {
-      void api.listProxmoxNodes().then((n) => setNodes(n ?? []));
+      void api.listProxmoxNodes().then((n) => setNodes(n ?? [])).catch(() => setNodes([]));
     }
   }, [allowed, showAll, nodes.length]);
 

@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.core.orgs import single_org_id
-from app.core.policies import assert_can_write_directory, assert_can_write_teams
+from app.core.policies import assert_can_reset_player, assert_can_write_directory, assert_can_write_teams
 from app.core.security import get_current_user, hash_password
 from app.db import get_db
 from app.models import Organization, RoleType, Team, TeamMember, User
@@ -212,9 +212,7 @@ def reset_setup_code(
     if target is None:
         raise HTTPException(status_code=404, detail="User not found")
     if not is_platform_admin(user):
-        if target.org_id is None or target.org_id != getattr(user, "org_id", None):
-            raise HTTPException(status_code=403, detail="Insufficient privileges")
-        assert_can_write_directory(user=user, org_id=target.org_id)
+        assert_can_reset_player(user=user, target=target)
         if target.role in (RoleType.admin, RoleType.super_admin):
             raise HTTPException(status_code=403, detail="Insufficient privileges")
     code = new_setup_code()

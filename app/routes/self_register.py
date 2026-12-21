@@ -26,7 +26,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy.orm import Session
 
-from app.core.policies import assert_platform_admin
+from app.core.policies import assert_can_operate_range
 from app.core.security import get_current_user
 from app.db import get_db
 from app.models import Team
@@ -38,10 +38,11 @@ from app.schemas.self_register import (
     EnrollCodeOut,
     EnrollIn,
     EnrollOut,
+    BeaconIn,
     RedCodeIn,
     TeamServiceOut,
 )
-from app.services import range_feed
+from app.services import range_feed, red
 from app.services.operations.admin_log import log_admin
 from app.services.self_register import (
     EnrollError, NoTeamError, make_code, register_box, team_for_address, use_code,
@@ -131,6 +132,25 @@ def enroll(body: EnrollIn, request: Request, db: Session = Depends(get_db)):
     return EnrollOut(**result)
 
 
+# ------------------------------------------------------------ red beacons (dw-beacon)
+
+@router.post("/api/beacon")
+def beacon(body: BeaconIn, request: Request, db: Session = Depends(get_db)):
+    """dw-beacon on a box the red cell has taken calls here. No login: the red
+    player's token is the proof, and the box's source address picks the blue
+    team. Replies 200 on a good token even if the box is off any team network,
+    so the beacon stays quiet; 403 on a bad token or no running event."""
+    ip = _client_ip(request)
+    if _too_many_fails(ip):
+        raise HTTPException(status_code=429, detail="Too many bad beacons. Wait ten minutes.")
+    try:
+        result = red.ingest_beacon(db, body.token, ip, body.host, body.privilege, body.addresses)
+    except red.RedError as err:
+        _count_fail(ip)
+        raise HTTPException(status_code=403, detail=str(err))
+    return result
+
+
 # ------------------------------------------------------------ team codes
 
 @router.get("/api/teams/{team_id}/enroll-codes", response_model=list[EnrollCodeOut])
@@ -169,7 +189,7 @@ def make_team_code(
 # ------------------------------------------------------------ all codes, red codes
 
 def _platform_admin(user=Depends(get_current_user)):
-    assert_platform_admin(user)
+    assert_can_operate_range(user)
     return user
 
 
@@ -202,7 +222,7 @@ def delete_code(code_id: UUID, db: Session = Depends(get_db), user=Depends(get_c
     if row.team_id is not None and not is_platform_admin(user):
         assert_team_access(user, _team_or_404(db, row.team_id), write=True)
     else:
-        assert_platform_admin(user)
+        assert_can_operate_range(user)
     db.delete(row)
     db.commit()
     return Response(status_code=204)

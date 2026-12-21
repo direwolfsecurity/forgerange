@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
+import Link from "next/link";
 
 import { api } from "@/lib/api";
 import { useAppShell } from "@/components/shell/AppShellContext";
@@ -82,6 +83,24 @@ export default function EventDetailPage() {
     void load();
   }, [eventId]);
 
+  // The backend says whether this person runs the defense scoring here.
+  const [defenseManage, setDefenseManage] = useState(false);
+  useEffect(() => {
+    if (!eventId) return;
+    let stop = false;
+    api
+      .getDefense(eventId)
+      .then((d) => {
+        if (!stop) setDefenseManage(d.can_manage);
+      })
+      .catch(() => {
+        if (!stop) setDefenseManage(false);
+      });
+    return () => {
+      stop = true;
+    };
+  }, [eventId]);
+
   const canManage = canManageEvent(event, me.org_id, capabilities);
 
   // Not the enforcement — the backend rejects the real violations regardless
@@ -154,6 +173,20 @@ export default function EventDetailPage() {
             </span>
           )}
           {event.is_active && <StatusPill variant="live" />}
+          <Link
+            href={`/events/${event.id}/board`}
+            className="font-comp-mono text-xs uppercase tracking-wide text-comp-text-dim hover:text-comp-text border border-comp-line rounded px-2 py-1"
+          >
+            Scoreboard
+          </Link>
+          {defenseManage && (
+            <Link
+              href={`/events/${event.id}/defense`}
+              className="font-comp-mono text-xs uppercase tracking-wide text-comp-text-dim hover:text-comp-text border border-comp-line rounded px-2 py-1"
+            >
+              Defense scoring
+            </Link>
+          )}
         </div>
       </div>
 

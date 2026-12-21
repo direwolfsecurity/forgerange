@@ -32,6 +32,8 @@ export default function AdminUsersPage() {
 
   const canRead = canReadUsers(capabilities);
   const canWrite = canWriteUsers(capabilities);
+  // A teacher (players:reset) can give a PLAYER a new setup code, nothing more.
+  const canResetPlayers = canWrite || capabilities.includes("players:reset");
   const isPlatformAdmin =
     capabilities.includes("*") || capabilities.includes("platform:admin");
 
@@ -261,7 +263,7 @@ export default function AdminUsersPage() {
                 <td className="px-3 py-2">{u.role}</td>
                 <td className="px-3 py-2 text-right">
                   <div className="flex justify-end gap-2">
-                    <Button size="icon" variant="ghost" onClick={() => openEdit(u)}>
+                    <Button size="icon" variant="ghost" disabled={!canWrite} onClick={() => openEdit(u)}>
                       <Edit2 className="w-4 h-4" />
                     </Button>
 
@@ -270,7 +272,7 @@ export default function AdminUsersPage() {
                       variant="ghost"
                       title="New setup code"
                       aria-label={`New setup code for ${u.username}`}
-                      disabled={!canWrite}
+                      disabled={!(canWrite || (canResetPlayers && u.role === "player"))}
                       onClick={() => void handleNewSetupCode(u)}
                     >
                       <KeyRound className="w-4 h-4" />

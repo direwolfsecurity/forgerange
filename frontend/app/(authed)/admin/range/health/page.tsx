@@ -1,6 +1,6 @@
 "use client";
 
-// Admin > Range > Range health: one board for the whole range.
+// Range > Range health: one board for the whole range.
 // The checker watches the grey, white and red cells every minute, and each
 // team's services when the team (or a round) checks them. This page shows
 // what is down first, then what went down after being up, then the rest,
@@ -15,7 +15,7 @@ import Link from "next/link";
 import { api } from "@/lib/api";
 import type { LiveEntry, RangeHealth } from "@/lib/api/checker";
 import { useAppShell } from "@/components/shell/AppShellContext";
-import { canManageInfrastructure } from "@/lib/capabilities/infrastructure";
+import { canOperateRange } from "@/lib/capabilities/infrastructure";
 import { Panel, PanelBody } from "@/components/competition/Panel";
 import { SectionHead } from "@/components/competition/SectionHead";
 import { Button } from "@/components/ui/button";
@@ -101,7 +101,7 @@ function Count({ entries }: { entries: LiveEntry[] }) {
 
 export default function RangeHealthPage() {
   const { capabilities } = useAppShell();
-  const allowed = canManageInfrastructure(capabilities);
+  const allowed = canOperateRange(capabilities);
   const [data, setData] = useState<RangeHealth | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loadedAt, setLoadedAt] = useState<string | null>(null);

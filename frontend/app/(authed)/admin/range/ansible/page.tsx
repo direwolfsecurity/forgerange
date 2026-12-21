@@ -1,6 +1,6 @@
 "use client";
 
-// Admin > Range > Ansible: make changes on the range network gear with
+// Range > Ansible: make changes on the range network gear with
 // rangeplay (Ansible) on the backup server, from ForgeRange. The same three
 // things as `sudo rangeplay`: run a playbook, add config lines, or one
 // "show" command. A dry run first, always: it shows what would change and
@@ -15,7 +15,7 @@ import Link from "next/link";
 import { api } from "@/lib/api";
 import type { AnsibleRun, AnsibleState, RunAction, RunRequest } from "@/lib/api/rangeAssets";
 import { useAppShell } from "@/components/shell/AppShellContext";
-import { canManageInfrastructure } from "@/lib/capabilities/infrastructure";
+import { canOperateRange } from "@/lib/capabilities/infrastructure";
 import { Panel, PanelBody } from "@/components/competition/Panel";
 import { SectionHead } from "@/components/competition/SectionHead";
 import { Button } from "@/components/ui/button";
@@ -45,7 +45,7 @@ function describe(r: AnsibleRun): string {
 
 export default function AnsiblePage() {
   const { capabilities } = useAppShell();
-  const allowed = canManageInfrastructure(capabilities);
+  const allowed = canOperateRange(capabilities);
 
   const [state, setState] = useState<AnsibleState | null>(null);
   const [runs, setRuns] = useState<AnsibleRun[]>([]);

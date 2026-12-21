@@ -1,6 +1,6 @@
 "use client";
 
-// Admin > Range > Service checker: the four-level checks (ping, handshake,
+// Range > Service checker: the four-level checks (ping, handshake,
 // health, integrity) that score every team's services in rounds. The
 // checker is its own server (range repo, assets/white/checker); ForgeRange
 // sends it a path's services and each team's marker, starts and pauses its
@@ -17,7 +17,7 @@ import { api } from "@/lib/api";
 import type { CheckerOverview, CheckerResult } from "@/lib/api/checker";
 import type { PathSummary } from "@/lib/api/paths";
 import { useAppShell } from "@/components/shell/AppShellContext";
-import { canManageInfrastructure } from "@/lib/capabilities/infrastructure";
+import { canOperateRange } from "@/lib/capabilities/infrastructure";
 import { Panel, PanelBody } from "@/components/competition/Panel";
 import { SectionHead } from "@/components/competition/SectionHead";
 import { Button } from "@/components/ui/button";
@@ -53,7 +53,7 @@ function Bars({ level, max }: { level: number; max: number }) {
 
 export default function CheckerPage() {
   const { capabilities } = useAppShell();
-  const allowed = canManageInfrastructure(capabilities);
+  const allowed = canOperateRange(capabilities);
 
   const [data, setData] = useState<CheckerOverview | null>(null);
   const [paths, setPaths] = useState<PathSummary[]>([]);

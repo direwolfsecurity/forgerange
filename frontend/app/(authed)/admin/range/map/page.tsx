@@ -12,7 +12,7 @@ import Link from "next/link";
 import { api } from "@/lib/api";
 import type { RangeMap, RangeStatus } from "@/lib/api/rangeAssets";
 import { useAppShell } from "@/components/shell/AppShellContext";
-import { canManageInfrastructure } from "@/lib/capabilities/infrastructure";
+import { canOperateRange } from "@/lib/capabilities/infrastructure";
 import { NetworkMapCanvas } from "@/components/range/map/NetworkMapCanvas";
 
 import { LiveSummary } from "../_components/LiveStatus";
@@ -23,7 +23,7 @@ const REFRESH_MS = 60_000;
 
 export default function RangeMapPage() {
   const { capabilities } = useAppShell();
-  const allowed = canManageInfrastructure(capabilities);
+  const allowed = canOperateRange(capabilities);
 
   const [map, setMap] = useState<RangeMap | null>(null);
   const [error, setError] = useState<string | null>(null);
