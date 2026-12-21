@@ -261,6 +261,15 @@ def _next_open(path: ContentPath, passed: set[str], after: str | None = None) ->
     return next((i for i in ids[start:] if i not in passed), None)
 
 
+def _up_next(steps: list[PathStepOut]) -> str | None:
+    """The step after the last one signed off, when the teacher has not set
+    a "working on" step. A class that starts at Tier 2 never signs off Tiers
+    0 and 1, so "the first step not passed" would point back at Tier 0."""
+    last = max((i for i, s in enumerate(steps) if s.passed), default=-1)
+    later = next((s.id for s in steps[last + 1:] if not s.passed), None)
+    return later or next((s.id for s in steps if not s.passed), None)
+
+
 # ------------------------------------------------------------ students and teachers
 
 @router.get("", response_model=list[PathSummaryOut])
@@ -308,8 +317,7 @@ def get_path(path_id: UUID, db: Session = Depends(get_db), user=Depends(get_curr
         step_list=steps,
         guides=[PathGuideOut(id=g["id"], title=g["title"], audience=g.get("audience", "everyone")) for g in guides],
         team_id=team.id if team else None, team_name=team.name if team else None,
-        next_step=(state.current_step if state and state.current_step else
-                   next((s.id for s in steps if not s.passed), None)),
+        next_step=(state.current_step if state and state.current_step else _up_next(steps)),
         current_step=state.current_step if state else None,
         seat=_seat(db, path, team),
         teacher=teacher, doc_files=doc_files,

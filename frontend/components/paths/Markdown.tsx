@@ -165,6 +165,16 @@ function DocLink({ label, href, docFiles, onDoc }: { label: string; href: string
   return <span>{label}</span>;
 }
 
+// A build task's line, "**S1. Make the container.**" (the same rule as
+// app/services/paths/progress.py TASK). It gets an id, so the step list
+// can jump to it.
+const TASK_LINE = /^\*\*([A-Z]{1,2}[0-9]{1,2})\.\s/;
+
+/** The element id of a build task in the guide, "task-S1". */
+export function taskAnchor(taskId: string): string {
+  return `task-${taskId}`;
+}
+
 const HEADING_CLASS: Record<number, string> = {
   1: "text-2xl font-semibold mt-2",
   2: "text-xl font-semibold mt-6 border-b border-comp-line pb-1",
@@ -183,12 +193,18 @@ export function Markdown({ text, docFiles, onDoc }: Props) {
                 <Inline text={b.text} {...links} />
               </div>
             );
-          case "para":
+          case "para": {
+            const task = TASK_LINE.exec(b.text);
             return (
-              <p key={i}>
+              <p
+                key={i}
+                id={task ? taskAnchor(task[1]) : undefined}
+                className={task ? "scroll-mt-4 rounded-sm transition-shadow" : undefined}
+              >
                 <Inline text={b.text} {...links} />
               </p>
             );
+          }
           case "quote":
             return (
               <blockquote key={i} className="border-l-2 border-comp-signal pl-3 italic text-comp-text-dim">

@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { SidebarRenderer } from "@/components/navigation/SidebarRenderer";
 import { TopbarRenderer } from "@/components/navigation/TopbarRenderer";
@@ -45,6 +45,10 @@ type AppShellProps = {
   liveRole?: "player" | "white";
 };
 
+// Whether the desktop menu is folded down to icons. Remembered in this
+// browser only.
+const MENU_KEY = "forgerange.menu.collapsed";
+
 export function AppShell({
   me,
   scopeContext,
@@ -53,6 +57,16 @@ export function AppShell({
   liveEvents = [],
   liveRole = "player",
 }: AppShellProps) {
+  const [collapsed, setCollapsed] = useState(false);
+  useEffect(() => {
+    setCollapsed(window.localStorage.getItem(MENU_KEY) === "1");
+  }, []);
+  const toggleMenu = () => {
+    const next = !collapsed;
+    setCollapsed(next);
+    window.localStorage.setItem(MENU_KEY, next ? "1" : "0");
+  };
+
   return (
     <AppShellContext.Provider
       value={{ me, scopeContext, capabilities }}
@@ -67,6 +81,8 @@ export function AppShell({
             navGroups={NAV_GROUPS}
             userCapabilities={capabilities}
             scopeContext={scopeContext}
+            collapsed={collapsed}
+            onToggle={toggleMenu}
           />
         </div>
 
@@ -80,7 +96,7 @@ export function AppShell({
 
           <LiveStrip events={liveEvents} role={liveRole} />
 
-          <main className="fr-touch-scroll min-h-0 flex-1 overflow-auto p-4">
+          <main id="fr-main" className="fr-touch-scroll min-h-0 flex-1 overflow-auto p-4">
             {children}
           </main>
           <VersionFooter className="border-t border-border" />

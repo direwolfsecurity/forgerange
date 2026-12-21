@@ -30,7 +30,7 @@ import type {
   PathTeamRow,
   PathTeams,
 } from "@/lib/api/paths";
-import { Markdown } from "@/components/paths/Markdown";
+import { Markdown, taskAnchor } from "@/components/paths/Markdown";
 import { Panel, PanelBody, SectionHead } from "@/components/competition";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -39,6 +39,15 @@ const INTRO = "intro";
 // Whether the step list is folded away, so the guide gets the whole width.
 // Remembered in this browser only.
 const LIST_KEY = "forgerange.paths.stepListHidden";
+
+// The page scrolls inside the app's main column (AppShell), not the window.
+function scrollArea(): HTMLElement | null {
+  return typeof document === "undefined" ? null : document.getElementById("fr-main");
+}
+
+function scrollToTop() {
+  scrollArea()?.scrollTo({ top: 0, behavior: "smooth" });
+}
 
 function RefLink({ item, kind }: { item: PathRef; kind: "learn" | "lab" }) {
   const Icon = kind === "learn" ? BookOpen : FlaskConical;
@@ -72,10 +81,12 @@ function TaskList({
   tasks,
   canTick,
   onTick,
+  onGo,
 }: {
   tasks: PathTask[];
   canTick: boolean;
   onTick: (task: PathTask, done: boolean) => Promise<void>;
+  onGo: (task: PathTask) => void;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const done = tasks.filter((t) => t.done).length;
@@ -87,10 +98,11 @@ function TaskList({
       <ul className="mt-1 flex flex-col gap-1">
         {tasks.map((t) => (
           <li key={t.id}>
-            <label className="flex items-start gap-2">
+            <div className="flex items-start gap-2">
               <input
                 type="checkbox"
                 className="mt-1"
+                aria-label={`${t.id} done`}
                 checked={t.done}
                 disabled={!canTick || busy === t.id}
                 onChange={async (e) => {
@@ -102,13 +114,19 @@ function TaskList({
                   }
                 }}
               />
-              <span>
+              {/* The task's name jumps to its part of the guide. */}
+              <button
+                type="button"
+                onClick={() => onGo(t)}
+                className="text-left underline-offset-2 hover:text-comp-telemetry hover:underline"
+                title="Go to this task in the guide"
+              >
                 <span className="font-comp-mono text-xs text-comp-text-dim">
                   {t.id}
                 </span>{" "}
                 {t.title}
-              </span>
-            </label>
+              </button>
+            </div>
           </li>
         ))}
       </ul>
@@ -131,6 +149,7 @@ function StepRow({
   onOpen,
   canTick,
   onTick,
+  onGo,
 }: {
   step: PathStep;
   number: number;
@@ -140,6 +159,7 @@ function StepRow({
   onOpen: () => void;
   canTick: boolean;
   onTick: (task: PathTask, done: boolean) => Promise<void>;
+  onGo: (task: PathTask) => void;
 }) {
   return (
     <Panel alt={open} className={cn(isNext && "border-comp-signal")}>
@@ -196,7 +216,12 @@ function StepRow({
               </p>
             )}
             {step.tasks.length > 0 && (
-              <TaskList tasks={step.tasks} canTick={canTick} onTick={onTick} />
+              <TaskList
+                tasks={step.tasks}
+                canTick={canTick}
+                onTick={onTick}
+                onGo={onGo}
+              />
             )}
             {step.learn.length > 0 && (
               <div>
@@ -561,11 +586,32 @@ export default function PathPage() {
     );
   };
 
+  // A task name was clicked: open its step's guide and scroll to the task.
+  const [goTask, setGoTask] = useState<{ step: string; task: string } | null>(
+    null,
+  );
   const showDoc = useCallback((id: string) => {
     setDocId(id);
-    if (typeof window !== "undefined")
-      window.scrollTo({ top: 0, behavior: "smooth" });
+    setGoTask(null);
+    scrollToTop();
   }, []);
+
+  const goToTask = (stepId: string, task: PathTask) => {
+    setDocId(stepId);
+    setGoTask({ step: stepId, task: task.id });
+  };
+  useEffect(() => {
+    if (!goTask || !doc || doc.asked !== goTask.step) return;
+    const el = document.getElementById(taskAnchor(goTask.task));
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "start" });
+    el.classList.add("ring-2", "ring-comp-telemetry");
+    const timer = window.setTimeout(
+      () => el.classList.remove("ring-2", "ring-comp-telemetry"),
+      2000,
+    );
+    return () => window.clearTimeout(timer);
+  }, [goTask, doc]);
 
   const toggleActive = async () => {
     if (!path) return;
@@ -624,7 +670,14 @@ export default function PathPage() {
             : "lg:grid-cols-[17rem_minmax(0,1fr)] xl:grid-cols-[19rem_minmax(0,1fr)]",
         )}
       >
-        <div className={cn("flex min-w-0 flex-col gap-2", listHidden && "hidden")}>
+        {/* The steps stay on screen while the guide scrolls (wide screens). */}
+        <div
+          className={cn(
+            "flex min-w-0 flex-col gap-2",
+            "lg:sticky lg:top-0 lg:max-h-[calc(100dvh-9rem)] lg:self-start lg:overflow-y-auto lg:overscroll-contain lg:pr-1",
+            listHidden && "hidden",
+          )}
+        >
           <button
             type="button"
             onClick={toggleList}
@@ -648,6 +701,12 @@ export default function PathPage() {
             count={path.step_list.length}
             className="mt-2"
           />
+          {path.next_step && !(path.teacher && !path.team_name) && (
+            <p className="text-xs text-comp-text-faint">
+              <span className="text-comp-signal">Amber edge</span>: the tier
+              your team is on now. Click a task to jump to it in the guide.
+            </p>
+          )}
           {path.step_list.map((s, i) => (
             <StepRow
               key={s.id}
@@ -659,6 +718,7 @@ export default function PathPage() {
               isCurrent={s.id === path.current_step}
               canTick={path.unit === "team" && !!path.team_id}
               onTick={(task, done) => tick(s.id, task, done)}
+              onGo={(task) => goToTask(s.id, task)}
               open={openStep === s.id}
               onOpen={() => {
                 setOpenStep(openStep === s.id ? null : s.id);
@@ -701,7 +761,7 @@ export default function PathPage() {
               <Button
                 variant="outline"
                 size="sm"
-                className="mb-4"
+                className="sticky top-0 z-10 mb-4 bg-comp-panel"
                 onClick={toggleList}
                 title="Show the steps and their build tasks again"
               >
@@ -743,8 +803,7 @@ export default function PathPage() {
           path={path}
           onViewAs={(id, name) => {
             setViewAs({ id, name });
-            if (typeof window !== "undefined")
-              window.scrollTo({ top: 0, behavior: "smooth" });
+            scrollToTop();
           }}
         />
       )}
