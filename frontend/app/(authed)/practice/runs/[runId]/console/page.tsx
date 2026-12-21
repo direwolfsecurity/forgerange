@@ -22,7 +22,7 @@ export default function PracticeConsolePage() {
   }
 
   return (
-    <div className="flex h-screen w-screen flex-col bg-comp-base">
+    <div className="fr-screen-h flex w-screen flex-col bg-comp-base">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-comp-line px-4 py-2 text-sm">
         <span className="font-semibold">
           {run?.title ?? "Lab"} <span className="font-normal text-comp-text-dim">· Kali</span>

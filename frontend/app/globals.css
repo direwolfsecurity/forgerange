@@ -252,6 +252,51 @@
 }
 
 /* ============================================================
+   TOUCH SCREENS (tablets, smart boards)
+   ------------------------------------------------------------
+   Scroll areas that should be easy to drag with a finger. On a touch
+   screen the scroll bar is wide and always shown, so it also works on
+   boards that turn a finger into a mouse (a drag there selects text
+   instead of scrolling, but the bar can still be dragged).
+   ============================================================ */
+
+.fr-touch-scroll {
+  -webkit-overflow-scrolling: touch;
+}
+
+/* The full height the screen really shows. Android browsers (tablets,
+   smart boards) make 100vh taller than the screen, which hides the bottom
+   of the page. 100dvh fixes that; older browsers keep 100vh. */
+.fr-screen-h {
+  height: 100vh;
+  height: 100dvh;
+}
+.fr-screen-h-minus-bar {
+  height: calc(100vh - 4rem);
+  height: calc(100dvh - 4rem);
+}
+
+@media (pointer: coarse), (any-pointer: coarse) {
+  .fr-touch-scroll {
+    scrollbar-width: auto;
+    scrollbar-color: var(--color-muted-foreground, #888) transparent;
+  }
+  .fr-touch-scroll::-webkit-scrollbar {
+    width: 16px;
+    height: 16px;
+  }
+  .fr-touch-scroll::-webkit-scrollbar-thumb {
+    background: var(--color-muted-foreground, #888);
+    border-radius: 8px;
+    border: 4px solid transparent;
+    background-clip: padding-box;
+  }
+  .fr-touch-scroll::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+/* ============================================================
    HEXAGON UTILITIES — FIXED + PRODUCTION READY
    ============================================================ */
 

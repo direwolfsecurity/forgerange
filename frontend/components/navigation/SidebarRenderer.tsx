@@ -64,7 +64,7 @@ export function SidebarRenderer({
   /* ---------------- Render ---------------- */
 
   return (
-    <aside className="h-full w-64 border-r bg-background">
+    <aside className="fr-touch-scroll h-full w-64 shrink-0 overflow-y-auto overscroll-contain border-r bg-background">
       {/* Brand */}
       <div className="p-4 text-sm font-semibold tracking-wide">
         ForgeRange
