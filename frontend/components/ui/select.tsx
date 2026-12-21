@@ -60,12 +60,9 @@ export const SelectContent = React.forwardRef<
   <BaseContent
     ref={ref}
     className={cn(
-      `
-      bg-fr-card text-fr-text
-      border border-fr-border
-      shadow-fr-soft
-      rounded-md
-      `,
+      // Solid background: the fr-* colours have no Tailwind token, so
+      // bg-fr-card drew nothing and the fields below showed through the list.
+      "bg-popover text-popover-foreground border border-border shadow-md rounded-md",
       className
     )}
     {...props}
@@ -83,18 +80,7 @@ export const SelectItem = React.forwardRef<
   <BaseItem
     ref={ref}
     className={cn(
-      `
-      text-fr-text
-      data-[state=checked]:bg-fr-bg-alt
-      data-[state=checked]:text-fr-blue
-
-      hover:bg-fr-bg-alt
-      hover:text-fr-blue
-
-      cursor-pointer
-      rounded-sm
-      px-3 py-1
-      `,
+      "cursor-pointer rounded-sm px-3 py-1 hover:bg-accent hover:text-accent-foreground data-[state=checked]:font-medium",
       className
     )}
     {...props}
