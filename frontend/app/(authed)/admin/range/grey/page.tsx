@@ -1,6 +1,6 @@
 "use client";
 
-// Admin > Range > Grey control: greyctl, the range control server, without SSH.
+// Range > Grey control: greyctl, the range control server, without SSH.
 // Shows the grey servers greyctl drives, its snapshots and exercises, the MQTT
 // broker and the package mirror, and makes the changes ForgeRange's token may
 // make. Reset to zero stays on the control server: sudo greyctl reset.
@@ -15,7 +15,7 @@ import { ArrowLeft, RefreshCw } from "lucide-react";
 import { api } from "@/lib/api";
 import type { GreyChange, GreyOverview } from "@/lib/api/greyctl";
 import { useAppShell } from "@/components/shell/AppShellContext";
-import { canManageInfrastructure } from "@/lib/capabilities/infrastructure";
+import { canOperateRange } from "@/lib/capabilities/infrastructure";
 import { Panel, PanelBody } from "@/components/competition/Panel";
 import { SectionHead } from "@/components/competition/SectionHead";
 import { Button } from "@/components/ui/button";
@@ -28,7 +28,7 @@ function when(iso: string | null | undefined): string {
 
 export default function GreyControlPage() {
   const { capabilities } = useAppShell();
-  const allowed = canManageInfrastructure(capabilities);
+  const allowed = canOperateRange(capabilities);
   const [data, setData] = useState<GreyOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);

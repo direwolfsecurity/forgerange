@@ -76,7 +76,7 @@ def _branch(root: Path) -> Optional[str]:
 
 @lru_cache(maxsize=1)
 def version_info() -> dict:
-    """{version, commit, short, branch, started_at}. Read once per start: new
+    """{version, commit, short, branch, started_at, org_mode}. Read once per start: new
     code is only live after a restart anyway."""
     commit = os.getenv("FORGERANGE_COMMIT") or _commit(ROOT)
     return {
@@ -85,4 +85,12 @@ def version_info() -> dict:
         "short": commit[:7] if commit else None,
         "branch": _branch(ROOT),
         "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        # single or multi: the menu shows Organizations only in multi-org installs.
+        "org_mode": _org_mode(),
     }
+
+
+def _org_mode() -> str:
+    from app.config import settings
+
+    return "single" if getattr(settings, "ORG_MODE", "multi") == "single" else "multi"

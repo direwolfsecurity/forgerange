@@ -49,25 +49,38 @@ export type Capability =
 
   // Infrastructure
   | "infra:read"
-  | "infra:write";
+  | "infra:write"
+
+  // The range section (teacher + admin: the teacher usually runs the white cell)
+  | "range:operate"
+
+  // Reset a player's forgotten password (teacher)
+  | "players:reset";
 
 export type NavGroupId =
   | "play"
-  | "content"
-  | "teams"
+  | "class"
   | "events"
-  | "analytics"
-  | "infrastructure"
-  | "organization"
-  | "platform"
+  | "range"
   | "admin"
-  | "context"
   | "account";
+
+export type LiveEventRef = {
+  eventId: string;
+  teamId: string;
+  eventName: string;
+};
 
 export type ScopeContext = {
   orgId?: string;
   eventId?: string;
   teamId?: string;
+  // Set only for a PLAYER whose team is in a running or paused defense event
+  // (GET /api/me/live-events). Competition mode is per player: nobody else's
+  // menu changes. Teachers never get it, so they keep the full menu.
+  liveEvent?: LiveEventRef;
+  // True in a multi-org install (Organizations shows only then).
+  multiOrg?: boolean;
 };
 
 export type NavGroup = {
@@ -87,7 +100,10 @@ export type NavItem = {
   order: number;
 
   scope: Scope | Scope[];
+  // All of these are needed...
   requiredCapabilities: Capability[];
+  // ...and, when given, at least one of these.
+  anyCapabilities?: Capability[];
 
   route: (ctx: ScopeContext) => string;
 
@@ -95,585 +111,143 @@ export type NavItem = {
   badge?: string;
   visibleWhen?: (ctx: ScopeContext) => boolean;
 
+  // Competition mode (a player in a live event): "only" items show only then,
+  // "also" items show both then and normally. Everything else is hidden then.
+  competition?: "only" | "also";
+
   // Entry is designed but its page does not exist yet. Hidden from every
   // renderer (see NAV_ITEMS). Remove the flag when the page ships.
   planned?: boolean;
 };
 
 /* ============================================================
- * Nav Groups
+ * Nav Groups (menu plan, Tim 2026-12-18)
+ *   Play for everyone, Class + Events + Range for teachers,
+ *   Admin for the admin, My account in the top bar.
  * ============================================================ */
 
 export const NAV_GROUPS: NavGroup[] = [
   { id: "play", label: "Play", placement: "sidebar", order: 10 },
-  { id: "content", label: "Content", placement: "sidebar", order: 20 },
-  { id: "teams", label: "Teams", placement: "sidebar", order: 30 },
-  { id: "events", label: "Events", placement: "sidebar", order: 40 },
-  { id: "analytics", label: "Analytics", placement: "sidebar", order: 50 },
-  { id: "infrastructure", label: "Infrastructure", placement: "sidebar", order: 60 },
-  { id: "organization", label: "Organization", placement: "sidebar", order: 70 },
-  { id: "admin", label: "Administration", placement: "sidebar", order: 75 },
-  { id: "platform", label: "Platform", placement: "sidebar", order: 80 },
+  { id: "class", label: "Class", placement: "sidebar", order: 20 },
+  { id: "events", label: "Events", placement: "sidebar", order: 30 },
+  { id: "range", label: "Range", placement: "sidebar", order: 40 },
+  { id: "admin", label: "Admin", placement: "sidebar", order: 50 },
 
   // Topbar-only
-  { id: "context", label: "Context", placement: "topbar", order: 10 },
   { id: "account", label: "Account", placement: "topbar", order: 90 },
 ];
+
+const RANGE: Capability[] = ["platform:admin", "range:operate"];
 
 /* ============================================================
  * Nav Items
  * ============================================================ */
 
 const ALL_NAV_ITEMS: NavItem[] = [
-  /* ---------------- PLAY ---------------- */
+  /* ---------------- PLAY (everyone) ---------------- */
+  { id: "play.home", label: "Home", icon: "home", group: "play", placement: "sidebar", order: 1,
+    scope: "self", requiredCapabilities: [], route: () => "/" },
+  { id: "play.paths", label: "Paths", icon: "route", group: "play", placement: "sidebar", order: 2,
+    scope: "self", requiredCapabilities: [], route: () => "/paths" },
+  { id: "play.learn", label: "Learn", icon: "graduation-cap", group: "play", placement: "sidebar", order: 3,
+    scope: "self", requiredCapabilities: [], route: () => "/learn" },
+  { id: "play.practice", label: "Practice", icon: "flask-conical", group: "play", placement: "sidebar", order: 4,
+    scope: "self", requiredCapabilities: [], route: () => "/practice" },
+  { id: "play.myTeam", label: "My team", icon: "users", group: "play", placement: "sidebar", order: 5,
+    scope: "self", requiredCapabilities: [], route: () => "/account/profile" },
 
-  {
-    id: "play.learn",
-    label: "Learn",
-    icon: "graduation-cap",
-    group: "play",
-    placement: "sidebar",
-    order: 5,
-    scope: "self",
-    requiredCapabilities: [],
-    route: () => "/learn",
-  },
+  /* ---------------- COMPETITION MODE (a player in a live event) ---------------- */
+  { id: "live.event", label: "Event", icon: "swords", group: "play", placement: "sidebar", order: 1,
+    scope: "self", requiredCapabilities: [], competition: "only",
+    route: (ctx) => (ctx.liveEvent ? `/events/${ctx.liveEvent.eventId}/team` : "/events") },
+  { id: "live.board", label: "Scoreboard", icon: "trophy", group: "play", placement: "sidebar", order: 2,
+    scope: "self", requiredCapabilities: [], competition: "only",
+    route: (ctx) => (ctx.liveEvent ? `/events/${ctx.liveEvent.eventId}/board` : "/events") },
 
-  {
-    id: "play.paths",
-    label: "Paths",
-    icon: "route",
-    group: "play",
-    placement: "sidebar",
-    order: 7,
-    scope: "self",
-    // Anyone signed in; teachers also see sign-offs on the path page.
-    requiredCapabilities: [],
-    route: () => "/paths",
-  },
+  /* ---------------- CLASS (teacher) ---------------- */
+  { id: "class.classes", label: "Classes", icon: "school", group: "class", placement: "sidebar", order: 1,
+    scope: "self", requiredCapabilities: ["teams:read"], route: () => "/admin/classes" },
+  { id: "class.teams", label: "Teams", icon: "users-round", group: "class", placement: "sidebar", order: 2,
+    scope: "self", requiredCapabilities: ["teams:read"], route: () => "/admin/teams" },
+  { id: "class.players", label: "Players", icon: "user-round", group: "class", placement: "sidebar", order: 3,
+    scope: "self", requiredCapabilities: [], anyCapabilities: ["directory:read", "directory:write", "platform:admin"],
+    route: () => "/admin/users" },
+  { id: "class.progress", label: "Progress", icon: "chart-no-axes-column", group: "class", placement: "sidebar", order: 4,
+    scope: "self", requiredCapabilities: ["teams:read"], route: () => "/admin/learn-progress" },
+  { id: "class.library", label: "Content library", icon: "library", group: "class", placement: "sidebar", order: 5,
+    scope: "self", requiredCapabilities: ["content:read"], route: () => "/admin/library" },
 
-  {
-    id: "play.assignments",
-    label: "Practice",
-    icon: "play",
-    group: "play",
-    placement: "sidebar",
-    order: 10,
-    scope: "self",
-    // Like Learn: anyone signed in (play:access belongs to events).
-    requiredCapabilities: [],
-    route: () => "/practice",
-  },
+  /* ---------------- EVENTS (teacher, player) ---------------- */
+  { id: "events.list", label: "Events", icon: "flag", group: "events", placement: "sidebar", order: 1,
+    scope: "self", requiredCapabilities: ["event:read"], route: () => "/events" },
 
-  {
-    id: "play.myTeam",
-    label: "My team",
-    icon: "users",
-    group: "play",
-    placement: "sidebar",
-    order: 15,
-    scope: "self",
-    requiredCapabilities: [],
-    route: () => "/account/profile",
-  },
+  /* ---------------- RANGE (teacher, admin) ---------------- */
+  { id: "range.health", label: "Range health", icon: "activity", group: "range", placement: "sidebar", order: 1,
+    scope: "self", requiredCapabilities: [], anyCapabilities: RANGE, route: () => "/admin/range/health" },
+  { id: "range.inventory", label: "Inventory", icon: "server", group: "range", placement: "sidebar", order: 2,
+    scope: "self", requiredCapabilities: [], anyCapabilities: RANGE, route: () => "/admin/range" },
+  { id: "range.map", label: "Network map", icon: "network", group: "range", placement: "sidebar", order: 3,
+    scope: "self", requiredCapabilities: [], anyCapabilities: RANGE, route: () => "/admin/range/map" },
+  { id: "range.checker", label: "Service checker", icon: "list-checks", group: "range", placement: "sidebar", order: 4,
+    scope: "self", requiredCapabilities: [], anyCapabilities: RANGE, route: () => "/admin/range/checker" },
+  { id: "range.grey", label: "Grey control", icon: "globe", group: "range", placement: "sidebar", order: 5,
+    scope: "self", requiredCapabilities: [], anyCapabilities: RANGE, route: () => "/admin/range/grey" },
+  { id: "range.ansible", label: "Ansible", icon: "terminal", group: "range", placement: "sidebar", order: 6,
+    scope: "self", requiredCapabilities: [], anyCapabilities: RANGE, route: () => "/admin/range/ansible" },
+  // Proxmox logins and servers stay super-admin only on the backend.
+  { id: "range.proxmox", label: "Proxmox", icon: "hard-drive", group: "range", placement: "sidebar", order: 7,
+    scope: "self", requiredCapabilities: ["platform:admin"], route: () => "/admin/proxmox" },
+  { id: "range.running", label: "Running now", icon: "play", group: "range", placement: "sidebar", order: 8,
+    scope: "self", requiredCapabilities: [], anyCapabilities: RANGE, route: () => "/admin/running" },
 
-  {
-    id: "play.team",
-    planned: true,
-    label: "Team Activity",
-    icon: "users",
-    group: "play",
-    placement: "sidebar",
-    order: 20,
-    scope: "team",
-    requiredCapabilities: ["play:access"],
-    route: (ctx) => (ctx.teamId ? `/teams/${ctx.teamId}` : "/teams"),
-  },
+  /* ---------------- ADMIN (admin) ---------------- */
+  { id: "admin.orgs", label: "Organizations", icon: "building", group: "admin", placement: "sidebar", order: 1,
+    scope: "self", requiredCapabilities: ["platform:admin"], visibleWhen: (ctx) => Boolean(ctx.multiOrg),
+    route: () => "/admin/orgs" },
+  { id: "admin.logs", label: "Logs", icon: "scroll-text", group: "admin", placement: "sidebar", order: 2,
+    scope: "self", requiredCapabilities: ["platform:admin"], route: () => "/admin/logs" },
+  { id: "admin.authoring", label: "Authoring (old)", icon: "pencil-ruler", group: "admin", placement: "sidebar", order: 3,
+    scope: "self", requiredCapabilities: ["platform:admin"], route: () => "/admin/authoring" },
 
-  {
-    id: "play.liveEvent",
-    label: "Compete",
-    icon: "trophy",
-    group: "play",
-    placement: "sidebar",
-    order: 12,
-    scope: "self",
-    requiredCapabilities: ["event:read"],
-    route: (ctx) => (ctx.eventId ? `/events/${ctx.eventId}` : "/events"),
-  },
-
-  {
-    id: "play.submissions",
-    planned: true,
-    label: "Submissions",
-    icon: "upload",
-    group: "play",
-    placement: "sidebar",
-    order: 40,
-    scope: "self",
-    requiredCapabilities: ["play:submit"],
-    route: () => "/submissions",
-  },
-
-  /* ---------------- CONTENT ---------------- */
-
-  {
-    id: "content.browse",
-    planned: true,
-    label: "Browse Content",
-    icon: "book",
-    group: "content",
-    placement: "sidebar",
-    order: 10,
-    scope: "org",
-    requiredCapabilities: ["content:read"],
-    route: () => "/content",
-  },
-
-  {
-    id: "content.experiences.list",
-    label: "Experiences",
-    icon: "flag",
-    group: "content",
-    placement: "sidebar",
-    order: 15,
-    scope: "org",
-    // Real, working page — gate on the real backend-enforced capability
-    // rather than the aspirational content:read (no backend route yet).
-    requiredCapabilities: ["experience:read"],
-    route: () => "/admin/experiences",
-  },
-
-  {
-    id: "content.targets.list",
-    label: "Targets",
-    icon: "cpu",
-    group: "content",
-    placement: "sidebar",
-    order: 17,
-    scope: "org",
-    requiredCapabilities: ["content:read"],
-    route: () => "/targets",
-  },
-
-  {
-    id: "content.sensors.list",
-    label: "Sensors",
-    icon: "radio",
-    group: "content",
-    placement: "sidebar",
-    order: 18,
-    scope: "org",
-    requiredCapabilities: ["content:read"],
-    route: () => "/sensors",
-  },
-
-  {
-    id: "content.frameworks",
-    label: "Frameworks",
-    icon: "library",
-    group: "content",
-    placement: "sidebar",
-    order: 19,
-    scope: "org",
-    requiredCapabilities: ["content:read"],
-    route: () => "/admin/frameworks",
-  },
-
-  {
-    id: "content.assigned",
-    planned: true,
-    label: "Assigned Content",
-    icon: "layers",
-    group: "content",
-    placement: "sidebar",
-    order: 20,
-    scope: "event",
-    requiredCapabilities: ["content:read"],
-    route: (ctx) =>
-      ctx.eventId ? `/events/${ctx.eventId}/content` : "/events",
-  },
-
-  {
-    id: "content.create",
-    planned: true,
-    label: "Create Content",
-    icon: "plus",
-    group: "content",
-    placement: "sidebar",
-    order: 30,
-    scope: "org",
-    requiredCapabilities: ["content:write"],
-    route: () => "/content/create",
-  },
-
-  {
-    id: "content.library",
-    label: "Content library",
-    icon: "archive",
-    group: "content",
-    placement: "sidebar",
-    order: 8,
-    scope: "org",
-    requiredCapabilities: ["content:read"],
-    route: () => "/admin/library",
-  },
-
-  /* ---------------- TEAMS ---------------- */
-
-  {
-    id: "teams.classes",
-    label: "Classes",
-    icon: "book",
-    group: "teams",
-    placement: "sidebar",
-    order: 5,
-    scope: "org",
-    requiredCapabilities: ["teams:read"],
-    route: () => "/admin/classes",
-  },
-
-  {
-    id: "teams.learnProgress",
-    label: "Learning progress",
-    icon: "chart-no-axes-column",
-    group: "teams",
-    placement: "sidebar",
-    order: 7,
-    scope: "org",
-    requiredCapabilities: ["teams:read"],
-    route: () => "/admin/learn-progress",
-  },
-
-  {
-    id: "teams.list",
-    label: "Teams",
-    icon: "users",
-    group: "teams",
-    placement: "sidebar",
-    order: 10,
-    scope: "org",
-    requiredCapabilities: ["teams:read"],
-    route: () => "/admin/teams",
-  },
-  {
-    id: "teams.roles",
-    planned: true,
-    label: "Team Roles",
-    icon: "shield",
-    group: "teams",
-    placement: "sidebar",
-    order: 20,
-    scope: "org",
-    requiredCapabilities: ["teams:write"],
-    route: () => "/teams/roles",
-  },
-
- 
-
-
-  /* ---------------- EVENTS ---------------- */
-
-  {
-    id: "events.list",
-    label: "Events",
-    icon: "calendar",
-    group: "events",
-    placement: "sidebar",
-    order: 10,
-    scope: "org",
-    requiredCapabilities: ["event:read"],
-    route: () => "/events",
-  },
-  {
-    id: "events.manage",
-    planned: true,
-    label: "Manage Events",
-    icon: "settings",
-    group: "events",
-    placement: "sidebar",
-    order: 20,
-    scope: "org",
-    requiredCapabilities: ["event:manage"],
-    route: () => "/events/manage",
-  },
-  {
-    id: "events.assignments",
-    planned: true,
-    label: "Assignments",
-    icon: "clipboard",
-    group: "events",
-    placement: "sidebar",
-    order: 30,
-    scope: "event",
-    requiredCapabilities: ["content:assign"],
-    route: (ctx) =>
-      ctx.eventId ? `/events/${ctx.eventId}/assignments` : "/events",
-  },
-
-  /* ---------------- ANALYTICS ---------------- */
-
-  {
-    id: "analytics.event",
-    planned: true,
-    label: "Event Progress",
-    icon: "bar-chart",
-    group: "analytics",
-    placement: "sidebar",
-    order: 10,
-    scope: "event",
-    requiredCapabilities: ["analytics:read"],
-    route: (ctx) =>
-      ctx.eventId ? `/events/${ctx.eventId}/analytics` : "/analytics",
-  },
-  {
-    id: "analytics.org",
-    planned: true,
-    label: "Org Dashboard",
-    icon: "activity",
-    group: "analytics",
-    placement: "sidebar",
-    order: 20,
-    scope: "org",
-    requiredCapabilities: ["analytics:read"],
-    route: () => "/analytics",
-  },
-  {
-    id: "analytics.leaderboards",
-    planned: true,
-    label: "Leaderboards",
-    icon: "award",
-    group: "analytics",
-    placement: "sidebar",
-    order: 30,
-    scope: ["event", "global"],
-    requiredCapabilities: ["analytics:read"],
-    route: () => "/leaderboards",
-  },
-
-  /* ---------------- INFRASTRUCTURE ---------------- */
-
-  {
-    id: "infra.proxmox",
-    planned: true,
-    label: "Proxmox Nodes",
-    icon: "server",
-    group: "infrastructure",
-    placement: "sidebar",
-    order: 10,
-    scope: "org",
-    requiredCapabilities: ["infra:read"],
-    route: () => "/infrastructure/proxmox",
-  },
-  {
-    id: "infra.instances",
-    planned: true,
-    label: "Target Instances",
-    icon: "cpu",
-    group: "infrastructure",
-    placement: "sidebar",
-    order: 20,
-    scope: "event",
-    requiredCapabilities: ["infra:read"],
-    route: (ctx) =>
-      ctx.eventId ? `/events/${ctx.eventId}/instances` : "/events",
-  },
-  {
-    id: "infra.provisioning",
-    planned: true,
-    label: "Provisioning",
-    icon: "zap",
-    group: "infrastructure",
-    placement: "sidebar",
-    order: 30,
-    scope: "event",
-    requiredCapabilities: ["infra:write"],
-    route: (ctx) =>
-      ctx.eventId ? `/events/${ctx.eventId}/provisioning` : "/events",
-  },
-
-  /* ---------------- ORGANIZATION ---------------- */
-
-  {
-    id: "org.users",
-    label: "Users",
-    icon: "user",
-    group: "organization",
-    placement: "sidebar",
-    order: 10,
-    scope: "org",
-    requiredCapabilities: ["directory:write"],
-    route: () => "/admin/users",
-  },
-
-  /* ---------------- ADMIN (INTERNAL) ---------------- */
-
-{
-  id: "admin.orgs",
-  label: "Organizations",
-  icon: "building",
-  group: "admin",
-  placement: "sidebar",
-  order: 10,
-  scope: "global",
-  requiredCapabilities: ["org:manage"],
-  route: () => "/admin/orgs",
-},
-{
-  id: "admin.teams",
-  label: "Teams",
-  icon: "users",
-  group: "admin",
-  placement: "sidebar",
-  order: 20,
-  scope: "global",
-  requiredCapabilities: ["platform:admin"],
-  route: () => "/admin/teams",
-},
-{
-  id: "admin.users",
-  label: "Users",
-  icon: "user-cog",
-  group: "admin",
-  placement: "sidebar",
-  order: 30,
-  scope: "global",
-  requiredCapabilities: ["platform:admin"],
-  route: () => "/admin/users",
-},
-{
-  id: "admin.teamRoles",
-    planned: true,
-  label: "Team Roles",
-  icon: "shield",
-  group: "admin",
-  placement: "sidebar",
-  order: 40,
-  scope: "global",
-  requiredCapabilities: ["platform:admin"],
-  route: () => "/admin/team-roles",
-},
-{
-  id: "admin.proxmox",
-  label: "Proxmox Nodes",
-  icon: "server",
-  group: "admin",
-  placement: "sidebar",
-  order: 50,
-  scope: "global",
-  requiredCapabilities: ["platform:admin"],
-  route: () => "/admin/proxmox",
-},
-{
-  id: "admin.running",
-  label: "Running now",
-  icon: "activity",
-  group: "admin",
-  placement: "sidebar",
-  order: 51,
-  scope: "global",
-  requiredCapabilities: ["platform:admin"],
-  route: () => "/admin/running",
-},
-{
-  id: "admin.logs",
-  label: "Logs",
-  icon: "scroll-text",
-  group: "admin",
-  placement: "sidebar",
-  order: 52,
-  scope: "global",
-  requiredCapabilities: ["platform:admin"],
-  route: () => "/admin/logs",
-},
-{
-  id: "admin.range",
-  label: "Range Inventory",
-  icon: "network",
-  group: "admin",
-  placement: "sidebar",
-  order: 55,
-  scope: "global",
-  requiredCapabilities: ["platform:admin"],
-  route: () => "/admin/range",
-},
-{
-  id: "admin.range.map",
-  label: "Network Map",
-  icon: "waypoints",
-  group: "admin",
-  placement: "sidebar",
-  order: 56,
-  scope: "global",
-  requiredCapabilities: ["platform:admin"],
-  route: () => "/admin/range/map",
-},
-{
-  id: "admin.events",
-    planned: true,
-  label: "Events",
-  icon: "calendar",
-  group: "admin",
-  placement: "sidebar",
-  order: 60,
-  scope: "global",
-  requiredCapabilities: ["platform:admin"],
-  route: () => "/admin/events",
-},
-{
-  id: "admin.targets",
-    planned: true,
-  label: "Targets",
-  icon: "cpu",
-  group: "admin",
-  placement: "sidebar",
-  order: 70,
-  scope: "global",
-  requiredCapabilities: ["platform:admin"],
-  route: () => "/admin/targets",
-},
-{
-  id: "admin.anchors",
-    planned: true,
-  label: "Anchors",
-  icon: "flag",
-  group: "admin",
-  placement: "sidebar",
-  order: 80,
-  scope: "global",
-  requiredCapabilities: ["platform:admin"],
-  route: () => "/admin/anchors",
-},
-
-  /* ---------------- PLATFORM (SUPER ADMIN) ---------------- */
-
-  {
-    id: "platform.orgs",
-    planned: true,
-    label: "Organizations",
-    icon: "building",
-    group: "platform",
-    placement: "sidebar",
-    order: 10,
-    scope: "global",
-    requiredCapabilities: ["platform:admin"],
-    route: () => "/platform/organizations",
-  },
-
-  /* ---------------- TOPBAR / ACCOUNT ---------------- */
-
-  {
-    id: "account.profile",
-    label: "My account",
-    icon: "user",
-    group: "account",
-    placement: "topbar",
-    order: 10,
-    scope: "self",
-    requiredCapabilities: [],
-    route: () => "/account/profile",
-  },
+  /* ---------------- TOP BAR ---------------- */
+  { id: "account.profile", label: "My account", icon: "user-circle", group: "account", placement: "topbar", order: 1,
+    scope: "self", requiredCapabilities: [], competition: "also", route: () => "/account/profile" },
 ];
 
 /** What the renderers see: only entries whose page exists. */
 export const NAV_ITEMS: NavItem[] = ALL_NAV_ITEMS.filter((i) => !i.planned);
+
+/* ============================================================
+ * Shared visibility rule (sidebar + top bar)
+ * ============================================================ */
+
+function scopeSatisfied(scope: Scope, ctx: ScopeContext): boolean {
+  switch (scope) {
+    case "global":
+    case "self":
+      return true;
+    case "org":
+      return Boolean(ctx.orgId);
+    case "event":
+      return Boolean(ctx.eventId);
+    case "team":
+      return Boolean(ctx.teamId);
+    default:
+      return false;
+  }
+}
+
+export function navItemVisible(item: NavItem, caps: Capability[], ctx: ScopeContext): boolean {
+  const set = new Set(caps);
+  const all = set.has("*"); // platform-admin wildcard, mirrors backend has_capability
+  if (!all && !item.requiredCapabilities.every((c) => set.has(c))) return false;
+  if (!all && item.anyCapabilities && !item.anyCapabilities.some((c) => set.has(c))) return false;
+  const scopes = Array.isArray(item.scope) ? item.scope : [item.scope];
+  if (!scopes.some((s) => scopeSatisfied(s, ctx))) return false;
+  if (item.visibleWhen && !item.visibleWhen(ctx)) return false;
+  if (ctx.liveEvent) return item.competition === "only" || item.competition === "also";
+  return item.competition !== "only";
+}
+
+/** Pages a player in a live event is sent away from (to the event page). */
+export const COMPETITION_REDIRECTS = ["/learn", "/paths", "/practice"];

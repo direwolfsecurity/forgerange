@@ -10,6 +10,7 @@ export interface ServerVersion {
   short: string | null;
   branch: string | null;
   started_at: string;
+  org_mode?: "single" | "multi";
 }
 
 export const versionApi = {
