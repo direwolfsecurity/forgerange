@@ -10,12 +10,13 @@
 from __future__ import annotations
 
 import secrets
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.security import get_current_user
@@ -517,6 +518,30 @@ def my_defense(db: Session = Depends(get_db), user=Depends(get_current_user)):
     return out
 
 
+def _live_out(db: Session, defense: EventDefense, event: Event, link=None, team=None) -> LiveEventOut:
+    """One live event for the strip: rounds scored so far and when the next one
+    should come (last round + round length; the checker's clock decides)."""
+    try:
+        score.pull(db, defense)          # throttled; keeps the round count fresh
+    except Exception:                     # the strip must never break a page
+        db.rollback()
+    last_at = (db.query(func.max(EventRoundResult.round_at))
+               .filter(EventRoundResult.event_id == event.id).scalar())
+    scored = max(0, (defense.last_round or 0) - (defense.first_round or 0))
+    next_at = None
+    if defense.state == "running":
+        base = last_at or defense.started_at
+        if base is not None:
+            next_at = base + timedelta(minutes=defense.round_minutes)
+    return LiveEventOut(
+        event_id=event.id, event_name=event.name, state=defense.state,
+        team_id=team.id if team else None, team_name=team.name if team else None,
+        side=(link.side or "blue") if link else None, round=scored,
+        round_minutes=defense.round_minutes, started_at=defense.started_at,
+        last_round_at=last_at, next_round_at=next_at,
+    )
+
+
 @public_router.get("/api/me/live-events", response_model=list[LiveEventOut])
 def my_live_events(db: Session = Depends(get_db), user=Depends(get_current_user)):
     """Running or paused defense events that one of MY teams is in. Competition
@@ -531,13 +556,24 @@ def my_live_events(db: Session = Depends(get_db), user=Depends(get_current_user)
             .join(Team, Team.id == EventTeam.team_id)
             .filter(EventTeam.team_id.in_(team_ids), EventDefense.state.in_(("running", "paused")))
             .order_by(EventDefense.started_at.desc()).all())
+    return [_live_out(db, defense, event, link, team) for defense, event, link, team in rows]
+
+
+@public_router.get("/api/defense/live", response_model=list[LiveEventOut])
+def live_events_i_run(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Running or paused defense events this person can manage (the white cell's
+    strip). Players get an empty list."""
+    rows = (db.query(EventDefense, Event)
+            .join(Event, Event.id == EventDefense.event_id)
+            .filter(EventDefense.state.in_(("running", "paused")))
+            .order_by(EventDefense.started_at.desc()).all())
     out = []
-    for defense, event, link, team in rows:
-        out.append(LiveEventOut(
-            event_id=event.id, event_name=event.name, state=defense.state, team_id=team.id,
-            team_name=team.name, side=link.side or "blue", round=defense.last_round or 0,
-            round_minutes=defense.round_minutes, started_at=defense.started_at,
-        ))
+    for defense, event in rows:
+        try:
+            assert_can_manage_event(user=user, org_id=event.org_id, event_id=event.id)
+        except HTTPException:
+            continue
+        out.append(_live_out(db, defense, event))
     return out
 
 

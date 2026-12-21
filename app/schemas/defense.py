@@ -183,17 +183,20 @@ class MyDefenseOut(BaseModel):
 
 
 class LiveEventOut(BaseModel):
-    """A running or paused defense event one of my teams is in. The frontend
-    switches to competition mode for that player while this list is not empty."""
+    """A running or paused defense event. For a player: one their team is in
+    (the frontend switches that player to competition mode). For the white
+    cell: one they manage (team fields empty)."""
     event_id: UUID
     event_name: str
     state: Literal["running", "paused"]
-    team_id: UUID
-    team_name: str
-    side: str
-    round: int                          # last round counted so far (0 before the first)
+    team_id: Optional[UUID] = None
+    team_name: Optional[str] = None
+    side: Optional[str] = None
+    round: int                          # scored rounds so far (0 before the first)
     round_minutes: int
     started_at: Optional[datetime] = None
+    last_round_at: Optional[datetime] = None
+    next_round_at: Optional[datetime] = None   # an estimate; None while paused
 
 
 # ------------------------------------------------------------------ red, injects, incidents

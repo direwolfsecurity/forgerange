@@ -108,3 +108,26 @@ def test_teacher_cannot_reset_staff_or_another_school(client, auth_as, world, db
 def test_players_cannot_reset_anyone(client, auth_as, world, db):
     auth_as(world["alice"])
     assert client.put(f"/api/users/{world['eve'].id}/password", json={"password": "x-123456789"}).status_code == 403
+
+
+# ------------------------------------------------------------ the live strip
+
+def test_white_cell_sees_live_events_it_runs_players_do_not(client, auth_as, world, db):
+    _event(db, world, [world["acme"]], "running", name="Live one")
+    _event(db, world, [world["acme"]], "ended", name="Over")
+    auth_as(world["teacher"])
+    rows = client.get("/api/defense/live").json()
+    assert [r["event_name"] for r in rows] == ["Live one"]
+    assert rows[0]["team_id"] is None and rows[0]["next_round_at"] is not None
+    auth_as(world["alice"])
+    assert client.get("/api/defense/live").json() == []
+    other_teacher = make_user(db, RoleType.instructor, make_org(db))
+    auth_as(other_teacher)
+    assert client.get("/api/defense/live").json() == []
+
+
+def test_paused_event_has_no_next_round(client, auth_as, world, db):
+    _event(db, world, [world["acme"]], "paused", name="Paused")
+    auth_as(world["alice"])
+    row = client.get("/api/me/live-events").json()[0]
+    assert row["state"] == "paused" and row["next_round_at"] is None

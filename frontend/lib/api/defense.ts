@@ -106,12 +106,14 @@ export interface LiveEvent {
   event_id: string;
   event_name: string;
   state: "running" | "paused";
-  team_id: string;
-  team_name: string;
-  side: string;
+  team_id: string | null;
+  team_name: string | null;
+  side: string | null;
   round: number;
   round_minutes: number;
   started_at: string | null;
+  last_round_at: string | null;
+  next_round_at: string | null;
 }
 
 export interface MyDefense {
@@ -276,6 +278,8 @@ export const defenseApi = {
   getMyDefense: () => get<MyDefense[]>("/api/me/defense"),
   // Running or paused events my teams are in (competition mode, per player).
   getMyLiveEvents: () => get<LiveEvent[]>("/api/me/live-events"),
+  // Running or paused events this person can manage (the white cell's strip).
+  getLiveEventsIRun: () => get<LiveEvent[]>("/api/defense/live"),
   getPublicBoard: (key: string) => get<Board>(`/api/public/scoreboard/${encodeURIComponent(key)}`),
 
   listRed: (eventId: string) => get<RedFinding[]>(`${base(eventId)}/red`),
