@@ -37,6 +37,9 @@ from app.routes.console_proxy import _get_current_user_ws, mint_console, relay_c
 from app.services.operations.admin_log import log_admin
 from app.services.practice.runs import EXTEND_MINUTES, now_utc, stop_run
 from app.services.practice.scoring import run_tasks, teacher_summary
+from app.services.practice.solve_profile import profile_line, profile_view
+from app.models.solve_profile import PRACTICE_RUN, SolveProfile
+from app.routes.practice import capture_response, run_profile
 from runtime.proxmox_client import ProxmoxAPIError
 
 router = APIRouter(prefix="/api/operations", tags=["Operations"])
@@ -263,6 +266,9 @@ def _lab_lines(db: Session, since: datetime) -> list[dict]:
             .outerjoin(ProxmoxNode, ProxmoxNode.id == PracticeRun.node_id)
             .filter(PracticeRun.created_at >= since)
             .order_by(PracticeRun.created_at.desc()).limit(LOG_LIMIT).all())
+    profiles = {p.subject_id: p for p in db.query(SolveProfile).filter(
+        SolveProfile.subject_kind == PRACTICE_RUN,
+        SolveProfile.subject_id.in_([run.id for run, _, _ in rows])).all()} if rows else {}
     lines = []
     for run, handle, server in rows:
         failed = run.stop_reason in FAILED_REASONS or run.state == "error"
@@ -281,12 +287,18 @@ def _lab_lines(db: Session, since: datetime) -> list[dict]:
                            f" {summary['answered']} of {summary['questions']} right")
                 if summary["hints"]:
                     detail += f", {summary['hints']} hint{'s' if summary['hints'] != 1 else ''}"
+        profile = profiles.get(run.id)
+        seen = profile_line(profile) if profile is not None else ""
+        if seen:
+            detail += f" · {seen}"
         lines.append({
             "id": f"lab:{run.id}", "at": _iso(run.created_at), "kind": "lab",
             "what": f"{run.title} · level {run.level}", "handle": handle, "server": server,
             "where": run.bridge, "state": run.state, "ok": not failed, "detail": detail,
             "score": summary["score"] if summary else None,
             "total_points": summary["total_points"] if summary else None,
+            "profile": profile_view(profile, for_teacher=True) if profile is not None else None,
+            "run_id": str(run.id),
         })
     return lines
 
@@ -384,6 +396,24 @@ def _cell(value) -> str:
 
 
 CSV_COLUMNS = ["at", "kind", "what", "handle", "server", "where", "state", "ok", "score", "total_points", "detail"]
+
+
+@router.get("/labs/{run_id}/profile", dependencies=[Depends(_platform_admin)])
+def lab_profile(run_id: UUID, db: Session = Depends(get_db)):
+    """What the lab sensor saw during a run, with the contradiction flag (teachers only)."""
+    run = db.get(PracticeRun, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="No such lab run")
+    profile = run_profile(db, run)
+    return None if profile is None else profile_view(profile, for_teacher=True)
+
+
+@router.get("/labs/{run_id}/capture.pcap", dependencies=[Depends(_platform_admin)])
+def lab_capture(run_id: UUID, db: Session = Depends(get_db)):
+    run = db.get(PracticeRun, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="No such lab run")
+    return capture_response(run, run_profile(db, run))
 
 
 @router.get("/log", dependencies=[Depends(_platform_admin)])

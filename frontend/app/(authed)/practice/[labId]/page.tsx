@@ -32,6 +32,7 @@ import { Panel, PanelBody } from "@/components/competition";
 import { PackCredits } from "@/components/learn/PackCredits";
 import { RunBar } from "@/components/practice/RunBar";
 import { KaliConsole } from "@/components/practice/KaliConsole";
+import { SolveProfileCard } from "@/components/practice/SolveProfileCard";
 import { clock, useRun } from "@/components/practice/useRun";
 import { cn } from "@/lib/utils";
 
@@ -696,6 +697,11 @@ function MyResults({ lab, refreshKey }: { lab: PracticeLabDetail; refreshKey: st
                       }),
                     )}
                   </ol>
+                )}
+                {isOpen && (
+                  <div className="border-t border-comp-line px-3 py-2">
+                    <SolveProfileCard runId={run.id} fileName={`${lab.key}-${(run.ready_at ?? run.created_at).slice(0, 16).replace(/[-:T]/g, "")}.pcap`} />
+                  </div>
                 )}
               </li>
             );

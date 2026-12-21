@@ -13,16 +13,19 @@
 # instructions (like Learn). play:access is an event-scoped capability, so
 # it is not used here: practice is outside events.
 
+import os
 from typing import Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, status
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.core.security import get_current_user
 from app.db import SessionLocal, get_db
 from app.models.learn import ContentPack
 from app.models.practice import PracticeRun
+from app.models.solve_profile import PRACTICE_RUN, SolveProfile
 from app.routes.console_proxy import _get_current_user_ws, mint_console, relay_console, take_console
 from runtime.proxmox_client import ProxmoxAPIError
 from app.schemas.practice import (
@@ -31,6 +34,7 @@ from app.schemas.practice import (
 )
 from app.services.practice.scoring import ScoreError, answer as check_answer, take_hint
 from app.services.practice.lab import LEVEL_NAMES, LEVELS, render_for_player
+from app.services.practice.solve_profile import profile_view
 from app.services.practice.runs import (
     RunError, active_run, extend_run, now_utc, run_view, start_run, stop_run,
 )
@@ -157,6 +161,34 @@ def current_run(db: Session = Depends(get_db), user=Depends(get_current_user)):
 @router.get("/runs/{run_id}", response_model=RunOut)
 def get_run(run_id: UUID, db: Session = Depends(get_db), user=Depends(get_current_user)):
     return run_view(db, _own_run(db, run_id, user))
+
+
+def run_profile(db: Session, run: PracticeRun) -> Optional[SolveProfile]:
+    return (db.query(SolveProfile)
+            .filter(SolveProfile.subject_kind == PRACTICE_RUN, SolveProfile.subject_id == run.id).first())
+
+
+def capture_response(run: PracticeRun, profile: Optional[SolveProfile]) -> FileResponse:
+    if profile is None or not profile.capture_path or not os.path.isfile(profile.capture_path):
+        raise HTTPException(status_code=404, detail="No capture for this run (they are kept 7 days)")
+    return FileResponse(profile.capture_path, media_type="application/vnd.tcpdump.pcap",
+                        filename=f"{run.pack_key}-{run.created_at:%Y%m%d-%H%M}.pcap")
+
+
+@router.get("/runs/{run_id}/profile")
+def get_profile(run_id: UUID, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """What the lab sensor saw during the student's own run (null until the run is over).
+    It describes how the lab was played; it is never part of the score."""
+    run = _own_run(db, run_id, user)
+    profile = run_profile(db, run)
+    return None if profile is None else profile_view(profile, for_teacher=False)
+
+
+@router.get("/runs/{run_id}/capture.pcap")
+def get_capture(run_id: UUID, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """The student's own run's traffic, for Wireshark. Kept 7 days."""
+    run = _own_run(db, run_id, user)
+    return capture_response(run, run_profile(db, run))
 
 
 @router.post("/runs/{run_id}/extend", response_model=RunOut)

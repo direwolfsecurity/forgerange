@@ -3,7 +3,7 @@
 // Practice (/api/practice): hands-on VM labs. Types mirror app/schemas/practice.py.
 // Labs, a lab's instructions at each Dreyfus level, and runs (Play, Extend, Stop, the Kali console).
 
-import { get, post } from "./client";
+import { API_BASE, get, normalizePath, post } from "./client";
 import type { PackChange, PackCredits, PackLevel } from "./learn";
 
 /** The student's own finished tries of a lab (null: none yet). */
@@ -128,6 +128,66 @@ export interface AnswerResult extends QuestionState {
   done: boolean;
 }
 
+/** One IDS signature the lab sensor saw during a run, and how often. */
+export interface ProfileAlert {
+  sid: number | null;
+  signature: string;
+  category: string;
+  severity: number | null;
+  count: number;
+  /** Seconds after the lab was ready. */
+  first_s: number | null;
+}
+
+/** What the lab sensor saw during a run (app/services/practice/solve_profile.py).
+ *  It describes how the lab was played. It is never part of the score. */
+export interface SolveDescriptors {
+  duration_s?: number;
+  first_packet_s?: number | null;
+  bytes_on_wire?: number;
+  packets?: number;
+  flow_count?: number;
+  flows_answered?: number;
+  ports_touched?: number;
+  ports_sample?: number[];
+  protocols?: string[];
+  alert_count?: number;
+  alert_signatures?: number;
+  first_alert_s?: number | null;
+  rules_loaded?: number;
+  answers_right?: number;
+  attempts?: number;
+  hints_used?: number;
+  first_right_answer_s?: number | null;
+}
+
+export interface SolveProfile {
+  state: "waiting" | "done" | "no_sensor" | "error";
+  note: string;
+  descriptors: SolveDescriptors;
+  alerts: ProfileAlert[];
+  has_capture: boolean;
+  capture_bytes: number | null;
+  capture_truncated: boolean;
+  computed_at: string | null;
+  /** Teachers only: a right answer with no traffic between the attacker and any target. */
+  contradiction?: boolean;
+}
+
+/** Download a run's capture with the session cookie and save it as a file. */
+async function downloadRunCapture(path: string, fileName: string): Promise<void> {
+  const res = await fetch(`${API_BASE}${normalizePath(path)}`, { credentials: "include" });
+  if (!res.ok) throw new Error(res.status === 404 ? "The capture is gone (they are kept 7 days)." : `Could not download the capture (${res.status})`);
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
 export const RUN_ACTIVE: RunState[] = ["queued", "starting", "running", "stopping"];
 
 export const practiceApi = {
@@ -140,6 +200,14 @@ export const practiceApi = {
   getMyPracticeRuns: (labId: string) => get<PracticeRun[]>(`/api/practice/labs/${labId}/my-runs`),
   getCurrentPracticeRun: () => get<PracticeRun | null>("/api/practice/runs/current"),
   getPracticeRun: (runId: string) => get<PracticeRun>(`/api/practice/runs/${runId}`),
+  /** What the lab sensor saw during the student's own run (null until it is over). */
+  getPracticeRunProfile: (runId: string) => get<SolveProfile | null>(`/api/practice/runs/${runId}/profile`),
+  downloadPracticeRunCapture: (runId: string, fileName: string) =>
+    downloadRunCapture(`/api/practice/runs/${runId}/capture.pcap`, fileName),
+  /** Teachers: the same, with the contradiction flag. */
+  getLabRunProfile: (runId: string) => get<SolveProfile | null>(`/api/operations/labs/${runId}/profile`),
+  downloadLabRunCapture: (runId: string, fileName: string) =>
+    downloadRunCapture(`/api/operations/labs/${runId}/capture.pcap`, fileName),
   extendPracticeRun: (runId: string) => post<undefined, PracticeRun>(`/api/practice/runs/${runId}/extend`, undefined),
   stopPracticeRun: (runId: string) => post<undefined, PracticeRun>(`/api/practice/runs/${runId}/stop`, undefined),
   /** Check one answer (or flag). Unlimited tries; a right answer counts once. */

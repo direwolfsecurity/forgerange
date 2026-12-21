@@ -9,6 +9,8 @@
 #   3. builds every starting run and removes every stopping run, each in its
 #      own thread so one slow lab does not hold up the rest
 #   4. now and then, removes lab VMs that no run owns any more
+#   5. reads each finished run's solve profile from the lab sensor, and once a
+#      minute makes or checks each server's sensor (runtime/practice_profiles.py)
 #
 # Run exactly ONE worker. On start it treats any run left "starting" by a
 # previous worker as failed and removes what it had built.
@@ -36,6 +38,8 @@ from app.services.practice.runs import VERB_LAUNCHED, VERB_TERMINATED, record
 from runtime.practice_builder import (
     VM_NAME_PREFIX, LabBuild, PracticeBuilder, bridge_of_vmid,
 )
+from runtime import practice_profiles
+from runtime.practice_profiles import SENSOR_CHECK_S, ProfileKeeper
 
 LOG = logging.getLogger("practice_worker")
 
@@ -64,6 +68,8 @@ class PracticeWorker:
         now: Callable[[], datetime] = utcnow,
         threads: int = 6,
         template_sync_every_s: float | None = None,
+        profiles: ProfileKeeper | None = None,
+        sensor_check_every_s: float | None = None,
     ):
         self.session_factory = session_factory
         self.pve_factory = pve_factory
@@ -82,6 +88,12 @@ class PracticeWorker:
         self.template_sync_every_s = template_sync_every_s
         self.last_template_sync = 0.0
         self.template_sync_thread: threading.Thread | None = None
+        # Solve profiles and lab sensors (optional: a server without a sensor just gets "no sensor").
+        self.profiles = profiles or ProfileKeeper(session_factory=session_factory, pve_factory=pve_factory, now=now)
+        self.profiles_in_flight: dict[UUID, Future] = {}
+        self.sensor_check_every_s = sensor_check_every_s
+        self.last_sensor_check = 0.0
+        self.sensor_thread: threading.Thread | None = None
 
     # -- one pass ---------------------------------------------------------------
 
@@ -95,6 +107,56 @@ class PracticeWorker:
             self.last_reconcile = time.monotonic()
             self.reconcile_all()
         self.maybe_sync_templates()
+        self.read_profiles(wait=wait)
+        self.maybe_check_sensors()
+
+    # -- solve profiles -----------------------------------------------------------
+
+    def read_profiles(self, *, wait: bool = False) -> None:
+        """Read each finished run's profile from its lab sensor, one thread each."""
+        try:
+            due = self.profiles.due()
+        except Exception:  # noqa: BLE001 - e.g. the table is not there yet: labs keep working
+            LOG.exception("solve profiles: could not list the waiting ones")
+            return
+        with self.lock:
+            for profile_id in due:
+                if profile_id in self.profiles_in_flight:
+                    continue
+                self.profiles_in_flight[profile_id] = self.pool.submit(self._profile_job, profile_id)
+            futures = list(self.profiles_in_flight.values())
+        if wait:
+            for future in futures:
+                future.result()
+
+    def _profile_job(self, profile_id: UUID) -> None:
+        try:
+            self.profiles.process(profile_id)
+        except Exception:  # noqa: BLE001
+            LOG.exception("solve profile %s failed", profile_id)
+        finally:
+            with self.lock:
+                self.profiles_in_flight.pop(profile_id, None)
+
+    def maybe_check_sensors(self) -> None:
+        """Once a minute, in the background: make, start and check each server's lab sensor."""
+        if self.sensor_check_every_s is None:
+            return
+        if self.sensor_thread is not None and self.sensor_thread.is_alive():
+            return
+        if self.last_sensor_check and time.monotonic() - self.last_sensor_check < self.sensor_check_every_s:
+            return
+        self.last_sensor_check = time.monotonic()
+
+        def job() -> None:
+            try:
+                self.profiles.check_sensors()
+                self.profiles.prune_captures()
+            except Exception:  # noqa: BLE001
+                LOG.exception("lab sensor check failed")
+
+        self.sensor_thread = threading.Thread(target=job, name="lab-sensors", daemon=True)
+        self.sensor_thread.start()
 
     def maybe_sync_templates(self) -> None:
         """Start a template copy in the background when one is due. It can take
@@ -357,6 +419,8 @@ class PracticeWorker:
                        result={"duration": f"PT{max(seconds, 0)}S",
                                "score": {"raw": run.score, "max": total_points(run_tasks(db, run))}},
                        extra={"reason": run.stop_reason or "student"})
+                # The lab sensor's view of the run, read a little later (practice_profiles.SETTLE_S).
+                practice_profiles.queue(db, run, now)
             db.commit()
 
     # -- leftovers --------------------------------------------------------------
@@ -420,7 +484,8 @@ def main() -> None:
     from runtime.practice_templates import SYNC_EVERY_S
 
     worker = PracticeWorker(session_factory=SessionLocal, pve_factory=lambda node_id: ProxmoxClient(str(node_id)),
-                            template_sync_every_s=None if args.once else SYNC_EVERY_S)
+                            template_sync_every_s=None if args.once else SYNC_EVERY_S,
+                            sensor_check_every_s=None if args.once else SENSOR_CHECK_S)
     if args.once:
         worker.recover_on_start()
         worker.run_once(wait=True)
