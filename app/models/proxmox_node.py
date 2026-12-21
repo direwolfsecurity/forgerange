@@ -5,7 +5,7 @@ from typing import Optional
 import uuid
 
 from sqlalchemy import Boolean, Text, DateTime, Integer, text
-from sqlalchemy.dialects.postgresql import UUID, INET
+from sqlalchemy.dialects.postgresql import INET, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base
@@ -48,6 +48,9 @@ class ProxmoxNode(Base):
     practice_bridge_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("20"))
     practice_max_labs: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("7"))
     practice_max_starting: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("2"))
+    # The lab sensor's last "dw-sensor status" (migration 038). None: no sensor seen.
+    sensor_status: Mapped[Optional[dict]] = mapped_column(JSONB)
+    sensor_checked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, nullable=False

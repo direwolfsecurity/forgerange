@@ -32,7 +32,10 @@ TOKEN_ID = f"{PVE_USER}!{TOKEN_NAME}"
 BACKUP_STORAGE = "forgerange-pbs"
 BRIDGE_NOTE = "ForgeRange practice lab (private, no uplink)"
 # The templates build-templates.sh makes: VMID and name.
-TEMPLATES = {9001: "practice-kali", 9002: "practice-target"}
+# practice-sensor (the lab sensor, build-templates.sh --only sensor) is optional:
+# labs run without it, they just get no solve profile.
+TEMPLATES = {9001: "practice-kali", 9002: "practice-target", 9003: "practice-sensor"}
+OPTIONAL_TEMPLATES = {"practice-sensor"}
 
 BASE_PRIVS = [
     "VM.Allocate", "VM.Clone", "VM.Audit", "VM.Console", "VM.PowerMgmt",
@@ -303,6 +306,9 @@ class PracticeServerSetup:
                     self.say(f"{name}: already here")
                 continue
             if vmid not in backups:
+                if name in OPTIONAL_TEMPLATES:
+                    # Not built anywhere yet: nothing is wrong, so it is not reported as missing.
+                    continue
                 result.templates[vmid] = "missing"
                 self.say(f"{name}: not here and no backup of it yet. Set up a server that has it first "
                          "(with the backup server set), or run build-templates.sh on this one.")

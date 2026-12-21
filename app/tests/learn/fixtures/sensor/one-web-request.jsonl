@@ -1,0 +1,2 @@
+{"t":"flow","start":1797863193.888785,"end":1797863193.890339,"app":"http","state":"closed","pkts_out":6,"pkts_back":6,"bytes_out":519,"bytes_back":947,"src":"10.13.13.10","sport":34804,"dst":"10.13.13.50","dport":80,"proto":"TCP"}
+{"t":"alert","ts":1797863193.890076,"sid":1000002,"sig":"TEST HTTP GET","cat":"","sev":3,"src":"10.13.13.10","sport":34804,"dst":"10.13.13.50","dport":80,"proto":"TCP"}

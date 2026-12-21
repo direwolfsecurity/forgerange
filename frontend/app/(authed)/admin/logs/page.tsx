@@ -19,6 +19,7 @@ import { canManageInfrastructure } from "@/lib/capabilities/infrastructure";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { ProvisioningLog } from "../proxmox/_components/ProvisioningLog";
+import { SolveProfileCard } from "@/components/practice/SolveProfileCard";
 
 const HOURS = [
   { value: 1, label: "Last hour" },
@@ -282,17 +283,40 @@ export default function LogsPage() {
 }
 
 function LineRow({ line, long, inner }: { line: LogLine; long: boolean; inner?: boolean }) {
+  const [sensor, setSensor] = useState(false);
+  const seen = line.kind === "lab" && line.run_id && line.profile?.state === "done";
   return (
-    <tr className={cn("border-t align-top", inner && "bg-muted/20")}>
-      <td className={cn("px-3 py-2 whitespace-nowrap", inner && "pl-6")}>{when(line.at, long)}</td>
-      <td className="px-3 py-2">{KIND_LABEL[line.kind]}</td>
-      <td className="px-3 py-2">{line.what}</td>
-      <td className="px-3 py-2">{line.handle ?? "—"}</td>
-      <td className="px-3 py-2 whitespace-nowrap">
-        {line.server ?? "—"}
-        {line.where && <span className="text-muted-foreground"> · {line.where}</span>}
-      </td>
-      <td className={cn("px-3 py-2", line.ok ? "" : "font-mono text-xs break-all text-destructive")}>{line.detail}</td>
-    </tr>
+    <>
+      <tr className={cn("border-t align-top", inner && "bg-muted/20")}>
+        <td className={cn("px-3 py-2 whitespace-nowrap", inner && "pl-6")}>{when(line.at, long)}</td>
+        <td className="px-3 py-2">{KIND_LABEL[line.kind]}</td>
+        <td className="px-3 py-2">{line.what}</td>
+        <td className="px-3 py-2">{line.handle ?? "—"}</td>
+        <td className="px-3 py-2 whitespace-nowrap">
+          {line.server ?? "—"}
+          {line.where && <span className="text-muted-foreground"> · {line.where}</span>}
+        </td>
+        <td className={cn("px-3 py-2", line.ok ? "" : "font-mono text-xs break-all text-destructive")}>
+          {line.detail}
+          {seen && (
+            <button
+              type="button"
+              aria-expanded={sensor}
+              onClick={() => setSensor(!sensor)}
+              className="ml-2 text-xs underline underline-offset-2"
+            >
+              {sensor ? "Hide sensor" : "Sensor"}
+            </button>
+          )}
+        </td>
+      </tr>
+      {seen && sensor && (
+        <tr className="bg-muted/10">
+          <td colSpan={6} className="px-6 py-3">
+            <SolveProfileCard runId={line.run_id as string} fileName={`${line.handle ?? "run"}-${line.at.slice(0, 16).replace(/[-:T]/g, "")}.pcap`} teacher />
+          </td>
+        </tr>
+      )}
+    </>
   );
 }

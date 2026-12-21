@@ -3,7 +3,7 @@
 // Range > Running now and Range > Logs (app/routes/operations.py).
 
 import { API_BASE, get, post } from "./client";
-import type { PracticeConsoleTicket } from "./practice";
+import type { PracticeConsoleTicket, SolveProfile } from "./practice";
 
 export interface RunningServer {
   id: string;
@@ -79,6 +79,9 @@ export interface LogLine {
   /** Lab lines of labs that got going. */
   score?: number | null;
   total_points?: number | null;
+  /** Lab lines: the run, and what the lab sensor saw (null: nothing yet). */
+  run_id?: string;
+  profile?: SolveProfile | null;
 }
 
 export interface LogQuery {

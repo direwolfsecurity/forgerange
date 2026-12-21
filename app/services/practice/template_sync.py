@@ -31,7 +31,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol
 
-from app.services.practice.server_setup import BACKUP_STORAGE, POOL, TEMPLATES
+from app.services.practice.server_setup import BACKUP_STORAGE, OPTIONAL_TEMPLATES, POOL, TEMPLATES
 
 BACKUP_NOTE = "ForgeRange practice template "
 BASE_FIRST, BASE_LAST = 9001, 9099
@@ -221,6 +221,8 @@ class TemplateSync:
 
         backup = self.backup_of(name)
         if backup is None:
+            if not holders and name in OPTIONAL_TEMPLATES:
+                return            # an optional template nobody built: nothing to copy, nothing wrong
             if not holders:
                 self.report.problems.append(
                     f"{name}: no practice server has it and there is no backup. Build it on one server "
