@@ -298,6 +298,21 @@ item MITRE retires stays, marked.
 The server needs to reach `raw.githubusercontent.com`, `d3fend.mitre.org` and `cwe.mitre.org` for this. On the
 air gap, download the files on another computer (the page says which, per catalog) and use **Upload files**.
 
+### Economy (ClassCoin)
+
+Optional. The `classcoin` repo builds one small server per resource (ClassCoin, Electricity, Water ...). To connect
+them, build with `FORGERANGE="yes"` in `economy.conf`, then load the file it writes
+(`/root/classcoin-economy/forgerange.json` on the Proxmox host) under **Range > Economy servers**. From then on:
+
+- ForgeRange owns the player list and sends it to every resource a few seconds after a login is made, renamed or
+  removed. A player who is removed here stays on the resources, because they may own coins.
+- Players open a resource from **Play > Economy**, signed in, with no second password.
+- A player links a wallet on one resource, and ForgeRange copies the address to the others.
+- **Add a Pi** gives one line to run on that Pi.
+
+A handle on a resource has 2 to 20 letters, numbers, `_` or `-` and starts with a letter. The page names every
+player whose handle does not fit. This server's WHITECELL address must be in `ADMIN_IPS` in `economy.conf`.
+
 ## Single-org or multi-org
 
 ForgeRange is built for many organizations on one server (a hosted range, a datacenter). A classroom has one.

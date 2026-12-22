@@ -25,6 +25,7 @@ from app.db import get_db
 from app.models import Organization, RoleType, Team, TeamMember, User
 from app.schemas.roster import RosterIn, RosterOut, RosterRowOut, SetupCodeOut
 from app.services.team_equipment import is_platform_admin
+from app.services import economy
 from app.services.avatars import clear_avatar
 from app.models.school_class import ClassMember, SchoolClass
 from app.routes.classes import can_manage_class, enroll_team_players
@@ -199,6 +200,7 @@ def import_roster(
                 if owner is not None:
                     enroll_team_players(db, owner, [team.id])
         db.commit()
+        economy.sync_soon(db, org_id, getattr(user, "username", None) or "forgerange")
     return RosterOut(applied=apply, rows=out, teams_created=new_teams)
 
 

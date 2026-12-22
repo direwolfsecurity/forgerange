@@ -73,6 +73,11 @@ sudo systemctl restart forgerange-session-worker forgerange-reconciler
   `UPDATE forgerange.proxmox_nodes SET password_encrypted = '<token>' WHERE id = '<id>';`
   (owner role; the file maps node id to old token).
 
+## The economy's tokens
+
+The script re-encrypts Proxmox passwords only. After the old key is dropped, load `forgerange.json` again under
+**Range > Economy servers**. Until then that page says a saved token can't be read.
+
 ## If something fails
 
 - A node showing `decrypt_failed` means a service is running with a key list that
