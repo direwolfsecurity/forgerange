@@ -97,6 +97,10 @@ A participant starts a session with `POST /api/sessions/` (`play:access`), which
 
 `runtime/` separates planning from execution: `session_allocator.py` (pick node/IPs/bridge) → `deployment_plan.py` → `session_provisioner.py` (orchestrates `proxmox_client.py` clone, `zeek_provisioner.py` sensor, `traffic_mirror.py` port mirroring). DB access goes through `runtime/repositories/*` and `runtime/uow.py` (unit of work), kept separate from the `app/` SQLAlchemy models. VMs progress through explicit allocation states (planned → cloning → configured → starting → running / error). Provisioning is driven by JSON in `config/` via `config_loader.py`.
 
+### Economy (ClassCoin)
+
+`app/services/economy.py` + `app/routes/economy.py` (migration 039) talk to the resource servers of the `classcoin` repo (its `docs/module_api.md` is the contract). ForgeRange owns the roster: any code that makes, renames or removes a player login must call `economy.sync_soon(db, org_id, by)` after its commit. A player's wallet address is learned from whichever server changed it since the last send (`seen_addresses`), then copied to the rest. Tokens stay on the server, Fernet-encrypted.
+
 ### Models
 
 SQLAlchemy 2.0, all tables under `schema="forgerange"`, UUID PKs. Every model must be imported in `app/models/__init__.py` (order matters — Target before Event, etc.) so relationships resolve on the shared `Base` registry. Models are one-file-per-entity under `app/models/` (hand-written, conform to the DB — see the Database section). Secrets (Proxmox passwords) are Fernet-encrypted via helpers in `security.py`; `FORGERANGE_FERNET_KEY` must be set or the app refuses to boot.

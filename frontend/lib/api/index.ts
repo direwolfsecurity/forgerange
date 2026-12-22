@@ -18,6 +18,7 @@ import { practiceApi } from "./practice";
 import { pathsApi } from "./paths";
 import { checkerApi } from "./checker";
 import { defenseApi } from "./defense";
+import { economyApi } from "./economy";
 import { greyctlApi } from "./greyctl";
 import { practiceServersApi } from "./practiceServers";
 import { coreBuildsApi } from "./coreBuilds";
@@ -45,6 +46,7 @@ export const api = {
   ...authApi,
   ...checkerApi,
   ...defenseApi,
+  ...economyApi,
   ...greyctlApi,
   ...orgsApi,
   ...teamsApi,

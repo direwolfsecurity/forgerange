@@ -81,6 +81,8 @@ export type ScopeContext = {
   liveEvent?: LiveEventRef;
   // True in a multi-org install (Organizations shows only then).
   multiOrg?: boolean;
+  // True when this organization has a ClassCoin economy (Play > Economy).
+  hasEconomy?: boolean;
 };
 
 export type NavGroup = {
@@ -155,6 +157,8 @@ const ALL_NAV_ITEMS: NavItem[] = [
     scope: "self", requiredCapabilities: [], route: () => "/practice" },
   { id: "play.myTeam", label: "My team", icon: "users", group: "play", placement: "sidebar", order: 5,
     scope: "self", requiredCapabilities: [], route: () => "/team" },
+  { id: "play.economy", label: "Economy", icon: "coins", group: "play", placement: "sidebar", order: 6,
+    scope: "self", requiredCapabilities: [], visibleWhen: (ctx) => Boolean(ctx.hasEconomy), route: () => "/economy" },
 
   /* ---------------- COMPETITION MODE (a player in a live event) ---------------- */
   { id: "live.event", label: "Event", icon: "swords", group: "play", placement: "sidebar", order: 1,
@@ -199,6 +203,8 @@ const ALL_NAV_ITEMS: NavItem[] = [
     scope: "self", requiredCapabilities: ["platform:admin"], route: () => "/admin/proxmox" },
   { id: "range.running", label: "Running now", icon: "play", group: "range", placement: "sidebar", order: 8,
     scope: "self", requiredCapabilities: [], anyCapabilities: RANGE, route: () => "/admin/running" },
+  { id: "range.economy", label: "Economy servers", icon: "pickaxe", group: "range", placement: "sidebar", order: 9,
+    scope: "self", requiredCapabilities: [], anyCapabilities: RANGE, route: () => "/admin/range/economy" },
 
   /* ---------------- ADMIN (admin) ---------------- */
   { id: "admin.orgs", label: "Organizations", icon: "building", group: "admin", placement: "sidebar", order: 1,

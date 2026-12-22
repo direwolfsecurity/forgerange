@@ -89,6 +89,7 @@ from .defense import (  # noqa: F401
 from .practice import LearningStatement, PracticeBackupServer, PracticeRun  # noqa: F401
 from .solve_profile import SolveProfile  # noqa: F401
 from .admin_event import AdminEvent  # noqa: F401
+from .economy import EconomyResource  # noqa: F401
 
 
 

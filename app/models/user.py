@@ -62,6 +62,9 @@ class User(Base):
     # File name of the player's picture in uploads/avatars/ (migration 017).
     avatar_image: Mapped[Optional[str]] = mapped_column(Text)
 
+    # The player's ClassCoin wallet, the same on every resource (migration 039).
+    wallet_address: Mapped[Optional[str]] = mapped_column(Text)
+
     @property
     def avatar_url(self) -> Optional[str]:
         return f"/uploads/avatars/{self.avatar_image}" if self.avatar_image else None

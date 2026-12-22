@@ -140,6 +140,20 @@ export default function AuthedLayout({
       .catch(() => undefined);
   }, [me]);
 
+  // Play > Economy shows only when the class has one.
+  const [hasEconomy, setHasEconomy] = useState(false);
+  useEffect(() => {
+    if (!me || me.must_change_password) return;
+    const load = () => {
+      api.myEconomy()
+        .then((e) => setHasEconomy((e?.resources.length ?? 0) > 0))
+        .catch(() => undefined);
+    };
+    load();
+    window.addEventListener("forgerange:economy-changed", load);
+    return () => window.removeEventListener("forgerange:economy-changed", load);
+  }, [me]);
+
   // Two live events at once: the newest one drives the menu; the event page
   // offers the others.
   const live = liveEvents[0];
@@ -160,11 +174,12 @@ export default function AuthedLayout({
     return {
       orgId: me.org_id,
       multiOrg,
+      hasEconomy,
       liveEvent: live
         ? { eventId: live.event_id, teamId: live.team_id ?? "", eventName: live.event_name }
         : undefined,
     };
-  }, [me, multiOrg, live]);
+  }, [me, multiOrg, hasEconomy, live]);
 
   // ------------------------------------------------------------------
   // Render States

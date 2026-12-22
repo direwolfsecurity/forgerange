@@ -17,6 +17,7 @@ from app.core.policies import (
     assert_org_context_or_platform_admin,
 )
 from app.models import User, Organization, RoleType, TeamMember
+from app.services import economy
 from app.schemas.users import (
     UserCreate,
     UserOut,
@@ -152,6 +153,7 @@ def create_user(
     db.add(new_user)
     db.commit()
     db.refresh(new_user)
+    economy.sync_soon(db, new_user.org_id, getattr(user, "username", None) or "forgerange")
     return new_user
 
 
@@ -220,6 +222,7 @@ def update_user(
 
     db.commit()
     db.refresh(target)
+    economy.sync_soon(db, target.org_id, getattr(user, "username", None) or "forgerange")
     return target
 
 
@@ -272,6 +275,8 @@ def delete_user(
         if target.role == RoleType.admin:
             raise HTTPException(status_code=403, detail="Not enough permissions")
 
+    org_id = target.org_id
     db.delete(target)
     db.commit()
+    economy.sync_soon(db, org_id, getattr(user, "username", None) or "forgerange")
     return None
