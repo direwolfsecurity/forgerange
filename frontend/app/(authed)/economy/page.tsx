@@ -85,8 +85,8 @@ export default function EconomyPage() {
           </div>
           <p className="text-sm text-comp-text-dim">
             {data.wallet_linked
-              ? "Your wallet is linked. It works on every resource."
-              : "Link your wallet on one resource. After about a minute it works on all of them."}
+              ? "Your wallet is linked on every resource. To collect on a new one, or on another computer, press Load my wallet file there."
+              : "Open one resource and press Make my wallet. After about a minute, open the others and press Load my wallet file."}
           </p>
         </>
       )}
