@@ -135,6 +135,13 @@ export function SolveProfileCard({
           asking about.
         </p>
       )}
+      {d.copied === false && (
+        <p className="rounded-sm border border-comp-line px-2 py-1 text-sm text-comp-text-dim" role="note">
+          This practice server was not copying lab traffic to its sensor, so the numbers below only show background
+          noise, not how the lab was played.
+          {teacher ? " On that server: bash sensor-host.sh --go (range repo, practice-proxmox folder)." : ""}
+        </p>
+      )}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Stat label="First packet to a target" value={at(d.first_packet_s)} sub={`of ${at(d.duration_s)} played`} />
         <Stat label="Traffic" value={size(d.bytes_on_wire ?? 0)} sub={`${(d.packets ?? 0).toLocaleString()} packets`} />

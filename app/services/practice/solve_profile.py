@@ -70,6 +70,7 @@ def summarize(
     window_end: float,
     answers: dict | None = None,
     rules: int = 0,
+    copied: bool = True,
 ) -> dict[str, Any]:
     """The solve profile: {"descriptors": {...}, "alerts": [...], "contradiction": bool}."""
     attackers, targets = set(attackers), set(targets)
@@ -119,9 +120,12 @@ def summarize(
         "alert_signatures": len(by_sig),
         "first_alert_s": _seconds_after(window_start, first_alert),
         "rules_loaded": rules,
+        # False when the host was not copying lab traffic to the sensor: then the
+        # sensor saw only broadcasts, and "no traffic" means "can't tell".
+        "copied": copied,
         **facts,
     }
-    contradiction = facts["answers_right"] > 0 and len(lab_flows) == 0
+    contradiction = copied and facts["answers_right"] > 0 and len(lab_flows) == 0
     return {"descriptors": descriptors, "alerts": top_alerts, "contradiction": contradiction}
 
 

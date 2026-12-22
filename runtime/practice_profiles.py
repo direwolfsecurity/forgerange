@@ -31,7 +31,7 @@ from app.models.solve_profile import PRACTICE_RUN, SolveProfile
 from app.services.practice.lab import LEVEL_NAMES, lab_addresses
 from app.services.practice.solve_profile import summarize, xapi_result
 from runtime.practice_sensor import (
-    SENSOR_VMID, SensorReader, ensure_sensor, sensor_iface,
+    SENSOR_VMID, SensorReader, ensure_sensor, mirror_on, sensor_iface,
 )
 
 LOG = logging.getLogger("practice_profiles")
@@ -128,9 +128,11 @@ class ProfileKeeper:
             pve = self.pve_factory(node_id)
             host = pve.discover_node_hostname()
             vms = pve.list_vms(node_hostname=host)
-            if not any(int(vm["vmid"]) == SENSOR_VMID and not vm.get("template") for vm in vms):
+            sensor_vm = next((vm for vm in vms if int(vm["vmid"]) == SENSOR_VMID and not vm.get("template")), None)
+            if sensor_vm is None:
                 self._finish(profile_id, state="no_sensor")
                 return
+            copied = mirror_on(sensor_vm)
             reader = self.reader_factory(pve, host)
             status = reader.status()
             # The sensor keeps its own clock: correct for any drift.
@@ -149,7 +151,8 @@ class ProfileKeeper:
                 if isinstance(event.get(key), (int, float)):
                     event[key] = event[key] - offset
         profile_data = summarize(events, attackers=attackers, targets=targets, window_start=start,
-                                 window_end=end, answers=answers, rules=int(status.get("rules") or 0))
+                                 window_end=end, answers=answers, rules=int(status.get("rules") or 0),
+                                 copied=copied)
         path = self._save_capture(name, capture)
         self._finish(profile_id, state="done", data=profile_data, capture_path=path,
                      capture_bytes=len(capture) if path else None,

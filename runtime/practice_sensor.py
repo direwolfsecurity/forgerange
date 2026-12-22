@@ -29,6 +29,9 @@ from runtime.guest_agent import GuestExecutor
 SENSOR_TEMPLATE = "practice-sensor"
 SENSOR_VMID = 8999
 SENSOR_NAME = "practice-sensor-live"
+# The host's copier (range sensor-host.sh, direwolf-lab-mirror) tags the sensor VM
+# with this while it copies lab traffic to it. No tag: the sensor sees only broadcasts.
+MIRROR_TAG = "dw-mirror"
 SENSOR_BIN = "/usr/local/bin/dw-sensor"
 MAC_PREFIX = "02:44:57:53"
 MAX_CARDS = 32               # Proxmox allows net0 .. net31
@@ -147,3 +150,9 @@ class SensorReader:
 
     def clean(self, name: str) -> None:
         self._run("clean", name)
+
+
+def mirror_on(vm: dict) -> bool:
+    """True when the sensor VM (a row of the Proxmox VM list) carries the copier's tag."""
+    tags = str(vm.get("tags") or "").replace(",", ";").replace(" ", ";")
+    return MIRROR_TAG in [t for t in tags.split(";") if t]

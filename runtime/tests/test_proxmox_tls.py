@@ -288,3 +288,15 @@ def test_config_changes_wait_for_their_proxmox_task():
     client._post = lambda path, data=None: None     # older answer: no task
     client.set_vm_cloudinit_ipconfig(110020, ip_address="10.13.13.10", prefix=24, node_hostname="pve", wait_after_s=0)
     assert waited == ["UPID:pve:0001:task"]
+
+
+def test_cloudinit_ipconfig_can_set_the_dns_server():
+    client = ProxmoxClient.__new__(ProxmoxClient)
+    sent = []
+    client.update_vm_config = lambda vmid, **kw: sent.append(kw)
+    client.set_vm_cloudinit_ipconfig(110020, ip_address="10.13.13.10", prefix=24, node_hostname="pve",
+                                     wait_after_s=0, nameserver="127.0.0.1", searchdomain="lab")
+    assert sent[0]["ipconfig0"] == "ip=10.13.13.10/24"
+    assert sent[0]["nameserver"] == "127.0.0.1" and sent[0]["searchdomain"] == "lab"
+    client.set_vm_cloudinit_ipconfig(110020, ip_address="10.13.13.10", prefix=24, node_hostname="pve", wait_after_s=0)
+    assert "nameserver" not in sent[1]

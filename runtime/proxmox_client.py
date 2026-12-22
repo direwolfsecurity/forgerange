@@ -952,19 +952,28 @@ class ProxmoxClient:
         slot: str = "ipconfig0",
         node_hostname: Optional[str] = None,
         wait_after_s: float = 0.5,
+        nameserver: Optional[str] = None,
+        searchdomain: Optional[str] = None,
     ) -> None:
         """
         Set Proxmox cloud-init IP config.
+
+        Without a nameserver, Proxmox gives the VM the host's own DNS servers.
         """
         value = f"ip={ip_address}/{prefix}"
         if gateway:
             value = f"{value},gw={gateway}"
 
+        settings = {slot: value}
+        if nameserver:
+            settings["nameserver"] = nameserver
+        if searchdomain:
+            settings["searchdomain"] = searchdomain
         self.update_vm_config(
             vmid,
             node_hostname=node_hostname,
             wait_after_s=wait_after_s,
-            **{slot: value},
+            **settings,
         )
 
     def set_vm_cloudinit_dhcp(
