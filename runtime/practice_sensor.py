@@ -127,18 +127,22 @@ class SensorReader:
     def events(self, iface: str, since: float, until: float, name: str) -> tuple[list[dict], dict]:
         manifest = self._run("events", "--iface", iface, "--since", f"{since:.3f}", "--until", f"{until:.3f}",
                              "--out", name)
+        # The sensor cuts its output into parts by size, so a line can run from
+        # one part into the next. Join the parts first, then split the lines.
+        text = "".join(self._parts(manifest))
         events = []
-        for text in self._parts(manifest):
-            for line in text.splitlines():
-                if line.strip():
-                    events.append(json.loads(line))
+        for line in text.split("\n"):
+            if line.strip():
+                events.append(json.loads(line))
         return events, manifest
 
     def capture(self, iface: str, since: float, until: float, name: str,
                 max_mb: int = CAPTURE_MAX_MB) -> tuple[bytes, dict]:
         manifest = self._run("capture", "--iface", iface, "--since", f"{since:.3f}", "--until", f"{until:.3f}",
                              "--out", name, "--max-mb", str(max_mb))
-        data = b"".join(base64.b64decode(text) for text in self._parts(manifest))
+        # Same here: the parts are one base64 text cut by size, not by 4-character
+        # groups, so decode them together.
+        data = base64.b64decode("".join(self._parts(manifest)))
         return data, manifest
 
     def clean(self, name: str) -> None:
