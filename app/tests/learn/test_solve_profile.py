@@ -110,3 +110,20 @@ def test_xapi_result_uses_the_forgerange_profile_names():
     assert ext["https://forgerange.com/xapi/extensions/flow_count"] == 1
     assert ext["https://forgerange.com/xapi/extensions/contradiction"] is False
     assert ext["https://forgerange.com/xapi/extensions/alert_sids"] == [1000002]
+
+
+def test_a_waiting_profile_says_when_it_will_be_ready():
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+
+    from app.services.practice.solve_profile import READY_AFTER_S, profile_view
+
+    end = datetime(2026, 12, 22, 19, 5, tzinfo=timezone.utc)
+    p = SimpleNamespace(state="waiting", window_end=end, descriptors={}, alerts=[], capture_path=None,
+                        capture_bytes=None, capture_truncated=False, computed_at=None,
+                        contradiction=False, error=None)
+    view = profile_view(p, for_teacher=False)
+    assert view["ready_after"] == end + timedelta(seconds=READY_AFTER_S)
+    assert "contradiction" not in view
+    p.state = "done"
+    assert profile_view(p, for_teacher=False)["ready_after"] is None

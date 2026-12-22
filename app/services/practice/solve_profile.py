@@ -20,7 +20,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Iterable
 
 PROFILE_VERSION = 1
@@ -140,8 +140,12 @@ def xapi_result(profile: dict) -> dict:
 
 # -- what people see ---------------------------------------------------------------
 
+# The worker reads the sensor 90 s after a run ends (runtime/practice_profiles.py
+# SETTLE_S) and checks every few seconds, so the page can promise this much.
+READY_AFTER_S = 100
+
 STATE_WORDS = {
-    "waiting": "The sensor's view of this run comes about two minutes after it ends.",
+    "waiting": "The sensor's report on this run is on its way. It is ready about two minutes after the lab ends.",
     "no_sensor": "This practice server has no lab sensor, so there is no traffic view for this run.",
     "error": "The lab sensor could not be read for this run.",
     "done": "",
@@ -160,7 +164,10 @@ def profile_view(profile: Any, *, for_teacher: bool) -> dict[str, Any]:
         "capture_bytes": profile.capture_bytes if profile.capture_path else None,
         "capture_truncated": bool(profile.capture_truncated),
         "computed_at": profile.computed_at,
+        "ready_after": None,
     }
+    if profile.state == "waiting" and profile.window_end is not None:
+        out["ready_after"] = profile.window_end + timedelta(seconds=READY_AFTER_S)
     if for_teacher:
         out["contradiction"] = bool(profile.contradiction)
         out["error"] = profile.error
