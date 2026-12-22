@@ -7,7 +7,7 @@
 // answer with no traffic between the attacker and any target.
 
 import { useEffect, useState } from "react";
-import { Activity, Download, ShieldAlert } from "lucide-react";
+import { Activity, Download, Radar, ShieldAlert } from "lucide-react";
 
 import { api } from "@/lib/api";
 import type { SolveProfile } from "@/lib/api/practice";
@@ -36,6 +36,38 @@ function Stat({ label, value, sub }: { label: string; value: string; sub?: strin
   );
 }
 
+// Shown while the sensor's report is on its way: a box that stands out, with a
+// countdown, so nobody thinks the lab is missing its report.
+function Waiting({ note, readyAfter }: { note: string; readyAfter?: string | null }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, []);
+  let left: string | null = null;
+  if (readyAfter) {
+    const s = Math.round((new Date(readyAfter).getTime() - now) / 1000);
+    left = s > 0 ? `Ready in about ${at(s)}` : "Almost ready";
+  }
+  return (
+    <div
+      className="flex items-start gap-2 rounded-sm border border-comp-telemetry/60 bg-comp-telemetry/10 px-3 py-2"
+      role="status"
+      aria-live="polite"
+    >
+      <Radar className="mt-0.5 h-5 w-5 shrink-0 animate-pulse text-comp-telemetry" aria-hidden />
+      <div className="space-y-0.5">
+        <div className="text-sm font-semibold">
+          Sensor report coming{left ? ` · ${left}` : ""}
+        </div>
+        <div className="text-xs text-comp-text-dim">
+          {note} This page shows it when it arrives, no refresh needed.
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function SolveProfileCard({
   runId,
   fileName,
@@ -58,8 +90,8 @@ export function SolveProfileCard({
         const p = teacher ? await api.getLabRunProfile(runId) : await api.getPracticeRunProfile(runId);
         if (!live) return;
         setProfile(p);
-        // The sensor's view comes about two minutes after the run ends: look again for a while.
-        if ((p === null || p.state === "waiting") && reads < 20) timer = window.setTimeout(read, 15000);
+        // The sensor's view comes about two minutes after the run ends: look again for up to 10 minutes.
+        if ((p === null || p.state === "waiting") && reads < 40) timer = window.setTimeout(read, 15000);
       } catch {
         if (live) setProfile(null);
       }
@@ -84,6 +116,7 @@ export function SolveProfileCard({
   if (profile === undefined || profile === null) return null;
   if (profile.state !== "done") {
     if (profile.state === "no_sensor" && !teacher) return null;
+    if (profile.state === "waiting") return <Waiting note={profile.note} readyAfter={profile.ready_after} />;
     return <p className="text-xs text-comp-text-faint">{profile.note}</p>;
   }
 

@@ -170,6 +170,8 @@ export interface SolveProfile {
   capture_bytes: number | null;
   capture_truncated: boolean;
   computed_at: string | null;
+  /** While waiting: about when the report will be ready (ISO time). */
+  ready_after?: string | null;
   /** Teachers only: a right answer with no traffic between the attacker and any target. */
   contradiction?: boolean;
 }
