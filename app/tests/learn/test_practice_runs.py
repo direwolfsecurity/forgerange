@@ -56,8 +56,10 @@ class FakePve:
     def set_vm_net_bridge(self, vmid, *, bridge_name, node_hostname=None, wait_after_s=0.5, **_):
         self.config[vmid]["net0"] = bridge_name
 
-    def set_vm_cloudinit_ipconfig(self, vmid, *, ip_address, prefix, node_hostname=None, wait_after_s=0.5, **_):
+    def set_vm_cloudinit_ipconfig(self, vmid, *, ip_address, prefix, node_hostname=None, wait_after_s=0.5,
+                                  nameserver=None, **_):
         self.config[vmid]["ipconfig0"] = f"ip={ip_address}/{prefix}"
+        self.config[vmid]["nameserver"] = nameserver
 
     def start_vm(self, vmid, *, node_hostname=None, wait=False, timeout_s=120):
         if self.fail_on == "start":
@@ -216,8 +218,10 @@ def test_the_whole_run(client, db, world):
     clones = [c for c in pve.calls if c[0] == "clone"]
     assert clones == [("clone", 9001, kali, "pr-1001-kali", False, "practice"),
                       ("clone", 9002, target, "pr-1001-target", False, "practice")]
-    assert pve.config[kali] == {"net0": "vmbr1001", "ipconfig0": "ip=10.13.13.10/24"}
-    assert pve.config[target] == {"net0": "vmbr1001", "ipconfig0": "ip=10.13.13.50/24"}
+    assert pve.config[kali] == {"net0": "vmbr1001", "ipconfig0": "ip=10.13.13.10/24",
+                                "nameserver": "127.0.0.1"}  # no host DNS in a closed lab
+    assert pve.config[target] == {"net0": "vmbr1001", "ipconfig0": "ip=10.13.13.50/24",
+                                  "nameserver": "127.0.0.1"}
     assert pve.vms[kali]["status"] == pve.vms[target]["status"] == "running"
 
     # Setup ran on the target only: bob made, his password set through a file, the run's flag written.

@@ -26,6 +26,11 @@ from runtime.guest_agent import GuestExecutor
 VMID_BASE = 100_000
 VM_NAME_PREFIX = "pr-"
 PREFIX_LENGTH = 24
+# A lab has no way out, so it has no DNS server either. Left empty, Proxmox would
+# hand each VM the host's servers (1.1.1.1 ...): the VMs then keep asking for an
+# address they can never reach, and nmap waits on every name lookup.
+LAB_NAMESERVER = "127.0.0.1"
+LAB_SEARCHDOMAIN = "lab"
 PASSWORD_FILE = "/root/.forgerange-pw"
 
 # Slow disks: a linked clone is quick, but first boot of three VMs at once on
@@ -125,6 +130,7 @@ class PracticeBuilder:
             self.pve.set_vm_cloudinit_ipconfig(
                 vmid, ip_address=addresses[f"{machine['id']}_ip"], prefix=PREFIX_LENGTH,
                 node_hostname=self.node, wait_after_s=0,
+                nameserver=LAB_NAMESERVER, searchdomain=LAB_SEARCHDOMAIN,
             )
 
         for machine in lab.machines:

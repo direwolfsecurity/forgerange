@@ -159,6 +159,8 @@ export interface SolveDescriptors {
   attempts?: number;
   hints_used?: number;
   first_right_answer_s?: number | null;
+  /** False when the server was not copying lab traffic to the sensor (only broadcasts seen). */
+  copied?: boolean;
 }
 
 export interface SolveProfile {

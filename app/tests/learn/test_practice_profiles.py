@@ -85,7 +85,7 @@ class SensorPve(FakePve):
         super().__init__(**kw)
         if with_sensor:
             self.vms[SENSOR_VMID] = {"vmid": SENSOR_VMID, "name": "practice-sensor-live", "template": 0,
-                                     "status": "running"}
+                                     "status": "running", "tags": "dw-mirror"}
 
     def update_vm_config(self, vmid, *, node_hostname=None, wait_after_s=0.0, **kwargs):
         self.config.setdefault(vmid, {}).update(kwargs)
@@ -115,7 +115,7 @@ def lab_world(db, auth_as, tmp_path):
                            reader_factory=reader_for, captures=str(tmp_path / "captures"))
     worker = PracticeWorker(session_factory=Shared(db), pve_factory=pve_for, now=clock, threads=1, profiles=keeper)
     return {"org": org, "student": student, "clock": clock, "worker": worker, "sensors": sensors,
-            "state": state, "tmp": tmp_path}
+            "state": state, "tmp": tmp_path, "pves": pves}
 
 
 def play_and_stop(client, db, w, pack, minutes=20, answers=None):
@@ -321,3 +321,23 @@ def test_card_macs_match_dw_sensor():
     # dw-sensor turns 02:44:57:53:HH:LL back into lab<HHLL as a number>.
     assert sensor_mac(1003) == "02:44:57:53:03:EB" and int("03EB", 16) == 1003
     assert list(card_settings(["vmbr1001", "vmbr1020"])) == ["net0", "net1"]
+
+
+
+def test_a_server_that_is_not_copying_says_so_instead_of_flagging(client, db, lab_world):
+    """pve6, 2026-12-22: a sensor with no copier saw only broadcasts. The report must
+    say the server was not copying, and must not call a right answer suspicious."""
+    w = lab_world
+    w["state"]["events"] = {}
+    make_node(db)
+    pack = make_lab(db)
+    right = {"questions": {"q": {"correct": True, "tries": 1, "points": 5, "at": T0.isoformat()}}, "hints": {}}
+    run = play_and_stop(client, db, w, pack, answers=right)
+    for pve in w["pves"].values():
+        pve.vms[SENSOR_VMID]["tags"] = "lab"
+    w["clock"].now = w["clock"].now + timedelta(seconds=SETTLE_S + 1)
+    w["worker"].run_once(wait=True)
+    profile = profile_row(db, run)
+    assert profile.state == "done"
+    assert profile.descriptors["copied"] is False
+    assert profile.contradiction is False
