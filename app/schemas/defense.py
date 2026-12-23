@@ -421,6 +421,7 @@ class IncidentOut(BaseModel):
     max_points: float
     feedback: str = ""
     finding_id: Optional[UUID] = None    # white cell only
+    alert_id: Optional[UUID] = None      # white cell only: the range sensor alert it matches
 
 
 # ------------------------------------------------------------ event history (migration 037)

@@ -251,6 +251,7 @@ export interface Incident {
   max_points: number;
   feedback: string;
   finding_id: string | null;
+  alert_id?: string | null;   // white cell only: the range sensor alert it matches
 }
 
 export interface DefenseSettings {

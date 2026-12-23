@@ -26,6 +26,7 @@ import { RedPanel } from "@/components/defense/RedPanel";
 import { SidesPanel } from "@/components/defense/SidesPanel";
 import { InjectsPanel } from "@/components/defense/InjectsPanel";
 import { IncidentsPanel } from "@/components/defense/IncidentsPanel";
+import { TimelinePanel } from "@/components/defense/TimelinePanel";
 
 const EVERY_MS = 15_000;
 
@@ -661,6 +662,18 @@ export default function DefenseControlPage() {
           </PanelBody>
         </Panel>
       </div>
+
+      {/* 10. Timeline */}
+      {defense.state !== "setup" && (
+        <div className="space-y-3">
+          <SectionHead label="10. Timeline" />
+          <Panel>
+            <PanelBody>
+              <TimelinePanel eventId={defense.event_id} live={defense.state === "running"} />
+            </PanelBody>
+          </Panel>
+        </div>
+      )}
     </div>
   );
 }

@@ -9,7 +9,7 @@ from decimal import Decimal
 from typing import Optional
 import uuid
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, Numeric, Text, text
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, Numeric, Text, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -62,6 +62,11 @@ class EventDefense(Base):
     red_cap_percent: Mapped[Optional[Decimal]] = mapped_column(Numeric(6, 2), server_default=text("50"))
     floor_at_zero: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
     paused_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    # The range sensor (migration 041): how far its alerts have been copied
+    # (the sensor's clock), when ForgeRange last asked, and the last problem.
+    sensor_pulled_until: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    sensor_pulled_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    sensor_error: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
 
 
 class EventRoundResult(Base):
@@ -287,7 +292,41 @@ class EventIncidentReport(Base):
     finding_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True), ForeignKey("forgerange.event_red_findings.id", ondelete="SET NULL")
     )
+    # The range sensor alert the white cell matched the report to (migration 041).
+    alert_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("forgerange.event_sensor_alerts.id", ondelete="SET NULL")
+    )
     scored_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+
+
+class EventSensorAlert(Base):
+    """One range sensor IDS alert to or from a team's seat network during an event
+    (migration 041). Shown on the timeline; never gives or takes points."""
+
+    __tablename__ = "event_sensor_alerts"
+    __table_args__ = {"schema": "forgerange"}
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    event_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("forgerange.events.id", ondelete="CASCADE"), nullable=False
+    )
+    team_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("forgerange.teams.id", ondelete="SET NULL")
+    )
+    team_name: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    sid: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("0"))
+    signature: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
+    category: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
+    severity: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("3"))
+    src: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
+    sport: Mapped[Optional[int]] = mapped_column(Integer)
+    dst: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
+    dport: Mapped[Optional[int]] = mapped_column(Integer)
+    proto: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
+    key: Mapped[str] = mapped_column(Text, nullable=False)
 
 
 class EventFinalTeam(Base):

@@ -84,7 +84,7 @@ from .learn import ContentPack, ContentPackFramework, LearnAttempt, LearnSource 
 from .path import ContentPath, PathSignoff, PathTaskTick, PathTeamState  # noqa: F401
 from .defense import (  # noqa: F401
     EventAdjustment, EventBeaconPing, EventDefense, EventIncidentReport, EventInject, EventInjectAnswer,
-    EventFinalMember, EventFinalTeam, EventRedAgent, EventRedFinding, EventRoundResult,
+    EventFinalMember, EventFinalTeam, EventRedAgent, EventRedFinding, EventRoundResult, EventSensorAlert,
 )
 from .objective import EventObjective, EventObjectiveFlag, EventSubmission  # noqa: F401
 from .practice import LearningStatement, PracticeBackupServer, PracticeRun  # noqa: F401

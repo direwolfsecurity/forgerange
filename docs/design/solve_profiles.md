@@ -42,3 +42,21 @@ extensions, for the research feed.
 - `app/tests/learn/test_practice_profiles.py`: the worker end to end with a fake
   sensor (two runs on one box, clock drift, no sensor, retries, 7-day prune,
   student vs teacher views).
+
+## Defense events: the range sensor and the timeline (migration 041)
+
+The range sensor (range repo `assets/white/range-sensor`) watches a SPAN copy of
+the core's edge uplinks, so it sees everything between the team seats and the
+rest of the range, never inside a team. ForgeRange copies the alerts to or from
+each blue team's seat networks into `event_sensor_alerts` (lazily, when the
+timeline is opened, at most once a minute; `event_defense.sensor_pulled_until`
+remembers how far). A seat network two teams share belongs to neither.
+
+`GET /api/events/{id}/defense/timeline?team_id=` puts on one line: service
+changes between rounds (not every round), red hits, red beacons, IDS alerts
+(the same rule between the same two addresses within 5 minutes is one line)
+and incident reports. The white cell sees any team, live; a team sees its own
+after the end. The white cell can match a report to an alert
+(`PUT .../incidents/{id}/alert`), its proof. Alerts never give or take points.
+
+Tests: `app/tests/defense/test_timeline.py`.

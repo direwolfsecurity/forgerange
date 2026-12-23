@@ -466,7 +466,8 @@ def _incident_out(r: EventIncidentReport, names: dict, defense: EventDefense, ma
                        detected_at=r.detected_at, target=r.target, technique_id=r.technique_id,
                        summary=r.summary, actions=r.actions, submitted_at=r.submitted_at,
                        score=float(r.score) if r.score is not None else None, max_points=float(defense.ir_points),
-                       feedback=r.feedback, finding_id=r.finding_id if manager else None)
+                       feedback=r.feedback, finding_id=r.finding_id if manager else None,
+                       alert_id=r.alert_id if manager else None)
 
 
 @router.get("/incidents", response_model=list[IncidentOut])

@@ -19,6 +19,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { SubmitPanel } from "@/components/defense/SubmitPanel";
 import { RedTeamView } from "@/components/defense/RedTeamView";
+import { TimelinePanel } from "@/components/defense/TimelinePanel";
 
 function when(iso: string | null): string {
   return iso ? new Date(iso).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "—";
@@ -309,6 +310,17 @@ export default function EventTeamPage() {
           </Panel>
         ))}
       </div>
+
+      {score?.state === "ended" && (
+        <div className="space-y-3">
+          <SectionHead label="Your timeline" />
+          <Panel>
+            <PanelBody>
+              <TimelinePanel eventId={eventId} />
+            </PanelBody>
+          </Panel>
+        </div>
+      )}
 
       {score?.state === "ended" && (
         <div className="space-y-3">
