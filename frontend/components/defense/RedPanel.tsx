@@ -140,7 +140,8 @@ export function RedPanel({ defense }: { defense: Defense }) {
   return (
     <div className="space-y-4">
       <p className="text-sm text-comp-text-dim">
-        Each red hit that counts takes {defense.red_points} points off the team (change it per hit below). Teams see
+        Each red hit that counts takes {defense.red_points} points off the team (change it per hit below). Captured flags show
+        up here by themselves. The points are before the limits in section 6. Teams see
         only their total until the event ends.
       </p>
       {started ? (

@@ -52,6 +52,16 @@ class EventDefense(Base):
     hostnames: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     red_points: Mapped[Decimal] = mapped_column(Numeric(8, 2), nullable=False, server_default=text("25"))
     ir_points: Mapped[Decimal] = mapped_column(Numeric(8, 2), nullable=False, server_default=text("50"))
+    # Objectives (migration 040): how captures score, and the limits that protect blue.
+    tier_percents: Mapped[list] = mapped_column(
+        JSONB, nullable=False, server_default=text("'[100, 75, 50]'::jsonb"))
+    tier_after_percent: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False, server_default=text("0"))
+    capture_by: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'team'"))
+    repeat_pays: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    who_submits: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'red'"))
+    red_cap_percent: Mapped[Optional[Decimal]] = mapped_column(Numeric(6, 2), server_default=text("50"))
+    floor_at_zero: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
+    paused_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
 
 
 class EventRoundResult(Base):
@@ -142,6 +152,12 @@ class EventRedFinding(Base):
         UUID(as_uuid=True), ForeignKey("forgerange.users.id", ondelete="SET NULL")
     )
     round: Mapped[Optional[int]] = mapped_column(Integer)
+    # A capture (migration 040): its objective, and what blue loses for it
+    # (null = the same as red earned).
+    objective_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("forgerange.event_objectives.id", ondelete="SET NULL")
+    )
+    blue_points: Mapped[Optional[Decimal]] = mapped_column(Numeric(8, 2))
     created_by: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
 

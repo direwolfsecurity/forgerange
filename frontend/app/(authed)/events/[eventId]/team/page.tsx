@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { SubmitPanel } from "@/components/defense/SubmitPanel";
 import { RedTeamView } from "@/components/defense/RedTeamView";
 
 function when(iso: string | null): string {
@@ -241,7 +242,7 @@ export default function EventTeamPage() {
             </div>
             {isRed ? (
               <ul className="text-sm space-y-0.5 text-right">
-                <li>Beacons &amp; claims <span className="font-comp-mono">+{Math.round(t.red_earned)}</span></li>
+                <li>Flags, beacons &amp; claims <span className="font-comp-mono">+{Math.round(t.red_earned)}</span></li>
                 {t.adjustments !== 0 && (
                   <li>White cell <span className="font-comp-mono">{t.adjustments > 0 ? "+" : ""}{Math.round(t.adjustments)}</span></li>
                 )}
@@ -251,6 +252,9 @@ export default function EventTeamPage() {
                 <li>Services <span className="font-comp-mono">+{Math.round(t.service_points)}</span></li>
                 <li>Injects <span className="font-comp-mono">+{Math.round(t.injects)}</span></li>
                 <li>Incident reports <span className="font-comp-mono">+{Math.round(t.incidents)}</span></li>
+                {t.red_earned > 0 && (
+                  <li>Captures <span className="font-comp-mono">+{Math.round(t.red_earned)}</span></li>
+                )}
                 <li>Red team <span className="font-comp-mono">−{Math.round(t.red)}</span></li>
                 {t.adjustments !== 0 && (
                   <li>White cell <span className="font-comp-mono">{t.adjustments > 0 ? "+" : ""}{Math.round(t.adjustments)}</span></li>
@@ -259,6 +263,11 @@ export default function EventTeamPage() {
             )}
           </PanelBody>
         </Panel>
+      )}
+
+      {teamId && score && score.state !== "setup" && (
+        <SubmitPanel key={teamId} eventId={eventId} teamId={teamId} running={score.state === "running"}
+                     onScored={() => void load()} />
       )}
 
       {isRed ? (

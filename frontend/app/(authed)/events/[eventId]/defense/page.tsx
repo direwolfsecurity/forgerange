@@ -19,6 +19,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Scoreboard } from "@/components/defense/Scoreboard";
 import { NamesSettings } from "@/components/defense/NamesSettings";
+import { CaptureRules } from "@/components/defense/CaptureRules";
+import { ObjectivesPanel } from "@/components/defense/ObjectivesPanel";
+import { SubmissionLog } from "@/components/defense/SubmissionLog";
 import { RedPanel } from "@/components/defense/RedPanel";
 import { SidesPanel } from "@/components/defense/SidesPanel";
 import { InjectsPanel } from "@/components/defense/InjectsPanel";
@@ -614,9 +617,24 @@ export default function DefenseControlPage() {
         </Panel>
       </div>
 
-      {/* 6. Red */}
+      {/* 6. Flags and questions */}
       <div className="space-y-3">
-        <SectionHead label="6. Red team hits" />
+        <SectionHead label="6. Flags and questions" />
+        <Panel>
+          <PanelBody className="space-y-6">
+            <CaptureRules key={defense.state} defense={defense} onSaved={(d) => {
+              setDefense(d);
+              void loadBoard();
+            }} />
+            <ObjectivesPanel defense={defense} />
+            <SubmissionLog eventId={defense.event_id} live={defense.state === "running"} />
+          </PanelBody>
+        </Panel>
+      </div>
+
+      {/* 7. Red */}
+      <div className="space-y-3">
+        <SectionHead label="7. Red team hits" />
         <Panel>
           <PanelBody>
             <RedPanel defense={defense} />
@@ -624,9 +642,9 @@ export default function DefenseControlPage() {
         </Panel>
       </div>
 
-      {/* 6. Injects */}
+      {/* 8. Injects */}
       <div className="space-y-3">
-        <SectionHead label="7. Injects" />
+        <SectionHead label="8. Injects" />
         <Panel>
           <PanelBody>
             <InjectsPanel defense={defense} />
@@ -634,9 +652,9 @@ export default function DefenseControlPage() {
         </Panel>
       </div>
 
-      {/* 7. Incident reports */}
+      {/* 9. Incident reports */}
       <div className="space-y-3">
-        <SectionHead label="8. Incident reports" />
+        <SectionHead label="9. Incident reports" />
         <Panel>
           <PanelBody>
             <IncidentsPanel defense={defense} />

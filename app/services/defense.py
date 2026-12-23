@@ -187,7 +187,9 @@ class TeamLine:
     injects: Decimal = Decimal("0")        # scored inject answers
     incidents: Decimal = Decimal("0")      # scored incident reports
     red: Decimal = Decimal("0")            # red hits against this blue team (taken off)
-    red_earned: Decimal = Decimal("0")     # what this red team earned (added)
+    red_spared: Decimal = Decimal("0")     # red hits the per-round limit kept off this team
+    red_earned: Decimal = Decimal("0")     # what this team earned by attacking (added)
+    floor: bool = False                    # a blue total never goes below zero
 
     @property
     def service_points(self) -> Decimal:
@@ -202,7 +204,10 @@ class TeamLine:
         if self.side == "red":
             # A red team scores what it earned, plus any white-cell adjustment.
             return self.red_earned + self.adjustments
-        return self.service_points + self.injects + self.incidents + self.adjustments - self.red
+        # A blue team earns by attacking only when the event lets any team submit.
+        total = (self.service_points + self.injects + self.incidents + self.red_earned + self.adjustments
+                 - self.red)
+        return max(total, Decimal("0")) if self.floor else total
 
     @property
     def percent(self) -> float:
@@ -210,20 +215,59 @@ class TeamLine:
         return float(self.service_points / self.possible * 100) if self.possible else 0.0
 
 
+def blue_losses(hits: list[EventRedFinding], rounds: dict[int, tuple[datetime, Decimal]],
+                cap_percent: Optional[Decimal]) -> tuple[Decimal, Decimal]:
+    """What the counted hits on one blue team take off it: (taken, spared by the limit).
+
+    hits: oldest first. rounds: round number -> (when it ran, the service points
+    this team could earn in it).
+
+    1. An objective costs its owner once, at the first capture that counts.
+    2. In one round red can take at most cap_percent of what the team could earn
+       in it. A hit belongs to the round its beacon scored in, else to the first
+       round that ran after it. Hits after the last round share one more, worth
+       the same as the last. Before any round has run there is no limit yet."""
+    numbers = sorted(rounds)
+    lost: dict[int, Decimal] = {}
+    paid: set = set()
+    for hit in hits:
+        if hit.objective_id is not None:
+            if hit.objective_id in paid:
+                continue
+            paid.add(hit.objective_id)
+        points = hit.blue_points if hit.blue_points is not None else hit.points
+        number = hit.round if hit.round in rounds else next(
+            (n for n in numbers if rounds[n][0] >= hit.happened_at), (numbers[-1] + 1) if numbers else 0)
+        lost[number] = lost.get(number, Decimal("0")) + points
+    total = sum(lost.values(), Decimal("0"))
+    if cap_percent is None or not numbers:
+        return total, Decimal("0")
+    taken = Decimal("0")
+    for number, points in lost.items():
+        possible = rounds[number if number in rounds else numbers[-1]][1]
+        taken += min(points, (possible * cap_percent / 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+    return taken, total - taken
+
+
 def tally(db: Session, event_id) -> tuple[list[TeamLine], int]:
     """Every event team's line, best first, and how many rounds were scored."""
     teams = event_teams(db, event_id)
     sides = {et.team_id: et.side for et in
              db.query(EventTeam).filter(EventTeam.event_id == event_id)}
-    lines = {t.id: TeamLine(team_id=t.id, name=t.name, side=sides.get(t.id, "blue")) for t in teams}
+    defense = db.get(EventDefense, event_id)
+    floor = bool(defense and defense.floor_at_zero)
+    lines = {t.id: TeamLine(team_id=t.id, name=t.name, side=sides.get(t.id, "blue"), floor=floor) for t in teams}
     rows = (db.query(EventRoundResult).filter(EventRoundResult.event_id == event_id)
             .order_by(EventRoundResult.round.asc()).all())
     rounds = set()
+    team_rounds: dict = {t.id: {} for t in teams}      # team -> round -> (when, points it could earn)
     for row in rows:
         line = lines.get(row.team_id)
         if line is None:
             continue
         rounds.add(row.round)
+        so_far = team_rounds[row.team_id].get(row.round, (row.round_at, Decimal("0")))[1]
+        team_rounds[row.team_id][row.round] = (row.round_at, so_far + row.weight)
         s = line.services.get(row.service)
         if s is None:
             s = line.services[row.service] = ServiceLine(row.service, row.check_name, row.weight)
@@ -244,11 +288,14 @@ def tally(db: Session, event_id) -> tuple[list[TeamLine], int]:
                                                     EventIncidentReport.score.isnot(None)):
         if rep.team_id in lines:
             lines[rep.team_id].incidents += rep.score
-    for hit in db.query(EventRedFinding).filter(EventRedFinding.event_id == event_id,
-                                                EventRedFinding.status == "counted"):
-        # Blue loses the points; the red team that did it earns them.
-        if hit.team_id in lines:
-            lines[hit.team_id].red += hit.points
+    hits = (db.query(EventRedFinding).filter(EventRedFinding.event_id == event_id,
+                                             EventRedFinding.status == "counted")
+            .order_by(EventRedFinding.happened_at.asc(), EventRedFinding.created_at.asc()).all())
+    for team_id, line in lines.items():
+        # Red keeps all it earned; only what blue loses is limited.
+        line.red, line.red_spared = blue_losses([h for h in hits if h.team_id == team_id], team_rounds[team_id],
+                                                defense.red_cap_percent if defense else None)
+    for hit in hits:
         if hit.red_team_id in lines:
             lines[hit.red_team_id].red_earned += hit.points
     ordered = sorted(lines.values(), key=lambda t: (-t.total, t.name))

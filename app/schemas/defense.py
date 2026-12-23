@@ -3,7 +3,7 @@
 # Defense events (CCDC-style scoring). See app/services/defense.py.
 
 from datetime import datetime
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -42,6 +42,14 @@ class DefenseOut(BaseModel):
     ir_points: float = 50
     # Freeze at End (migration 037)
     frozen_at: Optional[datetime] = None
+    # Objectives (migration 040)
+    tier_percents: list[float] = Field(default_factory=lambda: [100, 75, 50])
+    tier_after_percent: float = 0
+    capture_by: Literal["team", "player"] = "team"
+    repeat_pays: bool = False
+    who_submits: Literal["red", "any"] = "red"
+    red_cap_percent: Optional[float] = 50       # null = no limit
+    floor_at_zero: bool = True
 
 
 class DefenseIn(BaseModel):
@@ -55,6 +63,14 @@ class DefenseIn(BaseModel):
     hostnames: Optional[dict[str, str]] = None
     red_points: Optional[float] = Field(default=None, ge=0, le=1000)
     ir_points: Optional[float] = Field(default=None, ge=0, le=1000)
+    tier_percents: Optional[list[Annotated[float, Field(ge=0, le=100)]]] = Field(
+        default=None, min_length=1, max_length=20)
+    tier_after_percent: Optional[float] = Field(default=None, ge=0, le=100)
+    capture_by: Optional[Literal["team", "player"]] = None
+    repeat_pays: Optional[bool] = None
+    who_submits: Optional[Literal["red", "any"]] = None
+    red_cap_percent: Optional[float] = Field(default=None, ge=0, le=1000)   # sent as null = no limit
+    floor_at_zero: Optional[bool] = None
 
 
 class StartIn(BaseModel):
@@ -128,7 +144,8 @@ class BoardTeamOut(BaseModel):
     injects: float = 0
     incidents: float = 0
     red: float = 0                      # red hits against this blue team
-    red_earned: float = 0               # what this red team earned
+    red_earned: float = 0               # what this team earned by attacking
+    red_spared: float = 0               # kept off this team by the per-round limit (not on the public board)
     possible: float
     percent: float
     services: list[BoardServiceOut]

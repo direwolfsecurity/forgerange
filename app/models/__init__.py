@@ -86,6 +86,7 @@ from .defense import (  # noqa: F401
     EventAdjustment, EventBeaconPing, EventDefense, EventIncidentReport, EventInject, EventInjectAnswer,
     EventFinalMember, EventFinalTeam, EventRedAgent, EventRedFinding, EventRoundResult,
 )
+from .objective import EventObjective, EventObjectiveFlag, EventSubmission  # noqa: F401
 from .practice import LearningStatement, PracticeBackupServer, PracticeRun  # noqa: F401
 from .solve_profile import SolveProfile  # noqa: F401
 from .admin_event import AdminEvent  # noqa: F401
