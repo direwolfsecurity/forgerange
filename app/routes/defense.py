@@ -54,7 +54,7 @@ from app.schemas.defense import (
     TeamScoreOut,
     TeamServiceHistoryOut,
 )
-from app.services import checker_feed, checker_live, defense as score, event_history, greyctl, team_snapshots
+from app.services import checker_feed, checker_live, defense as score, event_history, greyctl, objectives, team_snapshots
 from app.services.operations.admin_log import log_admin
 from app.services.team_equipment import is_platform_admin
 
@@ -131,7 +131,21 @@ def _out(db: Session, event: Event, defense: EventDefense, manager: bool) -> Def
         hostnames=score.hostnames_of(defense),
         red_points=float(defense.red_points if defense.red_points is not None else 25),
         ir_points=float(defense.ir_points if defense.ir_points is not None else 50),
-        frozen_at=defense.frozen_at,
+        frozen_at=defense.frozen_at, **_capture_rules(defense),
+    )
+
+
+def _capture_rules(defense: EventDefense) -> dict:
+    """The objective settings. A row that isn't saved yet has none: show the defaults."""
+    return dict(
+        tier_percents=[float(p) for p in (defense.tier_percents if defense.tier_percents is not None
+                                          else [100, 75, 50])],
+        tier_after_percent=float(defense.tier_after_percent or 0),
+        capture_by=defense.capture_by or "team", repeat_pays=bool(defense.repeat_pays),
+        who_submits=defense.who_submits or "red",
+        red_cap_percent=(50 if defense.capture_by is None else
+                         None if defense.red_cap_percent is None else float(defense.red_cap_percent)),
+        floor_at_zero=defense.floor_at_zero is not False,
     )
 
 
@@ -175,7 +189,7 @@ def _board_team(rank: int, line: score.TeamLine, public: bool) -> BoardTeamOut:
         rank=rank, team_id=None if public else line.team_id, name=line.name, side=line.side,
         score=float(line.total), service_points=float(line.service_points), adjustments=float(line.adjustments),
         injects=float(line.injects), incidents=float(line.incidents), red=float(line.red),
-        red_earned=float(line.red_earned),
+        red_earned=float(line.red_earned), red_spared=0 if public else float(line.red_spared),
         possible=float(line.possible), percent=round(line.percent, 1), services=services,
     )
 
@@ -263,9 +277,36 @@ def set_defense(event_id: UUID, body: DefenseIn, db: Session = Depends(get_db), 
         row.red_points = Decimal(str(body.red_points))
     if body.ir_points is not None:
         row.ir_points = Decimal(str(body.ir_points))
+    _set_capture_rules(row, body)
     row.updated_at = _now()
     db.commit()
     return _out(db, event, row, True)
+
+
+def _set_capture_rules(row: EventDefense, body: DefenseIn) -> None:
+    """How captures score is fixed at the start. The two limits that protect
+    blue can still be tuned while the event runs."""
+    sent = body.model_fields_set
+    scoring = sent & {"tier_percents", "tier_after_percent", "capture_by", "repeat_pays", "who_submits"}
+    if scoring and row.state != "setup":
+        raise HTTPException(status_code=409, detail="How captures score is fixed once the event starts.")
+    if "red_cap_percent" in sent or body.floor_at_zero is not None:
+        if row.state == "ended":
+            raise HTTPException(status_code=409, detail="The event has ended: its limits are fixed.")
+    if body.tier_percents is not None:
+        row.tier_percents = list(body.tier_percents)
+    if body.tier_after_percent is not None:
+        row.tier_after_percent = Decimal(str(body.tier_after_percent))
+    if body.capture_by is not None:
+        row.capture_by = body.capture_by
+    if body.repeat_pays is not None:
+        row.repeat_pays = body.repeat_pays
+    if body.who_submits is not None:
+        row.who_submits = body.who_submits
+    if "red_cap_percent" in sent:      # null = no limit
+        row.red_cap_percent = None if body.red_cap_percent is None else Decimal(str(body.red_cap_percent))
+    if body.floor_at_zero is not None:
+        row.floor_at_zero = body.floor_at_zero
 
 
 # ------------------------------------------------------------ the clock
@@ -346,6 +387,7 @@ def pause(event_id: UUID, db: Session = Depends(get_db), user=Depends(get_curren
     _set_clock(False)
     score.pull(db, row, force=True)
     row.state, row.updated_at = "paused", _now()
+    objectives.pause_flags(db, row)
     event.phase = EventPhase.Pause
     log_admin(db, actor_id=_who(user), kind="defense.pause", server="checker", target=event.name, detail="Paused")
     db.commit()
@@ -361,6 +403,7 @@ def resume(event_id: UUID, db: Session = Depends(get_db), user=Depends(get_curre
         raise HTTPException(status_code=409, detail="Only a paused event can resume.")
     _set_clock(True, row.round_minutes)
     row.state, row.updated_at = "running", _now()
+    objectives.resume_flags(db, row)
     event.phase = EventPhase.Active
     log_admin(db, actor_id=_who(user), kind="defense.resume", server="checker", target=event.name, detail="Resumed")
     db.commit()

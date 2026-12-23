@@ -592,6 +592,24 @@ Anchor awards represent **facts**, not scores.
 
 ---
 
+## 9b. Event objectives
+
+Flags and questions players answer during a defense event. White cell routes need `event:manage`; player routes need
+team membership. Every answer is logged, right or wrong. Rules live in `app/services/objectives.py`.
+
+```http
+GET    /api/events/{event_id}/defense/objectives
+POST   /api/events/{event_id}/defense/objectives
+PUT    /api/events/{event_id}/defense/objectives/{objective_id}
+DELETE /api/events/{event_id}/defense/objectives/{objective_id}
+POST   /api/events/{event_id}/defense/objectives/{objective_id}/new-flag
+GET    /api/events/{event_id}/defense/submissions
+GET    /api/events/{event_id}/defense/my-objectives/{team_id}
+POST   /api/events/{event_id}/defense/submit
+```
+
+---
+
 ## 10. Schemas
 
 All response models are defined in `/app/schemas/*`.

@@ -30,6 +30,14 @@ export interface Defense {
   red_points: number;
   ir_points: number;
   frozen_at: string | null;   // Freeze at End: when the final copy was made
+  // How captures score, and the limits that protect blue teams
+  tier_percents: number[];
+  tier_after_percent: number;
+  capture_by: "team" | "player";
+  repeat_pays: boolean;
+  who_submits: "red" | "any";
+  red_cap_percent: number | null;   // null = no limit
+  floor_at_zero: boolean;
 }
 
 export interface DefenseAdjustment {
@@ -71,6 +79,7 @@ export interface BoardTeam {
   incidents: number;
   red: number;
   red_earned: number;
+  red_spared: number;
   possible: number;
   percent: number;
   services: BoardService[];
@@ -253,6 +262,81 @@ export interface DefenseSettings {
   hostnames?: Record<string, string>;
   red_points?: number;
   ir_points?: number;
+  tier_percents?: number[];
+  tier_after_percent?: number;
+  capture_by?: "team" | "player";
+  repeat_pays?: boolean;
+  who_submits?: "red" | "any";
+  red_cap_percent?: number | null;
+  floor_at_zero?: boolean;
+}
+
+export type SubmitOutcome = "captured" | "logged" | "again" | "expired" | "own" | "wrong";
+
+/** The white cell's view of a flag or question. */
+export interface Objective {
+  id: string;
+  kind: "flag" | "fixed";
+  question: string;
+  team_id: string | null;
+  team_name: string;
+  box: string;
+  points: number;
+  answers: string[];
+  shown: boolean;
+  flag: string | null;
+  flag_made_at: string | null;
+  captured_by: string[];
+}
+
+export interface ObjectiveBody {
+  kind: "flag" | "fixed";
+  question: string;
+  team_id: string | null;
+  box: string;
+  points: number;
+  answers: string[];
+  shown: boolean;
+}
+
+export interface Submission {
+  id: string;
+  at: string;
+  team_name: string;
+  username: string;
+  address: string;
+  typed: string;
+  outcome: SubmitOutcome;
+  question: string;
+  box: string;
+  owner_name: string;
+  old_flag: boolean;
+  place: number | null;
+  points: number;
+}
+
+export interface MyObjectives {
+  can_submit: boolean;
+  tier_percents: number[];
+  tier_after_percent: number;
+  capture_by: "team" | "player";
+  objectives: {
+    id: string;
+    kind: "flag" | "fixed";
+    question: string;
+    team_name: string;
+    box: string;
+    points: number;
+    captured: boolean;
+    earned: number;
+  }[];
+}
+
+export interface SubmitResult {
+  outcome: SubmitOutcome;
+  message: string;
+  points: number;
+  place: number | null;
 }
 
 const base = (eventId: string) => `/api/events/${eventId}/defense`;
@@ -349,6 +433,20 @@ export const defenseApi = {
   getMyRed: (eventId: string) => get<MyRed>(`${base(eventId)}/my-red`),
   submitRedClaim: (eventId: string, body: { agent_id: string; blue_team_id: string; target?: string; note: string }) =>
     post<typeof body, RedFinding>(`${base(eventId)}/claims`, body),
+
+  listObjectives: (eventId: string) => get<Objective[]>(`${base(eventId)}/objectives`),
+  addObjective: (eventId: string, body: ObjectiveBody) =>
+    post<ObjectiveBody, Objective>(`${base(eventId)}/objectives`, body),
+  updateObjective: (eventId: string, id: string, body: Partial<Omit<ObjectiveBody, "kind" | "team_id">>) =>
+    put<typeof body, Objective>(`${base(eventId)}/objectives/${id}`, body),
+  deleteObjective: (eventId: string, id: string) => del<{ deleted: boolean }>(`${base(eventId)}/objectives/${id}`),
+  newObjectiveFlag: (eventId: string, id: string) =>
+    post<Record<string, never>, Objective>(`${base(eventId)}/objectives/${id}/new-flag`, {}),
+  listSubmissions: (eventId: string) => get<Submission[]>(`${base(eventId)}/submissions`),
+  getMyObjectives: (eventId: string, teamId: string) =>
+    get<MyObjectives>(`${base(eventId)}/my-objectives/${teamId}`),
+  submitObjective: (eventId: string, body: { team_id: string; answer: string; objective_id?: string }) =>
+    post<typeof body, SubmitResult>(`${base(eventId)}/submit`, body),
 
   listInjects: (eventId: string) => get<Inject[]>(`${base(eventId)}/injects`),
   addInject: (eventId: string, body: { title: string; body: string; points: number; due_minutes?: number }) =>

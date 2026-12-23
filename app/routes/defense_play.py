@@ -516,7 +516,8 @@ def score_incident(event_id: UUID, report_id: UUID, body: ScoreIn, db: Session =
         # of the hit it caught. If the white cell gave no score of its own, use
         # that; the win-back is not capped by ir_points.
         if score_value is None:
-            score_value = (finding.points * row.winback_percent / Decimal("100")).quantize(Decimal("0.01"))
+            lost = finding.blue_points if finding.blue_points is not None else finding.points
+            score_value = (lost * row.winback_percent / Decimal("100")).quantize(Decimal("0.01"))
     if score_value is not None and body.finding_id is None and score_value > row.ir_points:
         raise HTTPException(status_code=422, detail=f"An incident report is worth at most {float(row.ir_points):g}.")
     report.finding_id = body.finding_id
