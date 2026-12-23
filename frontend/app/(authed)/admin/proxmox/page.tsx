@@ -15,6 +15,7 @@ import type { BackupServerInfo } from "@/lib/api/practiceServers";
 import { PracticeSetupDialog } from "./_components/PracticeSetupDialog";
 import { BackupServerPanel } from "./_components/BackupServerPanel";
 import { LabTemplatesPanel } from "./_components/LabTemplatesPanel";
+import { TeamServersPanel } from "./_components/TeamServersPanel";
 import { GreyCoreBuildPanel } from "./_components/GreyCoreBuildPanel";
 import { NodeFormDialog } from "./_components/NodeFormDialog";
 import { HostAndNetwork } from "./_components/HostAndNetwork";
@@ -374,6 +375,9 @@ export default function ProxmoxNodesPage() {
         <Link className="underline" href="/admin/running">Running now</Link>; lab failures and what admins did are on{" "}
         <Link className="underline" href="/admin/logs">Logs</Link>.
       </p>
+
+      <h2 className="text-xl font-semibold pt-4">Team servers</h2>
+      <TeamServersPanel />
 
       <h2 className="text-xl font-semibold pt-4">Grey core</h2>
       <GreyCoreBuildPanel />

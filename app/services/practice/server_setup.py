@@ -60,7 +60,7 @@ class SetupError(RuntimeError):
 
 
 class RootApi(Protocol):
-    def get(self, path: str, **params) -> Any: ...
+    def get(self, path: str, /, **params) -> Any: ...
     def post(self, path: str, data: dict | None = None) -> Any: ...
     def put(self, path: str, data: dict | None = None) -> Any: ...
     def delete(self, path: str, **params) -> Any: ...
@@ -374,7 +374,7 @@ class ProxmoxRootApi:
             raise SetupError(f"Proxmox refused to {what}: HTTP {resp.status_code} {detail}")
         return (resp.json() or {}).get("data")
 
-    def get(self, path: str, **params) -> Any:
+    def get(self, path: str, /, **params) -> Any:
         return self._json(self._send("GET", path, params=params), f"read {path}")
 
     def post(self, path: str, data: dict | None = None) -> Any:

@@ -1,0 +1,43 @@
+# app/services/lockdown/target.py
+#
+# What a locked-down team Proxmox server looks like (names from the lockdown spec).
+# One place for the names, so the check and the later "apply" step can't drift.
+
+from __future__ import annotations
+
+GROUP = "students"
+POOL = "team"
+INSTRUCTOR = "instructor@pve"
+STORAGE = "rangedata"          # VM and container disks
+ISO_STORAGE = "local"          # installer ISOs and container templates
+
+MGMT_BRIDGE = "vmbr0"          # the management network: never for students
+TEAM_BRIDGE = "vmbr1"          # VLAN-aware, cabled to the team's firewall
+VLANS = {10: "inside", 50: "DMZ", 100: "outside the firewall"}
+
+SDN_ROOT = "/sdn/zones/localnetwork"
+
+VM_ROLE = "StudentVMAdmin"
+ISO_ROLE = "StudentISOReader"
+
+# role -> its privileges
+ROLES: dict[str, frozenset[str]] = {
+    VM_ROLE: frozenset({
+        "VM.Allocate", "VM.Audit", "VM.Clone", "VM.Config.CDROM", "VM.Config.CPU", "VM.Config.Disk",
+        "VM.Config.HWType", "VM.Config.Memory", "VM.Config.Network", "VM.Config.Options", "VM.Console",
+        "VM.PowerMgmt", "VM.Snapshot", "VM.GuestAgent.Audit", "Datastore.AllocateSpace", "Datastore.Audit",
+        "Pool.Audit",
+    }),
+    ISO_ROLE: frozenset({"Datastore.Audit"}),
+}
+
+# Taken out of VM_ROLE while an event runs: it also lets students roll back.
+EVENT_REMOVES = frozenset({"VM.Snapshot"})
+
+# What the students group is given: path -> role
+GRANTS: dict[str, str] = {
+    f"/pool/{POOL}": VM_ROLE,
+    f"/storage/{STORAGE}": VM_ROLE,
+    f"/storage/{ISO_STORAGE}": ISO_ROLE,
+    f"{SDN_ROOT}/{TEAM_BRIDGE}": "PVESDNUser",
+}

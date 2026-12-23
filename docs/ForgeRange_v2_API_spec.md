@@ -255,6 +255,11 @@ platform admin only.
 * GET `/api/practice-servers/templates/copy/{job_id}` — `state` (running, done, failed, busy), `lines`, `result` (as GET `/templates`, with restored | failed | blocked), `error`
 * GET `/api/practice-servers/labs` — labs going now plus the last 12 hours (newest first, at most 100): handle, lab, level, state, `failed`, server, bridge, progress and the real `error` students never see
 
+Team servers (`app/routes/team_proxmox.py`, checks in `app/services/lockdown/`). **Authorization:** platform admin only.
+
+* GET `/api/team-proxmox/servers` — the team Proxmox servers: every `hypervisor` in the Range Inventory that is given to a team or sits in the `seat` zone (`asset_id`, `name`, `address`, `team_name`, `saved_login`)
+* POST `/api/team-proxmox/servers/{asset_id}/check` — compare the server's accounts, permissions, network, VMs and storage with what lockdown expects. Only reads. Empty body: use the saved login. Body `{"username", "password", "fingerprint"}`: use that login once (never stored; 409 if the certificate changed). Answers `{"status": "done", "report"}`, or `{"status": "needs_login", "reason"}` when there is no saved login or it can't read everything. Findings have a level: `ok`, `fix`, `look` (a person should decide), `unknown` (could not be read)
+
 ## 5g. Range operations: Running now and Logs
 
 Platform admin only (`app/routes/operations.py`). Admin actions are written to `admin_events` (migration 028); no password or token secret ever goes there.

@@ -259,7 +259,7 @@ class ProxmoxClient:
     # Plain API calls (template copy: app/services/practice/template_sync.py)
     # ------------------------------------------------------------------
 
-    def api_get(self, path: str, **params) -> Any:
+    def api_get(self, path: str, /, **params) -> Any:
         url = f"{self.auth.base_api_url}/{path.lstrip('/')}"
         resp = self._send("GET", url, params=params or None, headers=self._headers(include_csrf=False))
         if resp.status_code != 200:
