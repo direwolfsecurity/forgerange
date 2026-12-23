@@ -1,0 +1,376 @@
+# app/services/lockdown/inspect.py
+#
+# "Check permissions" for a team's Proxmox server: read who can log in, what
+# they may do, and where the VMs are connected, then compare that with what
+# lockdown expects (target.py).
+#
+# READ ONLY. The api object has one method, get(path, **params), so nothing
+# here can change a server. Two logins provide it: the one ForgeRange has
+# saved, or root typed once.
+#
+# "I can't see" is never reported as "there is none": Proxmox answers a login
+# without enough rights with an empty list, not an error. So we first ask what
+# our own login may read, and stop if it is not enough.
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+from typing import Any, Callable, Iterable, Protocol
+
+from app.services.lockdown import target
+
+ROOT = "root@pam"
+
+# What the login needs to see everything the check reads: path -> privileges.
+NEEDS: dict[str, tuple[str, ...]] = {
+    "/": ("Sys.Audit",),
+    "/pool": ("Pool.Audit",),
+    "/access": ("Sys.Audit",),
+    "/vms": ("VM.Audit",),
+    "/nodes": ("Sys.Audit",),
+    "/storage": ("Datastore.Audit",),
+}
+
+# With any of these on "/", an account is an administrator, not a student.
+ADMIN_PRIVS = ("Permissions.Modify", "Sys.Modify")
+
+# Account kinds that are meant to have more rights than students.
+STAFF = ("root", "forgerange", "instructor", "admin")
+
+
+class ReadApi(Protocol):
+    def get(self, path: str, /, **params) -> Any: ...
+
+
+class CannotSee(RuntimeError):
+    """The login may not read enough for an honest answer."""
+
+
+@dataclass
+class Finding:
+    level: str        # ok | fix | look | unknown
+    area: str         # server | accounts | permissions | network | guests | storage
+    text: str
+
+
+@dataclass
+class Report:
+    node: str = ""
+    version: str = ""
+    login: str = ""
+    findings: list[Finding] = field(default_factory=list)
+    accounts: list[dict] = field(default_factory=list)
+    grants: list[dict] = field(default_factory=list)
+    guests: list[dict] = field(default_factory=list)
+
+    def add(self, level: str, area: str, text: str) -> None:
+        self.findings.append(Finding(level, area, text))
+
+    @property
+    def locked(self) -> bool:
+        """Nothing to fix and nothing we failed to read."""
+        return not any(f.level in ("fix", "unknown") for f in self.findings)
+
+
+# ------------------------------------------------------------------ small readers
+
+def as_list(value) -> list[str]:
+    """Proxmox gives lists as JSON lists or as "a,b", depending on the call."""
+    if not value:
+        return []
+    if isinstance(value, str):
+        return [part.strip() for part in value.replace(";", ",").split(",") if part.strip()]
+    return [str(part) for part in value]
+
+
+def is_on(value, default: bool = False) -> bool:
+    if value is None:
+        return default
+    return str(value).lower() in ("1", "true", "yes")
+
+
+def cards_of(config: dict) -> list[dict]:
+    """The network cards in a VM or container config.
+
+    VM:        net0 = "virtio=AA:BB:..,bridge=vmbr1,tag=10"
+    container: net0 = "name=eth0,bridge=vmbr1,tag=50,ip=.."
+    """
+    cards = []
+    for key in sorted(config):
+        if not (key.startswith("net") and key[3:].isdigit()):
+            continue
+        parts = dict(p.split("=", 1) for p in str(config[key]).split(",") if "=" in p)
+        tag = parts.get("tag", "")
+        cards.append({"card": key, "bridge": parts.get("bridge", ""), "tag": int(tag) if tag.isdigit() else None})
+    return cards
+
+
+def agent_on(config: dict) -> bool:
+    """The guest agent option: "1", "enabled=1,fstrim_cloned_disks=1", or missing (off)."""
+    first = str(config.get("agent") or "0").split(",")[0]
+    return is_on(first.split("=", 1)[-1])
+
+
+def names(items: Iterable[str]) -> str:
+    return ", ".join(sorted(items))
+
+
+# ------------------------------------------------------------------ what our login may see
+
+def check_login(api: ReadApi) -> None:
+    """Raise CannotSee when the login can't read all the check needs."""
+    missing = []
+    for path, privs in NEEDS.items():
+        have = (api.get("access/permissions", path=path) or {}).get(path) or {}
+        missing += [f"{p} on {path}" for p in privs if p not in have]
+    if missing:
+        raise CannotSee("This login can't read everything the check needs (" + ", ".join(missing) + ").")
+
+
+# ------------------------------------------------------------------ the check
+
+class Inspector:
+    def __init__(self, api: ReadApi, *, team_users: Iterable[str] | None = None,
+                 own_logins: Iterable[str] = ()):
+        """team_users: ForgeRange usernames on the server's team, or None when
+        the server has no team. own_logins: accounts ForgeRange itself uses."""
+        self.api = api
+        self.team_users = None if team_users is None else {f"{u}@pve" for u in team_users}
+        self.own = {login.split("!", 1)[0] for login in own_logins}
+        self.report = Report()
+
+    def run(self) -> Report:
+        check_login(self.api)
+        steps: list[tuple[str, str, Callable[[], None]]] = [
+            ("server", "the server", self._server),
+            ("accounts", "the accounts", self._accounts),
+            ("permissions", "the permissions", self._permissions),
+            ("network", "the network bridges", self._network),
+            ("guests", "the VMs and containers", self._guests),
+            ("storage", "the storage", self._storage),
+        ]
+        for area, what, step in steps:
+            try:
+                step()
+            except Exception as err:  # noqa: BLE001 - one unreadable part must not hide the rest
+                self.report.add("unknown", area, f"Could not read {what}: {str(err)[:200]}")
+        return self.report
+
+    # -- server --
+
+    def _server(self) -> None:
+        r = self.report
+        r.version = str((self.api.get("version") or {}).get("version") or "")
+        nodes = [str(n.get("node")) for n in self.api.get("nodes") or []]
+        r.node = nodes[0] if nodes else ""
+        clusters = [c for c in self.api.get("cluster/status") or [] if c.get("type") == "cluster"]
+        if clusters or len(nodes) > 1:
+            r.add("fix", "server", "This server is in a Proxmox cluster. Lockdown needs a standalone server.")
+        else:
+            r.add("ok", "server", "Standalone, not in a cluster.")
+
+    # -- accounts --
+
+    def _accounts(self) -> None:
+        r = self.report
+        roles = {str(x["roleid"]): set(as_list(x.get("privs"))) for x in self.api.get("access/roles") or []}
+        self.roles = roles
+        self.acl = list(self.api.get("access/acl") or [])
+        groups = {str(g["groupid"]) for g in self.api.get("access/groups") or []}
+        admins_on_root = {(a["type"], a["ugid"]) for a in self.acl
+                          if a["path"] == "/" and roles.get(a["roleid"], set()) & set(ADMIN_PRIVS)}
+        self.users: dict[str, dict] = {}
+        for u in self.api.get("access/users", full=1) or []:
+            userid = str(u["userid"])
+            in_groups = as_list(u.get("groups"))
+            admin = (userid == ROOT or ("user", userid) in admins_on_root
+                     or any(("group", g) in admins_on_root for g in in_groups))
+            student = userid in (self.team_users or ()) or target.GROUP in in_groups
+            kind = ("root" if userid == ROOT else "forgerange" if userid in self.own
+                    else "instructor" if userid == target.INSTRUCTOR else "admin" if admin and not student
+                    else "team" if self.team_users and userid in self.team_users else "other")
+            expires = int(u.get("expire") or 0)     # 0 = never
+            enabled = is_on(u.get("enable"), default=True) and not 0 < expires < time.time()
+            self.users[userid] = {
+                "userid": userid, "enabled": enabled, "groups": in_groups,
+                "tokens": [str(t.get("tokenid")) for t in u.get("tokens") or []], "admin": admin, "kind": kind,
+            }
+        order = ("root", "forgerange", "instructor", "admin", "team", "other")
+        r.accounts = sorted(self.users.values(), key=lambda a: (order.index(a["kind"]), a["userid"]))
+
+        if target.GROUP not in groups:
+            r.add("fix", "accounts", f"The group {target.GROUP} is missing.")
+        instructor = self.users.get(target.INSTRUCTOR)
+        if instructor is None:
+            r.add("fix", "accounts", f"The backup instructor account {target.INSTRUCTOR} is missing.")
+        elif not (instructor["admin"] and instructor["enabled"]):
+            r.add("fix", "accounts", f"{target.INSTRUCTOR} is not a working administrator.")
+
+        for a in r.accounts:
+            who, live = a["userid"], a["enabled"]
+            if live and a["admin"] and a["kind"] in ("team", "other"):
+                r.add("fix", "accounts", f"{who} is a student account with full administrator rights.")
+            if a["kind"] == "admin" and live:
+                r.add("look", "accounts", f"{who} has full administrator rights. Is that expected?")
+            elif a["kind"] == "other" and live:
+                if self.team_users is None:
+                    r.add("fix", "accounts", f"{who} can log in, but this server has no team in ForgeRange.")
+                else:
+                    r.add("fix", "accounts", f"{who} can log in, but is not on this team in ForgeRange.")
+            elif a["kind"] == "team":
+                if not live:
+                    r.add("fix", "accounts", f"{who} is on the team, but the account is turned off or expired.")
+                elif target.GROUP not in a["groups"]:
+                    r.add("fix", "accounts", f"{who} is not in the group {target.GROUP}.")
+            if a["tokens"] and a["kind"] != "forgerange":
+                r.add("look", "accounts", f"{who} has API tokens: {names(a['tokens'])}. "
+                      "A token works without the password.")
+        for missing in sorted((self.team_users or set()) - set(self.users)):
+            r.add("fix", "accounts", f"{missing} is on the team, but has no account here.")
+
+    # -- permissions --
+
+    def _is_staff(self, userid: str) -> bool:
+        return userid in self.own or self.users.get(userid, {}).get("kind") in STAFF
+
+    def _is_admin(self, kind: str, who: str) -> bool:
+        if kind in ("user", "token"):
+            return self._is_staff(who.split("!", 1)[0])
+        return any(a["type"] == "group" and a["ugid"] == who and a["path"] == "/"
+                   and self.roles.get(a["roleid"], set()) & set(ADMIN_PRIVS) for a in self.acl)
+
+    def _permissions(self) -> None:
+        r = self.report
+        have: set[tuple[str, str]] = set()
+        for a in sorted(self.acl, key=lambda a: (a["path"], a["type"], a["ugid"], a["roleid"])):
+            path, kind, who, role = str(a["path"]), str(a["type"]), str(a["ugid"]), str(a["roleid"])
+            expected = False
+            if kind == "group" and who == target.GROUP:
+                have.add((path, role))
+                expected = target.GRANTS.get(path) == role
+                if not expected:
+                    r.add("fix", "permissions", f"The group {who} has {role} on {path}, which lockdown doesn't give.")
+            elif self._is_admin(kind, who):
+                expected = True
+            else:
+                r.add("fix", "permissions", f"{who} has its own permission: {role} on {path}. "
+                      f"Students should only get theirs through the group {target.GROUP}.")
+            r.grants.append({"path": path, "type": kind, "who": who, "role": role,
+                             "propagate": is_on(a.get("propagate"), default=True), "expected": expected})
+        for path, role in target.GRANTS.items():
+            if (path, role) not in have:
+                r.add("fix", "permissions", f"The group {target.GROUP} is missing {role} on {path}.")
+
+        for role, privs in target.ROLES.items():
+            if role not in self.roles:
+                r.add("fix", "permissions", f"The role {role} is missing.")
+                continue
+            extra, missing = self.roles[role] - privs, privs - self.roles[role]
+            if extra:
+                r.add("fix", "permissions", f"The role {role} allows more than it should: {names(extra)}.")
+            if missing and missing <= target.EVENT_REMOVES:
+                r.add("look", "permissions", f"The role {role} has no {names(missing)}. "
+                      "That is right during an event and wrong while building.")
+            elif missing:
+                r.add("fix", "permissions", f"The role {role} is missing: {names(missing)}.")
+
+        self._management_bridge()
+
+    def _management_bridge(self) -> None:
+        """Ask Proxmox itself, so inherited and group permissions count too."""
+        r = self.report
+        base = f"{target.SDN_ROOT}/{target.MGMT_BRIDGE}"
+        reach = []
+        for who, a in self.users.items():
+            if self._is_staff(who) or not a["enabled"]:
+                continue
+            # The one path covers inherited rights; the whole list covers single VLANs (vmbr0/15).
+            found = dict(self.api.get("access/permissions", userid=who, path=base) or {})
+            found.update(self.api.get("access/permissions", userid=who) or {})
+            if any("SDN.Use" in (privs or {}) for path, privs in found.items()
+                   if path == base or path.startswith(base + "/")):
+                reach.append(who)
+        if reach:
+            r.add("fix", "permissions", f"These accounts can connect a VM to {target.MGMT_BRIDGE}, "
+                  f"the management side: {names(reach)}.")
+        else:
+            r.add("ok", "permissions", f"No student account can connect a VM to {target.MGMT_BRIDGE}.")
+
+    # -- network --
+
+    def _network(self) -> None:
+        r = self.report
+        cards = {str(i.get("iface")): i for i in self.api.get(f"nodes/{r.node}/network") or []}
+        bridge = cards.get(target.TEAM_BRIDGE)
+        if bridge is None:
+            r.add("fix", "network", f"The bridge {target.TEAM_BRIDGE} is missing.")
+            return
+        problems = []
+        if bridge.get("cidr") or bridge.get("address") or bridge.get("cidr6") or bridge.get("address6"):
+            problems.append("it has an IP address, so VMs could reach Proxmox through it")
+        if not str(bridge.get("bridge_ports") or "").strip():
+            problems.append("no network port is connected to it")
+        if not is_on(bridge.get("bridge_vlan_aware")):
+            problems.append(f"it is not VLAN-aware (tags {', '.join(str(t) for t in target.VLANS)} are needed)")
+        for p in problems:
+            r.add("fix", "network", f"{target.TEAM_BRIDGE}: {p}.")
+        if not problems:
+            r.add("ok", "network", f"{target.TEAM_BRIDGE} is VLAN-aware, on {bridge['bridge_ports']}, with no address.")
+
+    # -- VMs and containers --
+
+    def _guests(self) -> None:
+        r = self.report
+        if target.POOL not in {str(p.get("poolid")) for p in self.api.get("pools") or []}:
+            r.add("fix", "guests", f"The pool {target.POOL} is missing.")
+        for g in sorted(self.api.get("cluster/resources", type="vm") or [], key=lambda g: int(g["vmid"])):
+            kind = "container" if g.get("type") == "lxc" else "VM"
+            label = f"{kind} {g['vmid']} ({g.get('name') or 'no name'})"
+            row = {"vmid": int(g["vmid"]), "name": str(g.get("name") or ""), "kind": kind,
+                   "status": str(g.get("status") or ""), "template": is_on(g.get("template")),
+                   "pool": str(g.get("pool") or ""), "cards": None, "agent": None}
+            r.guests.append(row)
+            try:
+                api_kind = "lxc" if kind == "container" else "qemu"
+                config = self.api.get(f"nodes/{g.get('node') or r.node}/{api_kind}/{g['vmid']}/config") or {}
+            except Exception as err:  # noqa: BLE001
+                r.add("unknown", "guests", f"Could not read {label}: {str(err)[:120]}")
+                continue
+            row["cards"] = cards_of(config)
+            if kind == "VM":
+                row["agent"] = agent_on(config)
+            if row["template"]:
+                continue
+            wrong = {c["bridge"] or "nothing" for c in row["cards"] if c["bridge"] != target.TEAM_BRIDGE}
+            if wrong:
+                r.add("fix", "guests", f"{label} is connected to {names(wrong)}, not {target.TEAM_BRIDGE}. "
+                      "It stays connected until someone changes it.")
+            if row["pool"] != target.POOL:
+                r.add("fix", "guests", f"{label} is not in the pool {target.POOL}, so students can't see it.")
+            if kind == "VM" and not row["agent"]:
+                r.add("look", "guests", f"{label} has its guest agent option turned off. Event flags need it.")
+
+    # -- storage --
+
+    def _storage(self) -> None:
+        r = self.report
+        stores = {str(s.get("storage")) for s in self.api.get(f"nodes/{r.node}/storage") or []}
+        if target.STORAGE not in stores:
+            r.add("fix", "storage", f"The storage {target.STORAGE} is missing.")
+        if target.ISO_STORAGE not in stores:
+            r.add("fix", "storage", f"The storage {target.ISO_STORAGE} is missing.")
+            return
+        for content, what in (("iso", "installer ISOs"), ("vztmpl", "container templates")):
+            files = self.api.get(f"nodes/{r.node}/storage/{target.ISO_STORAGE}/content", content=content) or []
+            if files:
+                r.add("ok", "storage", f"{what[0].upper()}{what[1:]} on {target.ISO_STORAGE}: {len(files)}.")
+            else:
+                r.add("fix", "storage", f"No {what} on {target.ISO_STORAGE}.")
+
+
+def inspect_server(api: ReadApi, *, team_users: Iterable[str] | None, own_logins: Iterable[str] = (),
+                   login: str = "") -> Report:
+    report = Inspector(api, team_users=team_users, own_logins=own_logins).run()
+    report.login = login
+    return report

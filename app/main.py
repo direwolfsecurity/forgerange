@@ -62,6 +62,7 @@ from app.routes.learn_netmap import router as learn_netmap_router
 from app.routes.learn_packets import router as learn_packets_router
 from app.routes.practice import router as practice_router
 from app.routes.practice_servers import router as practice_servers_router
+from app.routes.team_proxmox import router as team_proxmox_router
 from app.routes.core_build import router as core_build_router
 from app.routes.operations import router as operations_router
 from app.routes.team_equipment import router as team_equipment_router
@@ -164,6 +165,7 @@ app.include_router(learn_packets_router)
 app.include_router(paths_router)
 app.include_router(practice_router)
 app.include_router(practice_servers_router)
+app.include_router(team_proxmox_router)
 app.include_router(core_build_router)
 app.include_router(operations_router)
 app.include_router(team_equipment_router)

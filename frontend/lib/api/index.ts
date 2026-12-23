@@ -21,6 +21,7 @@ import { defenseApi } from "./defense";
 import { economyApi } from "./economy";
 import { greyctlApi } from "./greyctl";
 import { practiceServersApi } from "./practiceServers";
+import { teamProxmoxApi } from "./teamProxmox";
 import { coreBuildsApi } from "./coreBuilds";
 import { operationsApi } from "./operations";
 import { targetInstancesApi } from "./targetInstances";
@@ -67,6 +68,7 @@ export const api = {
   ...practiceApi,
   ...pathsApi,
   ...practiceServersApi,
+  ...teamProxmoxApi,
   ...coreBuildsApi,
   ...operationsApi,
   ...targetInstancesApi,
