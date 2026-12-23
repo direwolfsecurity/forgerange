@@ -10,7 +10,7 @@ TEAM = ["ana", "ben"]
 
 
 def check(server, team=TEAM, own=()):
-    return inspect_server(server, team_users=team, own_logins=own)
+    return inspect_server(server, team_users=team, own_logins=own).report
 
 
 def texts(report, level="fix"):
@@ -131,10 +131,9 @@ def test_no_snapshots_is_right_during_an_event():
     one(report, "VM.Snapshot", "during an event", level="look")
 
 
-@pytest.mark.parametrize("path", [BR0, BR0 + "/15"])
-def test_reaching_the_management_bridge_counts_inherited_rights(path):
+def test_reaching_the_management_bridge_counts_inherited_rights():
     server = FakeServer()
-    server.reach["ana@pve"] = {path: {"SDN.Use": 1}}
+    server.reach["ana@pve"] = {BR0: {"SDN.Use": 1}}
     report = check(server)
     assert "ben" not in one(report, "ana@pve", "vmbr0", "management")
 
@@ -177,3 +176,14 @@ def test_reading_configs():
         {"card": "net0", "bridge": "vmbr1", "tag": 100}, {"card": "net1", "bridge": "vmbr1", "tag": None}]
     assert agent_on({"agent": "1"}) and agent_on({"agent": "enabled=1,type=virtio"})
     assert not agent_on({}) and not agent_on({"agent": "enabled=0"})
+
+
+def test_one_vlan_on_vmbr0_is_not_called_the_management_side():
+    server = FakeServer()
+    server.reach["ana@pve"] = {f"{BR0}/15": {"SDN.Use": 1}}
+    server.guests[103] = ({"type": "qemu", "name": "kali", "pool": "team"},
+                          {"net0": "virtio=A,bridge=vmbr0,tag=15", "agent": "1"})
+    report = check(server)
+    one(report, "a VLAN on vmbr0", "skips the team's firewall", "ana@pve")
+    one(report, "VM 103", "vmbr0 (tag 15)")
+    assert not any("management side" in t for t in texts(report))

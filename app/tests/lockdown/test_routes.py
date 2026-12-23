@@ -15,7 +15,7 @@ from app.routes import team_proxmox
 from app.services.practice.server_setup import ProxmoxRootApi
 from runtime.proxmox_client import ProxmoxAuthFailed, ProxmoxClient, ProxmoxUnreachable
 
-from .helpers import FakeServer
+from .helpers import FakeServer, untouched_server
 
 FP = ":".join(["AA"] * 32)
 PASSWORD = "typed-once-not-real"
@@ -164,3 +164,56 @@ def test_the_real_clients_take_proxmoxs_own_path_option(cls, method, monkeypatch
 def test_the_check_is_handed_reads_only():
     api = team_proxmox.ReadOnly(lambda path, /, **params: None)
     assert not any(hasattr(api, name) for name in ("post", "put", "delete"))
+
+
+# ------------------------------------------------------------ lock down
+
+@pytest.fixture
+def open_server(server, monkeypatch):
+    """The team's server before lockdown, and the plan the admin is shown."""
+    fake = untouched_server()
+    monkeypatch.setattr(team_proxmox, "typed_api", lambda *a: fake)
+    monkeypatch.setattr(team_proxmox, "typed_write_api", lambda *a: fake)
+    return fake
+
+
+def lock(client, asset, **extra):
+    plan = client.post(url(asset), json=typed()).json()["plan"]
+    return client.post(url(asset).replace("/check", "/lock"), json=typed(plan=plan["key"], **extra))
+
+
+def test_lock_down_makes_the_listed_changes_and_shows_passwords_once(client, db, server, open_server):
+    plan = client.post(url(server), json=typed()).json()["plan"]
+    assert plan["steps"] and not plan["blocked"] and open_server.changes == []      # a check changes nothing
+    r = lock(client, server)
+    body = r.json()
+    assert r.status_code == 200 and body["failed"] == "" and body["done"] == plan["steps"]
+    assert r.headers["cache-control"] == "no-store"
+    given = {p["account"]: p["password"] for p in body["passwords"]}
+    assert given == open_server.passwords and set(given) == {"instructor@pve", *(f"{n}@pve" for n in STUDENTS)}
+    assert [f["text"] for f in body["report"]["findings"] if f["level"] == "fix"] == plan["by_hand"]
+    line = db.query(AdminEvent).filter(AdminEvent.kind == "server.lockdown", AdminEvent.server == server.name).one()
+    assert line.ok and not any(p in line.detail for p in [PASSWORD, *given.values()])
+
+
+def test_a_server_that_changed_since_the_list_is_left_alone(client, server, open_server):
+    old = client.post(url(server), json=typed()).json()["plan"]["key"]
+    open_server.users["new@pve"] = {"enable": 1}
+    r = client.post(url(server).replace("/check", "/lock"), json=typed(plan=old))
+    assert r.status_code == 409 and "Nothing was changed" in r.json()["detail"]
+    assert open_server.changes == []
+
+
+def test_a_student_login_cannot_run_lockdown(client, server, open_server):
+    r = lock(client, server, username="old1@pve")
+    assert r.status_code == 422 and open_server.changes == []
+
+
+def test_lockdown_needs_a_password_the_same_certificate_and_a_platform_admin(client, server, open_server, user):
+    path = url(server).replace("/check", "/lock")
+    assert client.post(path, json=typed(plan="x", password="")).status_code == 422
+    assert client.post(path, json=typed(plan="x", fingerprint=":".join(["BB"] * 32))).status_code == 409
+    user.role = RoleType.instructor
+    user.platform_roles = ["instructor"]
+    assert client.post(path, json=typed(plan="x")).status_code == 403
+    assert open_server.changes == []

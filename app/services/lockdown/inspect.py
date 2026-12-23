@@ -52,6 +52,7 @@ class Finding:
     level: str        # ok | fix | look | unknown
     area: str         # server | accounts | permissions | network | guests | storage
     text: str
+    by_hand: bool = False     # a person has to fix it: lockdown doesn't
 
 
 @dataclass
@@ -64,8 +65,9 @@ class Report:
     grants: list[dict] = field(default_factory=list)
     guests: list[dict] = field(default_factory=list)
 
-    def add(self, level: str, area: str, text: str) -> None:
-        self.findings.append(Finding(level, area, text))
+    def add(self, level: str, area: str, text: str, by_hand: bool = False) -> None:
+        # Lockdown never touches the host's network, disks or cluster.
+        self.findings.append(Finding(level, area, text, by_hand or area in ("server", "network", "storage")))
 
     @property
     def locked(self) -> bool:
@@ -139,6 +141,12 @@ class Inspector:
         self.team_users = None if team_users is None else {f"{u}@pve" for u in team_users}
         self.own = {login.split("!", 1)[0] for login in own_logins}
         self.report = Report()
+        self.clustered = False
+        self.users: dict[str, dict] = {}
+        self.groups: set[str] = set()
+        self.roles: dict[str, set[str]] = {}
+        self.pools: set[str] = set()
+        self.acl: list[dict] = []
 
     def run(self) -> Report:
         check_login(self.api)
@@ -165,7 +173,8 @@ class Inspector:
         nodes = [str(n.get("node")) for n in self.api.get("nodes") or []]
         r.node = nodes[0] if nodes else ""
         clusters = [c for c in self.api.get("cluster/status") or [] if c.get("type") == "cluster"]
-        if clusters or len(nodes) > 1:
+        self.clustered = bool(clusters) or len(nodes) > 1
+        if self.clustered:
             r.add("fix", "server", "This server is in a Proxmox cluster. Lockdown needs a standalone server.")
         else:
             r.add("ok", "server", "Standalone, not in a cluster.")
@@ -177,10 +186,9 @@ class Inspector:
         roles = {str(x["roleid"]): set(as_list(x.get("privs"))) for x in self.api.get("access/roles") or []}
         self.roles = roles
         self.acl = list(self.api.get("access/acl") or [])
-        groups = {str(g["groupid"]) for g in self.api.get("access/groups") or []}
+        self.groups = {str(g["groupid"]) for g in self.api.get("access/groups") or []}
         admins_on_root = {(a["type"], a["ugid"]) for a in self.acl
                           if a["path"] == "/" and roles.get(a["roleid"], set()) & set(ADMIN_PRIVS)}
-        self.users: dict[str, dict] = {}
         for u in self.api.get("access/users", full=1) or []:
             userid = str(u["userid"])
             in_groups = as_list(u.get("groups"))
@@ -199,7 +207,7 @@ class Inspector:
         order = ("root", "forgerange", "instructor", "admin", "team", "other")
         r.accounts = sorted(self.users.values(), key=lambda a: (order.index(a["kind"]), a["userid"]))
 
-        if target.GROUP not in groups:
+        if target.GROUP not in self.groups:
             r.add("fix", "accounts", f"The group {target.GROUP} is missing.")
         instructor = self.users.get(target.INSTRUCTOR)
         if instructor is None:
@@ -231,12 +239,12 @@ class Inspector:
 
     # -- permissions --
 
-    def _is_staff(self, userid: str) -> bool:
+    def is_staff(self, userid: str) -> bool:
         return userid in self.own or self.users.get(userid, {}).get("kind") in STAFF
 
     def _is_admin(self, kind: str, who: str) -> bool:
         if kind in ("user", "token"):
-            return self._is_staff(who.split("!", 1)[0])
+            return self.is_staff(who.split("!", 1)[0])
         return any(a["type"] == "group" and a["ugid"] == who and a["path"] == "/"
                    and self.roles.get(a["roleid"], set()) & set(ADMIN_PRIVS) for a in self.acl)
 
@@ -281,20 +289,25 @@ class Inspector:
         """Ask Proxmox itself, so inherited and group permissions count too."""
         r = self.report
         base = f"{target.SDN_ROOT}/{target.MGMT_BRIDGE}"
-        reach = []
+        reach, one_vlan = [], []
         for who, a in self.users.items():
-            if self._is_staff(who) or not a["enabled"]:
+            if self.is_staff(who) or not a["enabled"]:
                 continue
             # The one path covers inherited rights; the whole list covers single VLANs (vmbr0/15).
             found = dict(self.api.get("access/permissions", userid=who, path=base) or {})
             found.update(self.api.get("access/permissions", userid=who) or {})
-            if any("SDN.Use" in (privs or {}) for path, privs in found.items()
-                   if path == base or path.startswith(base + "/")):
+            paths = [path for path, privs in found.items() if "SDN.Use" in (privs or {})]
+            if base in paths:
                 reach.append(who)
+            elif any(path.startswith(base + "/") for path in paths):
+                one_vlan.append(who)
         if reach:
             r.add("fix", "permissions", f"These accounts can connect a VM to {target.MGMT_BRIDGE}, "
                   f"the management side: {names(reach)}.")
-        else:
+        if one_vlan:
+            r.add("fix", "permissions", f"These accounts can connect a VM to a VLAN on {target.MGMT_BRIDGE}, "
+                  f"which skips the team's firewall: {names(one_vlan)}.")
+        if not reach and not one_vlan:
             r.add("ok", "permissions", f"No student account can connect a VM to {target.MGMT_BRIDGE}.")
 
     # -- network --
@@ -322,7 +335,8 @@ class Inspector:
 
     def _guests(self) -> None:
         r = self.report
-        if target.POOL not in {str(p.get("poolid")) for p in self.api.get("pools") or []}:
+        self.pools = {str(p.get("poolid")) for p in self.api.get("pools") or []}
+        if target.POOL not in self.pools:
             r.add("fix", "guests", f"The pool {target.POOL} is missing.")
         for g in sorted(self.api.get("cluster/resources", type="vm") or [], key=lambda g: int(g["vmid"])):
             kind = "container" if g.get("type") == "lxc" else "VM"
@@ -342,10 +356,10 @@ class Inspector:
                 row["agent"] = agent_on(config)
             if row["template"]:
                 continue
-            wrong = {c["bridge"] or "nothing" for c in row["cards"] if c["bridge"] != target.TEAM_BRIDGE}
+            wrong = {(c["bridge"] or "nothing") + ("" if c["tag"] is None else f" (tag {c['tag']})") for c in row["cards"] if c["bridge"] != target.TEAM_BRIDGE}
             if wrong:
                 r.add("fix", "guests", f"{label} is connected to {names(wrong)}, not {target.TEAM_BRIDGE}. "
-                      "It stays connected until someone changes it.")
+                      "It stays connected until someone changes it.", by_hand=True)
             if row["pool"] != target.POOL:
                 r.add("fix", "guests", f"{label} is not in the pool {target.POOL}, so students can't see it.")
             if kind == "VM" and not row["agent"]:
@@ -370,7 +384,9 @@ class Inspector:
 
 
 def inspect_server(api: ReadApi, *, team_users: Iterable[str] | None, own_logins: Iterable[str] = (),
-                   login: str = "") -> Report:
-    report = Inspector(api, team_users=team_users, own_logins=own_logins).run()
-    report.login = login
-    return report
+                   login: str = "") -> Inspector:
+    """Read everything. The answer is in .report; lockdown plans from the rest."""
+    seen = Inspector(api, team_users=team_users, own_logins=own_logins)
+    seen.run()
+    seen.report.login = login
+    return seen
