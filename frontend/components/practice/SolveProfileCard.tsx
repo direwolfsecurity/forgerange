@@ -143,7 +143,15 @@ export function SolveProfileCard({
         </p>
       )}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Stat label="First packet to a target" value={at(d.first_packet_s)} sub={`of ${at(d.duration_s)} played`} />
+        <Stat
+          label="First packet to a target"
+          value={at(d.first_packet_after_up_s ?? d.first_packet_s)}
+          sub={
+            d.attacker_up_s !== null && d.attacker_up_s !== undefined && d.first_packet_after_up_s !== null && d.first_packet_after_up_s !== undefined
+              ? `after Kali was up (it took ${at(d.attacker_up_s)} to start)`
+              : `of ${at(d.duration_s)} played`
+          }
+        />
         <Stat label="Traffic" value={size(d.bytes_on_wire ?? 0)} sub={`${(d.packets ?? 0).toLocaleString()} packets`} />
         <Stat
           label="Connections"

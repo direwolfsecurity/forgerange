@@ -144,6 +144,10 @@ export interface ProfileAlert {
 export interface SolveDescriptors {
   duration_s?: number;
   first_packet_s?: number | null;
+  /** When Kali first sent anything (its network was up), seconds after the lab was ready. */
+  attacker_up_s?: number | null;
+  /** First packet to a target, counted from when Kali was up. */
+  first_packet_after_up_s?: number | null;
   bytes_on_wire?: number;
   packets?: number;
   flow_count?: number;

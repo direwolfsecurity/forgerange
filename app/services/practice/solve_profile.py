@@ -88,6 +88,14 @@ def summarize(
     # Flows that answered with data (a service that talked back), not just a refused probe.
     answered = sum(1 for f in lab_flows if int(f.get("bytes_back") or 0) > 0 and int(f.get("pkts_back") or 0) > 1)
     first_packet = min((f["start"] for f in lab_flows if f.get("src") in attackers), default=None)
+    # When the attacker's machine first said anything at all (Kali's own broadcasts
+    # once its network is up). Kali takes a minute or two to boot after the lab is
+    # "ready", and that wait is not the student's: time to the first packet is also
+    # counted from here.
+    attacker_up = min((f["start"] for f in flows if f.get("src") in attackers), default=None)
+    after_up = None
+    if first_packet is not None and attacker_up is not None:
+        after_up = round(max(0.0, first_packet - attacker_up), 1)
 
     by_sig: dict[Any, dict] = {}
     for alert in alerts:
@@ -108,6 +116,8 @@ def summarize(
         "profile_version": PROFILE_VERSION,
         "duration_s": round(max(0.0, window_end - window_start), 1),
         "first_packet_s": _seconds_after(window_start, first_packet),
+        "attacker_up_s": _seconds_after(window_start, attacker_up),
+        "first_packet_after_up_s": after_up,
         "bytes_on_wire": bytes_total,
         "packets": packets_total,
         "flow_count": len(lab_flows),
@@ -133,7 +143,7 @@ def xapi_result(profile: dict) -> dict:
     """The profile as xAPI result extensions for an "observed" statement."""
     base = "https://forgerange.com/xapi/extensions/"
     d = profile.get("descriptors") or {}
-    keys = ("duration_s", "first_packet_s", "bytes_on_wire", "packets", "flow_count", "ports_touched",
+    keys = ("duration_s", "first_packet_s", "attacker_up_s", "first_packet_after_up_s", "bytes_on_wire", "packets", "flow_count", "ports_touched",
             "protocols", "alert_count", "alert_signatures", "first_alert_s", "attempts", "hints_used",
             "first_right_answer_s", "profile_version")
     ext = {base + key: d.get(key) for key in keys}

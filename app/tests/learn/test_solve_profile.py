@@ -127,3 +127,23 @@ def test_a_waiting_profile_says_when_it_will_be_ready():
     assert "contradiction" not in view
     p.state = "done"
     assert profile_view(p, for_teacher=False)["ready_after"] is None
+
+
+def test_time_to_first_packet_is_also_counted_from_when_kali_came_up():
+    """Tim, 2026-12-23: the clock started while Kali was still booting. Kali's own
+    first broadcast marks when it was up; the first packet to the target counts from there."""
+    events = load("scan-and-web.jsonl")
+    first_probe = min(e["start"] for e in events if e.get("t") == "flow")
+    boot_chatter = {"t": "flow", "start": first_probe - 31.0, "end": first_probe - 31.0, "app": "failed",
+                    "state": "new", "pkts_out": 1, "pkts_back": 0, "bytes_out": 649, "bytes_back": 0,
+                    "src": KALI, "sport": 42488, "dst": "239.255.255.250", "dport": 3702, "proto": "UDP"}
+    d = profile_of([boot_chatter] + events, answers=answers())["descriptors"]
+    assert d["first_packet_s"] == pytest.approx(60.8, abs=0.2)      # from "ready", as before
+    assert d["attacker_up_s"] == pytest.approx(29.8, abs=0.2)
+    assert d["first_packet_after_up_s"] == pytest.approx(31.0, abs=0.2)
+    assert d["flow_count"] == 201                                    # the broadcast is not lab traffic
+
+
+def test_a_quiet_kali_has_no_up_time():
+    d = profile_of([], answers=answers())["descriptors"]
+    assert d["attacker_up_s"] is None and d["first_packet_after_up_s"] is None
