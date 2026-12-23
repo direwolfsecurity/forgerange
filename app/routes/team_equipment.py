@@ -16,6 +16,7 @@ from app.core.policies import assert_can_write_teams
 from app.core.security import get_current_user
 from app.db import get_db
 from app.models import Team, TeamMember
+from app.models.proxmox_signin import ProxmoxSignin
 from app.models.range_asset import RangeAsset
 from app.models.self_register import AssetService, TeamMarker
 from app.models.team_asset import TeamAsset
@@ -30,6 +31,7 @@ from app.schemas.team_equipment import (
     TeamLiveOut,
 )
 from app.services import checker_feed, checker_live, range_feed, team_live
+from app.services.proxmox_signin import PATH as SIGNIN_PATH
 from app.services.team_equipment import (
     assert_team_access,
     is_platform_admin,
@@ -101,9 +103,13 @@ def team_equipment(db: Session, team: Team) -> list[EquipmentOut]:
     hosts = [a.name for a in assets if a.kind == "hypervisor"]
     only_host = hosts[0] if len(hosts) == 1 else None
 
+    one_login = {row.asset_id for row in db.query(ProxmoxSignin).filter(ProxmoxSignin.asset_id.in_(ids))} if ids else set()
+
     out = []
     for a in assets:
         item = equipment_out(a, team, show_team=True)
+        if a.id in one_login:
+            item.open_url = f"{SIGNIN_PATH}/open/{a.id}"
         item.is_server = a.kind in SERVER_KINDS
         item.host = a.host or None
         if item.is_server:

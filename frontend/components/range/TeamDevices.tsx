@@ -234,7 +234,7 @@ export function TeamDevices({
                   </td>
                   <td className="px-3 py-2 font-comp-mono">{h.seat_network ?? "—"}</td>
                   <td className="px-3 py-2 font-comp-mono">
-                    <ManageLink kind={h.kind} address={h.mgmt_address} />
+                    <ManageLink kind={h.kind} address={h.mgmt_address} openUrl={h.open_url} />
                   </td>
                   <td className="px-3 py-2">{runsCell(h)}</td>
                   <td className="px-3 py-2">
@@ -299,7 +299,7 @@ export function TeamDevices({
                   <td className="px-3 py-2">
                     <div className="whitespace-nowrap font-medium">{s.name}</div>
                     <div className="font-comp-mono text-xs">
-                      <ManageLink kind={s.kind} address={s.mgmt_address} />
+                      <ManageLink kind={s.kind} address={s.mgmt_address} openUrl={s.open_url} />
                     </div>
                     {s.outside_address && s.outside_address !== s.mgmt_address && (
                       <div className="font-comp-mono text-xs text-comp-text-dim" title="Where the service checker reaches it">

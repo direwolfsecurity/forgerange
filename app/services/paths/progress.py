@@ -68,12 +68,15 @@ def _placeholders(markdown: str) -> dict[str, str]:
 
 
 def fill(markdown: str, *, seat: int | None, team_name: str | None,
-         proxmox_url: str | None = None) -> str:
+         proxmox_url: str | None = None, proxmox_link: str | None = None) -> str:
     """The guide with this team's own values: {seat} becomes 105, {team} the
     team's name, {proxmox_url} the team's Proxmox web address, and every placeholder the guide's own table defines (like
     {web_public} = 192.168.{seat}.80) its value. The table rows that define
     them stay as written, so the page still teaches where the number comes
-    from."""
+    from. proxmox_link is where a link to {proxmox_url} goes instead: the
+    ForgeRange address that signs the student in."""
+    if proxmox_link:
+        markdown = markdown.replace(f"]({PROXMOX})", f"]({proxmox_link})")
     names = _placeholders(markdown)
     known: dict[str, str] = {}
     if seat is not None:

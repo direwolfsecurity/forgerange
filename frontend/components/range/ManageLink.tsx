@@ -2,6 +2,7 @@
 
 // "Manage it at": a device's management address as a link.
 //   Proxmox (hypervisor)  -> https://ADDRESS:8006 in a new tab
+//                            (or openUrl, which signs the student in first)
 //   everything else       -> ssh://ADDRESS, which opens PuTTY on a PC that
 //                            ran ssh-links.ps1 once (see SshLinksHelp)
 // A copy button sits next to it for when links are not set up.
@@ -18,10 +19,12 @@ export function ManageLink({
   kind,
   address,
   user,
+  openUrl,
 }: {
   kind: string;
   address: string | null | undefined;
   user?: string | null;
+  openUrl?: string | null;
 }) {
   const [copied, setCopied] = useState(false);
   if (!address) return <span>—</span>;
@@ -41,7 +44,7 @@ export function ManageLink({
   return (
     <span className="inline-flex items-center gap-1 whitespace-nowrap">
       <a
-        href={url}
+        href={openUrl || url}
         target={web ? "_blank" : undefined}
         rel={web ? "noopener noreferrer" : undefined}
         title={web ? `Open ${url}` : `Open in PuTTY (${url})`}

@@ -138,10 +138,12 @@ class Inspector:
         """team_users: ForgeRange usernames on the server's team, or None when
         the server has no team. own_logins: accounts ForgeRange itself uses."""
         self.api = api
-        self.team_users = None if team_users is None else {f"{u}@pve" for u in team_users}
+        self.team_names = None if team_users is None else set(team_users)
+        self.team_users: set[str] | None = None     # as accounts here: name@pve, or name@forgerange
         self.own = {login.split("!", 1)[0] for login in own_logins}
         self.report = Report()
         self.clustered = False
+        self.one_login = False
         self.users: dict[str, dict] = {}
         self.groups: set[str] = set()
         self.roles: dict[str, set[str]] = {}
@@ -183,6 +185,10 @@ class Inspector:
 
     def _accounts(self) -> None:
         r = self.report
+        self.one_login = any(d.get("realm") == target.SIGNIN_REALM and d.get("type") == "openid"
+                             for d in self.api.get("access/domains") or [])
+        realm = target.SIGNIN_REALM if self.one_login else "pve"
+        self.team_users = None if self.team_names is None else {f"{n}@{realm}" for n in self.team_names}
         roles = {str(x["roleid"]): set(as_list(x.get("privs"))) for x in self.api.get("access/roles") or []}
         self.roles = roles
         self.acl = list(self.api.get("access/acl") or [])
@@ -224,6 +230,9 @@ class Inspector:
             elif a["kind"] == "other" and live:
                 if self.team_users is None:
                     r.add("fix", "accounts", f"{who} can log in, but this server has no team in ForgeRange.")
+                elif who.rsplit("@", 1)[0] in (self.team_names or ()):
+                    now = "through ForgeRange now" if self.one_login else "with a Proxmox password now"
+                    r.add("fix", "accounts", f"{who} is the student's old account. Students sign in {now}.")
                 else:
                     r.add("fix", "accounts", f"{who} can log in, but is not on this team in ForgeRange.")
             elif a["kind"] == "team":

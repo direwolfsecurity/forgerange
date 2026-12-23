@@ -8,6 +8,7 @@ from __future__ import annotations
 GROUP = "students"
 POOL = "team"
 INSTRUCTOR = "instructor@pve"
+SIGNIN_REALM = "forgerange"     # students are name@forgerange when the server has one login turned on
 STORAGE = "rangedata"          # VM and container disks
 ISO_STORAGE = "local"          # installer ISOs and container templates
 

@@ -257,9 +257,15 @@ platform admin only.
 
 Team servers (`app/routes/team_proxmox.py`, checks in `app/services/lockdown/`). **Authorization:** platform admin only.
 
-* GET `/api/team-proxmox/servers` — the team Proxmox servers: every `hypervisor` in the Range Inventory that is given to a team or sits in the `seat` zone (`asset_id`, `name`, `address`, `team_name`, `saved_login`)
+* GET `/api/team-proxmox/servers` — the team Proxmox servers: every `hypervisor` in the Range Inventory that is given to a team or sits in the `seat` zone (`asset_id`, `name`, `address`, `team_name`, `saved_login`, `one_login`)
 * POST `/api/team-proxmox/servers/{asset_id}/check` — compare the server's accounts, permissions, network, VMs and storage with what lockdown expects. Only reads. Empty body: use the saved login. Body `{"username", "password", "fingerprint"}`: use that login once (never stored; 409 if the certificate changed). Answers `{"status": "done", "report"}`, or `{"status": "needs_login", "reason"}` when there is no saved login or it can't read everything. Findings have a level: `ok`, `fix`, `look` (a person should decide), `unknown` (could not be read); `by_hand` marks the ones lockdown doesn't fix. A done check also has `plan`: `key`, `steps` (every change lockdown would make), `by_hand`, `blocked`
 * POST `/api/team-proxmox/servers/{asset_id}/lock` — make the changes the plan listed. Body `{"username", "password", "fingerprint", "plan"}`: a staff login typed for this (never stored) and the plan's `key`; 409 when the server or team changed since. Stops at the first failure and is safe to run again. Answers `done`, `failed`, `error`, `not_run`, `passwords` (new accounts, shown once, never stored) and a fresh `report`. Never stops, moves or deletes a VM; turns accounts off, never deletes them
+* POST `/api/team-proxmox/servers/{asset_id}/one-login` — let the team's students sign in to this server through ForgeRange. Body `{"username", "password", "fingerprint", "site"}`: a staff login used once, and ForgeRange's own `https://` address. Adds the OpenID Connect realm `forgerange` and has the server test it; when the test fails it is taken off again and the answer has `error` and the `command` that makes the server trust the range root. `/one-login/off` removes it. Run check and lock after either one: that is what makes the accounts (`name@forgerange` when on, `name@pve` when off)
+
+One login (`app/routes/proxmox_signin.py`, migration `041_proxmox_signin.sql`). ForgeRange is a separate OpenID Connect provider for each server, with its own secret and signing key. Only players on the server's team get in; no password is passed on.
+
+* GET `/api/proxmox-signin/open/{asset_id}` — the link in My team and the guides: starts the sign-in, or falls back to the server's own login page
+* GET `/api/proxmox-signin/{client_id}/.well-known/openid-configuration`, `/keys`, `/authorize`, POST `/token` — the protocol. Codes work once, for 60 seconds, with PKCE (S256) required
 
 ## 5g. Range operations: Running now and Logs
 

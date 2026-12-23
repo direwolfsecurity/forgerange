@@ -113,8 +113,8 @@ export function LockdownDone({ result }: { result: LockdownResult }) {
         <section className="space-y-2 rounded-md border border-amber-500/50 px-3 py-2">
           <h3 className="font-medium text-amber-500">Write these passwords down now</h3>
           <p>
-            They are shown once and ForgeRange keeps no copy. At login, students choose the realm &quot;Proxmox VE
-            authentication server&quot; and leave out the part from the @.
+            They are shown once and ForgeRange keeps no copy. At login, choose the realm &quot;Proxmox VE
+            authentication server&quot; and leave out the part from the @. Students with one login turned on have no password here.
           </p>
           <div className="overflow-x-auto">
             <table className="w-full">

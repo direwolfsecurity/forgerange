@@ -1,0 +1,190 @@
+# app/services/proxmox_signin.py
+#
+# One login for a team's Proxmox server. Proxmox trusts ForgeRange to say who
+# is signing in (OpenID Connect, the same thing "Sign in with ..." buttons use).
+# No password is ever passed on: ForgeRange doesn't have it either.
+#
+#   1. The student opens the server's link in ForgeRange.
+#   2. Proxmox makes a sign-in request, and the browser brings it to /authorize.
+#   3. ForgeRange checks that the student is logged in and on this server's
+#      team, and sends the browser back to Proxmox with a one-time code.
+#   4. Proxmox swaps the code for a signed note with the username (/token).
+#
+# The Proxmox side is a "realm" named forgerange. It never makes accounts:
+# lockdown does, so a student without one still can't get in.
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import secrets
+from datetime import datetime, timedelta, timezone
+from typing import Any, Optional
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from jose import jwt
+from sqlalchemy.orm import Session
+
+from app.core.security import fernet_decrypt, fernet_encrypt
+from app.models import Team, TeamMember, User
+from app.models.enums import RoleType
+from app.models.proxmox_signin import ProxmoxSignin, ProxmoxSigninCode
+from app.models.team_asset import TeamAsset
+from app.services.lockdown.target import SIGNIN_REALM
+
+PATH = "/api/proxmox-signin"
+CODE_SECONDS = 60
+TOKEN_SECONDS = 300
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def sha256_hex(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _b64(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+
+# ------------------------------------------------------------------ one server's sign-in
+
+def turn_on(db: Session, *, asset_id, site: str, origin: str, fingerprint: str) -> tuple[ProxmoxSignin, str]:
+    """New client id, secret and key for a server (replacing any it had).
+    The secret is only returned: Proxmox keeps it, ForgeRange a hash of it."""
+    row = db.get(ProxmoxSignin, asset_id)
+    if row is None:
+        row = ProxmoxSignin(asset_id=asset_id)
+        db.add(row)
+    secret = secrets.token_hex(32)
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                            serialization.NoEncryption()).decode()
+    row.client_id = secrets.token_hex(16)
+    row.secret_hash = sha256_hex(secret)
+    row.issuer = f"{site}{PATH}/{row.client_id}"
+    row.origin = origin
+    row.fingerprint = fingerprint
+    row.signing_key_encrypted = fernet_encrypt(pem)
+    db.flush()
+    return row, secret
+
+
+def by_client(db: Session, client_id: str) -> Optional[ProxmoxSignin]:
+    return db.query(ProxmoxSignin).filter(ProxmoxSignin.client_id == client_id).first()
+
+
+def realm_options(row: ProxmoxSignin, secret: str) -> dict[str, Any]:
+    """What Proxmox is told. autocreate stays off: only lockdown makes accounts."""
+    return {"issuer-url": row.issuer, "client-id": row.client_id, "client-key": secret, "scopes": "profile",
+            "query-userinfo": 0, "autocreate": 0, "default": 1, "comment": "ForgeRange (one login)"}
+
+
+def write_realm(api, row: ProxmoxSignin, secret: str) -> None:
+    options = realm_options(row, secret)
+    if any(d.get("realm") == SIGNIN_REALM for d in api.get("access/domains") or []):
+        api.put(f"access/domains/{SIGNIN_REALM}", options)
+    else:
+        # The claim is fixed for the life of a realm: Proxmox refuses it in a change.
+        api.post("access/domains", {"realm": SIGNIN_REALM, "type": "openid",
+                                    "username-claim": "preferred_username", **options})
+
+
+def remove_realm(api) -> None:
+    if any(d.get("realm") == SIGNIN_REALM for d in api.get("access/domains") or []):
+        api.delete(f"access/domains/{SIGNIN_REALM}")
+
+
+def test_realm(api, row: ProxmoxSignin) -> None:
+    """Proxmox fetches ForgeRange's sign-in page details to answer this, so it
+    proves the network path and the certificate. Raises when it can't."""
+    url = api.post("access/openid/auth-url", {"realm": SIGNIN_REALM, "redirect-url": row.origin})
+    if not is_our_address(row, url):
+        raise RuntimeError("Proxmox gave an unexpected sign-in address.")
+
+
+def is_our_address(row: ProxmoxSignin, url: Any) -> bool:
+    return str(url or "").startswith(f"{row.issuer}/authorize?")
+
+
+# ------------------------------------------------------------------ signing a student in
+
+def may_sign_in(db: Session, row: ProxmoxSignin, user) -> bool:
+    """A player on the team that has this server right now."""
+    if getattr(user, "role", None) != RoleType.player:
+        return False
+    return (db.query(TeamMember.user_id)
+            .join(TeamAsset, TeamAsset.team_id == TeamMember.team_id)
+            .join(Team, Team.id == TeamMember.team_id)
+            .filter(TeamAsset.asset_id == row.asset_id, TeamMember.user_id == user.id).first()) is not None
+
+
+def make_code(db: Session, row: ProxmoxSignin, user, *, nonce: str, challenge: str) -> str:
+    db.query(ProxmoxSigninCode).filter(ProxmoxSigninCode.expires_at < _now()).delete()
+    code = secrets.token_urlsafe(32)
+    db.add(ProxmoxSigninCode(code_hash=sha256_hex(code), asset_id=row.asset_id, user_id=user.id, nonce=nonce,
+                             challenge=challenge, expires_at=_now() + timedelta(seconds=CODE_SECONDS)))
+    db.flush()
+    return code
+
+
+def secret_matches(row: ProxmoxSignin, secret: str) -> bool:
+    return hmac.compare_digest(row.secret_hash, sha256_hex(secret))
+
+
+def use_code(db: Session, row: ProxmoxSignin, *, code: str, verifier: str) -> Optional[dict]:
+    """The answer to Proxmox, or None. A code is gone after one try, right or wrong."""
+    found = (db.query(ProxmoxSigninCode)
+             .filter(ProxmoxSigninCode.code_hash == sha256_hex(code), ProxmoxSigninCode.asset_id == row.asset_id)
+             .with_for_update().first())
+    if found is None:
+        return None
+    user_id, nonce, challenge, expires = found.user_id, found.nonce, found.challenge, found.expires_at
+    db.delete(found)
+    db.flush()
+    if expires < _now() or not hmac.compare_digest(challenge, _b64(hashlib.sha256(verifier.encode()).digest())):
+        return None
+    user = db.get(User, user_id)
+    if user is None or not may_sign_in(db, row, user):
+        return None
+    now = int(_now().timestamp())
+    claims = {"iss": row.issuer, "sub": str(user.id), "aud": row.client_id, "iat": now, "exp": now + TOKEN_SECONDS,
+              "nonce": nonce, "preferred_username": user.username}
+    note = jwt.encode(claims, fernet_decrypt(row.signing_key_encrypted), algorithm="RS256",
+                      headers={"kid": row.client_id})
+    # Proxmox wants an access token too, but nothing here accepts one.
+    return {"access_token": secrets.token_urlsafe(16), "token_type": "Bearer", "expires_in": TOKEN_SECONDS,
+            "id_token": note}
+
+
+# ------------------------------------------------------------------ what Proxmox reads
+
+def discovery(row: ProxmoxSignin) -> dict:
+    return {
+        "issuer": row.issuer,
+        "authorization_endpoint": f"{row.issuer}/authorize",
+        "token_endpoint": f"{row.issuer}/token",
+        "jwks_uri": f"{row.issuer}/keys",
+        "response_types_supported": ["code"],
+        "grant_types_supported": ["authorization_code"],
+        "subject_types_supported": ["public"],
+        "id_token_signing_alg_values_supported": ["RS256"],
+        "token_endpoint_auth_methods_supported": ["client_secret_basic"],
+        "code_challenge_methods_supported": ["S256"],
+        "scopes_supported": ["openid", "profile"],
+        "claims_supported": ["sub", "preferred_username"],
+    }
+
+
+def public_keys(row: ProxmoxSignin) -> dict:
+    key = serialization.load_pem_private_key(fernet_decrypt(row.signing_key_encrypted).encode(), password=None)
+    numbers = key.public_key().public_numbers()
+
+    def number(n: int) -> str:
+        return _b64(n.to_bytes((n.bit_length() + 7) // 8, "big"))
+    return {"keys": [{"kty": "RSA", "use": "sig", "alg": "RS256", "kid": row.client_id,
+                      "n": number(numbers.n), "e": number(numbers.e)}]}

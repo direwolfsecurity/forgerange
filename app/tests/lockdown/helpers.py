@@ -41,6 +41,7 @@ class FakeServer:
             102: ({"type": "lxc", "name": "www", "pool": "team"}, {"net0": "name=eth0,bridge=vmbr1,tag=50"}),
         }
         self.storage = ["local", "rangedata"]
+        self.realms = {"pam": {"type": "pam"}, "pve": {"type": "pve"}}
         self.content = {"iso": [{}], "vztmpl": [{}]}
 
     def get(self, path, /, **params):
@@ -63,6 +64,7 @@ class FakeServer:
             "nodes": [{"node": n} for n in self.nodes],
             "cluster/status": self.cluster,
             "access/roles": [{"roleid": r, "privs": ",".join(sorted(p))} for r, p in self.roles.items()],
+            "access/domains": [{"realm": r, "type": v["type"]} for r, v in self.realms.items()],
             "access/groups": [{"groupid": g} for g in self.groups],
             "access/users": [{"userid": u, **v} for u, v in self.users.items()],
             "access/acl": self.acl,
@@ -118,12 +120,24 @@ class ChangingServer(FakeServer):
         elif path == "pools":
             self.pools.append(data["poolid"])
         elif path == "access/users":
-            assert data["userid"] not in self.users and 8 <= len(data["password"]) <= 64
+            assert data["userid"] not in self.users
+            assert data["userid"].endswith("@forgerange") or 8 <= len(data["password"]) <= 64
             assert data.get("groups", "students") in self.groups
             self.users[data["userid"]] = {"enable": 1, "groups": data.get("groups", "")}
-            self.passwords[data["userid"]] = data["password"]
+            if "password" in data:
+                self.passwords[data["userid"]] = data["password"]
+        elif path == "access/domains":
+            assert data["realm"] not in self.realms
+            self.realms[data["realm"]] = data
+        elif path == "access/openid/auth-url":
+            return self.auth_url(data)
         else:
             raise AssertionError(path)
+
+    def auth_url(self, data):
+        """Like Proxmox, only without fetching ForgeRange's details first."""
+        realm = self.realms[data["realm"]]
+        return f"{realm['issuer-url']}/authorize?client_id={realm['client-id']}"
 
     def put(self, path, data=None):
         self._change("put", path, data)
@@ -135,6 +149,9 @@ class ChangingServer(FakeServer):
                 self.acl = [a for a in self.acl if {**a, "propagate": 1} != row]
             else:
                 self.acl.append(row)
+        elif path.startswith("access/domains/"):
+            assert "username-claim" not in data and "type" not in data
+            self.realms[path.split("/")[-1]].update(data)
         elif path == "pools":
             assert data["poolid"] in self.pools
             guest = self.guests[int(data["vms"])][0]
@@ -150,6 +167,9 @@ class ChangingServer(FakeServer):
 
     def delete(self, path, **params):
         self._change("delete", path, params)
+        if path.startswith("access/domains/"):
+            del self.realms[path.split("/")[-1]]
+            return
         self.consoles = [c for c in self.consoles if c["upid"] != unquote(path.split("/")[-1])]
 
 

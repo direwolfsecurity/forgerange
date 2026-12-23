@@ -44,6 +44,8 @@ class EquipmentOut(BaseModel):
     # Filled in for a team's own list (GET /api/teams/{id}/equipment and
     # /api/me/teams), left empty in the instructor's device picker.
     is_server: bool = False
+    # A Proxmox host with one login on: the ForgeRange link that signs the student in.
+    open_url: Optional[str] = None
     # The host field of the inventory, as typed (or set on the team page).
     host: Optional[str] = None
     # What a server runs on: host, or else the team's only Proxmox host

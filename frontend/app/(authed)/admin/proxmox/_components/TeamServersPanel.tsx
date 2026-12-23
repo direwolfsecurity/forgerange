@@ -2,13 +2,15 @@
 
 // The teams' own Proxmox servers, from the Range Inventory. "Check permissions"
 // reads one and shows how it differs from lockdown. It changes nothing.
+// "One login" lets the team's students sign in to it through ForgeRange.
 
-import { useEffect, useState } from "react";
-import { ClipboardCheck } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { ClipboardCheck, KeyRound } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import type { TeamServer } from "@/lib/api/teamProxmox";
+import { OneLoginDialog } from "./OneLoginDialog";
 import { PermissionsCheckDialog } from "./PermissionsCheckDialog";
 
 export function TeamServersPanel() {
@@ -16,12 +18,16 @@ export function TeamServersPanel() {
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState<TeamServer | null>(null);
 
-  useEffect(() => {
+  const [signin, setSignin] = useState<TeamServer | null>(null);
+
+  const load = useCallback(() => {
     api
       .listTeamServers()
       .then(setServers)
       .catch((err) => setError(err instanceof Error ? err.message : "Could not load the team servers"));
   }, []);
+
+  useEffect(load, [load]);
 
   return (
     <div className="space-y-3">
@@ -41,6 +47,7 @@ export function TeamServersPanel() {
               <th className="px-3 py-2 text-left">Address</th>
               <th className="px-3 py-2 text-left">Team</th>
               <th className="px-3 py-2 text-left">Saved login</th>
+              <th className="px-3 py-2 text-left">One login</th>
               <th className="px-3 py-2" />
             </tr>
           </thead>
@@ -51,7 +58,12 @@ export function TeamServersPanel() {
                 <td className="px-3 py-2 text-muted-foreground">{s.address ?? "none in the inventory"}</td>
                 <td className="px-3 py-2">{s.team_name ?? <span className="text-muted-foreground">no team</span>}</td>
                 <td className="px-3 py-2 text-muted-foreground">{s.saved_login ?? "none, asks for root"}</td>
-                <td className="px-3 py-2 text-right">
+                <td className="px-3 py-2 text-muted-foreground">{s.one_login ? "on" : "off"}</td>
+                <td className="px-3 py-2 text-right whitespace-nowrap space-x-2">
+                  <Button size="sm" variant="outline" disabled={!s.address} onClick={() => setSignin(s)}>
+                    <KeyRound className="w-4 h-4 mr-1" />
+                    One login…
+                  </Button>
                   <Button size="sm" variant="outline" disabled={!s.address} onClick={() => setChecking(s)}>
                     <ClipboardCheck className="w-4 h-4 mr-1" />
                     Check permissions
@@ -61,7 +73,7 @@ export function TeamServersPanel() {
             ))}
             {(!servers || servers.length === 0) && !error && (
               <tr>
-                <td colSpan={5} className="px-3 py-4 text-center text-muted-foreground">
+                <td colSpan={6} className="px-3 py-4 text-center text-muted-foreground">
                   {servers ? "No team Proxmox servers in the Range Inventory yet." : "Loading…"}
                 </td>
               </tr>
@@ -70,6 +82,15 @@ export function TeamServersPanel() {
         </table>
       </div>
       {checking && <PermissionsCheckDialog server={checking} onClose={() => setChecking(null)} />}
+      {signin && (
+        <OneLoginDialog
+          server={signin}
+          onClose={(changed) => {
+            setSignin(null);
+            if (changed) load();
+          }}
+        />
+      )}
     </div>
   );
 }

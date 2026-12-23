@@ -11,6 +11,8 @@ export interface TeamServer {
   address: string | null;
   team_name: string | null;
   saved_login: string | null;
+  /** Students sign in to it through ForgeRange. */
+  one_login: boolean;
 }
 
 export type FindingLevel = "ok" | "fix" | "look" | "unknown";
@@ -79,10 +81,29 @@ export interface LockBody {
   plan: string;
 }
 
+/** error set: it could not be turned on, and command is what usually fixes it. */
+export interface OneLoginResult {
+  on: boolean;
+  error: string;
+  command: string;
+}
+
+export interface OneLoginBody {
+  username: string;
+  password: string;
+  fingerprint: string;
+  /** This site's own https:// address, as browsers and the server reach it. Only to turn on. */
+  site?: string;
+}
+
 export const teamProxmoxApi = {
   listTeamServers: () => get<TeamServer[]>("/api/team-proxmox/servers"),
   checkTeamServer: (assetId: string, login: CheckLogin = {}) =>
     post<CheckLogin, CheckResult>(`/api/team-proxmox/servers/${assetId}/check`, login),
   lockTeamServer: (assetId: string, body: LockBody) =>
     post<LockBody, LockdownResult>(`/api/team-proxmox/servers/${assetId}/lock`, body),
+  turnOnOneLogin: (assetId: string, body: OneLoginBody) =>
+    post<OneLoginBody, OneLoginResult>(`/api/team-proxmox/servers/${assetId}/one-login`, body),
+  turnOffOneLogin: (assetId: string, body: OneLoginBody) =>
+    post<OneLoginBody, OneLoginResult>(`/api/team-proxmox/servers/${assetId}/one-login/off`, body),
 };
