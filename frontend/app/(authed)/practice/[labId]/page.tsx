@@ -21,8 +21,7 @@ import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
-  ArrowLeft, Check, Clock, ExternalLink, Flag, Lightbulb, Monitor, PanelLeftClose, PanelLeftOpen, Play, Server, Square,
-  Trophy,
+  ArrowLeft, Check, Clock, ExternalLink, Flag, Lightbulb, Monitor, PanelLeftClose, PanelLeftOpen, Play, Server, Trophy,
 } from "lucide-react";
 
 import { api } from "@/lib/api";
@@ -33,6 +32,7 @@ import { PackCredits } from "@/components/learn/PackCredits";
 import { RunBar } from "@/components/practice/RunBar";
 import { KaliConsole } from "@/components/practice/KaliConsole";
 import { SolveProfileCard } from "@/components/practice/SolveProfileCard";
+import { StopLabButton } from "@/components/practice/StopLabButton";
 import { clock, useRun } from "@/components/practice/useRun";
 import { cn } from "@/lib/utils";
 
@@ -263,8 +263,8 @@ function Workspace({
   const [popped, setPopped] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
-  async function act(kind: "extend" | "stop") {
-    onChange(kind === "extend" ? await api.extendPracticeRun(run.id) : await api.stopPracticeRun(run.id));
+  async function extend() {
+    onChange(await api.extendPracticeRun(run.id));
   }
 
   function popOut() {
@@ -339,7 +339,7 @@ function Workspace({
             <Clock className="h-4 w-4 text-comp-text-faint" aria-hidden /> {clock(secondsLeft)}
           </span>
           {run.can_extend && (
-            <button type="button" onClick={() => void act("extend")}
+            <button type="button" onClick={() => void extend()}
               className="rounded-sm border border-comp-line px-3 py-1 hover:border-comp-line-strong">
               +30 min
             </button>
@@ -363,10 +363,11 @@ function Workspace({
               <ExternalLink className="h-4 w-4" aria-hidden /> Pop out Kali
             </button>
           )}
-          <button type="button" onClick={() => void act("stop")}
-            className="inline-flex items-center gap-1 rounded-sm border border-comp-line px-3 py-1 hover:border-comp-line-strong">
-            <Square className="h-3.5 w-3.5" aria-hidden /> Stop
-          </button>
+          <StopLabButton
+            run={run}
+            onChange={onChange}
+            className="inline-flex items-center gap-1 rounded-sm border border-comp-line px-3 py-1 hover:border-comp-line-strong"
+          />
         </div>
         {notice && <p className="w-full text-xs text-comp-signal">{notice}</p>}
       </div>

@@ -7,6 +7,7 @@ import { useParams } from "next/navigation";
 
 import { api } from "@/lib/api";
 import { KaliConsole } from "@/components/practice/KaliConsole";
+import { StopLabButton } from "@/components/practice/StopLabButton";
 import { clock, useRun } from "@/components/practice/useRun";
 
 export default function PracticeConsolePage() {
@@ -14,9 +15,6 @@ export default function PracticeConsolePage() {
   const { run, setRun, secondsLeft } = useRun(runId);
   const running = run?.state === "running";
 
-  async function stop() {
-    setRun(await api.stopPracticeRun(runId));
-  }
   async function extend() {
     setRun(await api.extendPracticeRun(runId));
   }
@@ -34,10 +32,13 @@ export default function PracticeConsolePage() {
               +30 min
             </button>
           )}
-          {running && (
-            <button type="button" onClick={() => void stop()} className="rounded-sm border border-comp-line px-2 py-1">
-              Stop lab
-            </button>
+          {run && running && (
+            <StopLabButton
+              run={run}
+              onChange={setRun}
+              label="Stop lab"
+              className="inline-flex items-center gap-1 rounded-sm border border-comp-line px-2 py-1"
+            />
           )}
         </div>
       </div>

@@ -4,11 +4,12 @@
 // Console / +30 min / Stop. Shown on the lab page.
 
 import Link from "next/link";
-import { Clock, Monitor, Square } from "lucide-react";
+import { Clock, Monitor } from "lucide-react";
 
 import { api } from "@/lib/api";
 import type { PracticeRun } from "@/lib/api/practice";
 import { Panel, PanelBody } from "@/components/competition";
+import { StopLabButton } from "./StopLabButton";
 import { clock } from "./useRun";
 
 export function RunBar({
@@ -20,9 +21,8 @@ export function RunBar({
   secondsLeft: number | null;
   onChange: (run: PracticeRun) => void;
 }) {
-  async function act(kind: "extend" | "stop") {
-    const next = kind === "extend" ? await api.extendPracticeRun(run.id) : await api.stopPracticeRun(run.id);
-    onChange(next);
+  async function extend() {
+    onChange(await api.extendPracticeRun(run.id));
   }
 
   const busy = run.state === "queued" || run.state === "starting" || run.state === "stopping";
@@ -60,7 +60,7 @@ export function RunBar({
               {run.can_extend && (
                 <button
                   type="button"
-                  onClick={() => void act("extend")}
+                  onClick={() => void extend()}
                   className="rounded-sm border border-comp-line px-3 py-1.5 text-sm hover:border-comp-line-strong"
                 >
                   +30 min
@@ -69,13 +69,11 @@ export function RunBar({
             </>
           )}
           {(run.state === "queued" || run.state === "starting" || run.state === "running") && (
-            <button
-              type="button"
-              onClick={() => void act("stop")}
+            <StopLabButton
+              run={run}
+              onChange={onChange}
               className="inline-flex items-center gap-1 rounded-sm border border-comp-line px-3 py-1.5 text-sm hover:border-comp-line-strong"
-            >
-              <Square className="h-3.5 w-3.5" aria-hidden /> Stop
-            </button>
+            />
           )}
         </div>
       </PanelBody>
