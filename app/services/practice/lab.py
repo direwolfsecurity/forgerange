@@ -67,7 +67,7 @@ import hashlib
 import ipaddress
 import re
 
-from app.services.practice.environment import PORT_FACT, check_environment, describe_level, hides_target
+from .environment import PORT_FACT, check_environment, describe_level, hides_target
 
 LEVELS = (1, 2, 3, 4, 5)            # every level a run can have
 OFFERED_LEVELS = (1, 3, 5)          # the ones a student can pick
