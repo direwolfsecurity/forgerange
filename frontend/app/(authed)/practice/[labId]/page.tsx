@@ -173,7 +173,6 @@ function PracticeLab() {
           ))}
         </div>
         <p className="text-xs text-comp-text-faint">{LEVEL_HELP[level]}</p>
-        {lab.environment && <p className="text-xs text-comp-text-dim">{lab.environment}</p>}
       </section>
       )}
 
