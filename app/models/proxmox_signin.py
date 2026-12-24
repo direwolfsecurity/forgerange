@@ -1,6 +1,6 @@
 # app/models/proxmox_signin.py
 #
-# One login for the teams' Proxmox servers (migration 041): what ForgeRange
+# One login for the teams' Proxmox servers (migration 042): what ForgeRange
 # keeps for each server it signs students in to, and the one-time codes.
 
 from datetime import datetime

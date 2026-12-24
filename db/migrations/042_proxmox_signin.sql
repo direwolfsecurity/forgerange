@@ -1,4 +1,4 @@
--- 041_proxmox_signin.sql
+-- 042_proxmox_signin.sql
 --
 -- One login for the teams' Proxmox servers (Tim 2026-12-23): Proxmox asks
 -- ForgeRange who the student is (OpenID Connect), instead of its own password.
