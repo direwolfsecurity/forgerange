@@ -33,7 +33,8 @@ from app.schemas.practice import (
     RunStartIn,
 )
 from app.services.practice.scoring import ScoreError, answer as check_answer, take_hint
-from app.services.practice.lab import LEVEL_NAMES, LEVELS, render_for_player
+from app.services.practice.environment import describe_level
+from app.services.practice.lab import LEVEL_NAMES, OFFERED_LEVELS, hint_parts, render_for_player
 from app.services.practice.solve_profile import profile_view
 from app.services.practice.runs import (
     RunError, active_run, extend_run, now_utc, run_view, start_run, stop_run,
@@ -99,17 +100,19 @@ def _active_lab(db: Session, pack_id: UUID) -> ContentPack:
 @router.get("/labs/{pack_id}", response_model=PracticeLabDetailOut)
 def get_lab(pack_id: UUID, level: int = Query(1, ge=1, le=5),
             db: Session = Depends(get_db), user=Depends(get_current_user)):
-    """A lab's instructions at one level (1 Novice ... 5 Expert), addresses filled in."""
+    """A lab's instructions at one level (1 Novice, 3 Competent, 5 Expert), addresses filled in.
+    2 and 4 still show, for a run started before they were dropped."""
     pack = _active_lab(db, pack_id)
     settings = pack.settings or {}
     shown = render_for_player(settings, pack.items or [], level)
     hint_levels = set(settings.get("hint_levels") or [])
-    has_hints = any(task.get("hint") for task in pack.items or [])
     return PracticeLabDetailOut(
         **_lab_out(pack, _played(db, user).get(pack.id)).model_dump(),
-        levels=[LevelOut(level=n, name=LEVEL_NAMES[n], hints=has_hints and n in hint_levels) for n in LEVELS],
+        levels=[LevelOut(level=n, name=LEVEL_NAMES[n],
+                         hints=n in hint_levels and any(hint_parts(task, n) for task in pack.items or []),
+                         environment=describe_level(settings.get("environment"), n)) for n in OFFERED_LEVELS],
         shown_level=level, level_name=shown["level_name"], objective=shown["objective"], intro=shown["intro"],
-        lab_machines=shown["machines"], lab_tasks=shown["tasks"], changes=pack.changes or [],
+        environment=shown["environment"], lab_machines=shown["machines"], lab_tasks=shown["tasks"], changes=pack.changes or [],
     )
 
 

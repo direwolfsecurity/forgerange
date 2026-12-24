@@ -1,5 +1,7 @@
 # Transform engine (piece D)
 
+Practice labs do not use this engine: see `practice_environment.md` (2026-12-24).
+
 Status: **design, 2026-11-24. Nothing here is built.** Decisions 1-4 confirmed 2026-11-24; the spike (5) approved. Follows
 `difficulty_and_perspective.md` (pieces A-C). Decided items are marked DECIDED;
 PROPOSED items need a yes. Inputs from the real node (pve18, read-only, 2026-11-24)

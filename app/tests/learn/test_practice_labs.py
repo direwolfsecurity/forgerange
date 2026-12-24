@@ -236,7 +236,8 @@ def test_labs_show_under_practice_and_not_under_learn(client, db, auth_as):
     assert lab["shown_level"] == 1 and lab["level_name"] == "Novice"
     assert lab["lab_tasks"][0]["text"]["do"] == "nmap -sT 10.13.13.50"
     assert [(m["id"], m["ip"]) for m in lab["lab_machines"]] == [("kali", "10.13.13.10"), ("target", "10.13.13.50")]
-    assert [l["hints"] for l in lab["levels"]] == [False, True, True, False, False]
+    assert [(l["level"], l["hints"], l["environment"]) for l in lab["levels"]] == [
+        (1, False, ""), (3, True, ""), (5, False, "")]
     expert = client.get(f"/api/practice/labs/{ids['find-the-service']}", params={"level": 5}).json()
     assert expert["lab_tasks"][0]["text"] == {} and expert["lab_tasks"][0]["title"] is None
     assert "sunshine" not in json.dumps(expert) and "22/tcp" not in json.dumps(lab)
@@ -346,3 +347,14 @@ def test_lab_card_shows_my_last_and_best_finished_try(client, db, auth_as):
     assert played["last_level_name"] == "Competent"
     assert played["last_played_at"].startswith("2026-12-15T15:40")
     assert client.get(f"/api/practice/labs/{lab_id}").json()["played"]["tries"] == 2
+
+
+def test_the_loader_works_outside_the_app():
+    """The labs and learn repos run it on its own (tools/validate.py), with only app/ on the path."""
+    import subprocess
+    import sys
+    from pathlib import Path
+    app_dir = Path(__file__).resolve().parents[2]
+    code = f"import sys; sys.path.insert(0, {str(app_dir)!r}); from services.learn import packs; packs.read_archive"
+    done = subprocess.run([sys.executable, "-I", "-c", code], cwd="/", capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr

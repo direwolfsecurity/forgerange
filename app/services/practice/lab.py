@@ -35,10 +35,17 @@
 # The level the student picks decides which parts they see:
 #
 #   level 1 Novice              goal + tool + do (the exact command) + expect
-#   level 2 Advanced beginner   goal + tool            (+ hint button if 2 is in hint_levels)
 #   level 3 Competent           goal                   (+ hint button if 3 is in hint_levels)
-#   level 4 Proficient          goal
 #   level 5 Expert              no task text: the lab objective, then the questions
+#
+# The Competent hint gives the tool line, then the hint text.
+#
+# Levels 2 (Advanced beginner: goal + tool + hint) and 4 (Proficient: goal) were
+# offered until 2026-12-24. Nobody can start them any more, but old runs keep
+# their level and name, so they still render.
+#
+# THE ENVIRONMENT. A lab can also say what changes around the target at levels
+# 3 and 5 ("environment", see app/services/practice/environment.py).
 #
 # The questions and points are the same at every level. A hint halves the
 # task's points (scoring is in a later step, not here).
@@ -60,7 +67,10 @@ import hashlib
 import ipaddress
 import re
 
-LEVELS = (1, 2, 3, 4, 5)
+from .environment import PORT_FACT, check_environment, describe_level, hides_target
+
+LEVELS = (1, 2, 3, 4, 5)            # every level a run can have
+OFFERED_LEVELS = (1, 3, 5)          # the ones a student can pick
 LEVEL_NAMES = {1: "Novice", 2: "Advanced beginner", 3: "Competent", 4: "Proficient", 5: "Expert"}
 DEFAULT_HINT_LEVELS = [2, 3]
 
@@ -82,7 +92,7 @@ MAX_QUESTIONS_PER_TASK = 10
 MAX_TARGETS = 5
 MAX_ANSWERS = 10
 
-LAB_KEYS = {"objective", "intro", "machines", "setup", "hint_levels", "tasks"}
+LAB_KEYS = {"objective", "intro", "machines", "setup", "environment", "hint_levels", "tasks"}
 MACHINE_KEYS = {"id", "role", "template"}
 TASK_KEYS = {"id", "title", "goal", "tool", "do", "expect", "hint", "frameworks", "questions"}
 QUESTION_KEYS = {"id", "ask", "answers", "answer_sha256", "flag", "fact", "points", "frameworks"}
@@ -353,6 +363,18 @@ def _check_question(question, flags: set[str], facts: set[str], names: set[str],
     return out
 
 
+def _check_port_answer(question: dict, environment: dict | None, errors: list[str], where: str) -> None:
+    """A lab whose port moves can't have the normal port as a fixed answer."""
+    if not environment or not isinstance(environment["port"], int):
+        return
+    port = str(environment["port"])
+    fixed = {normalize_answer(a) for a in question.get("answers") or []}
+    hashed = {h.lower() for h in question.get("answer_sha256") or []}
+    if any(text in fixed or answer_hash(text) in hashed for text in (port, f"{port}/tcp")):
+        errors.append(f"{where}: the answer is port {port}, but this lab's environment moves that port. "
+                      f"Use \"fact\": \"{PORT_FACT}\" instead")
+
+
 def check_lab(doc, folder: str, refs_check) -> tuple[dict, list[dict], list[str]]:
     """Check lab.json. Returns (settings, tasks, errors).
 
@@ -374,6 +396,19 @@ def check_lab(doc, folder: str, refs_check) -> tuple[dict, list[dict], list[str]
     _text(doc.get("intro"), "intro", 1, 1500, errors, where, required=False)
     _placeholders(doc.get("intro"), names, errors, f"{where} intro")
     setup, flags, facts = _check_setup(doc.get("setup"), machines, errors, where)
+    environment = check_environment(doc.get("environment"), facts=facts, errors=errors, where=where,
+                                    targets={m["id"] for m in machines if m["role"] == "target"})
+    if environment:
+        facts = facts | {PORT_FACT}
+        # Expert shows the objective, the intro and the questions, but not the target's address.
+        shown = [("objective", doc.get("objective")), ("intro", doc.get("intro"))]
+        shown += [("question " + str(q.get("id")), q.get("ask"))
+                  for t in doc.get("tasks") or [] if isinstance(t, dict)
+                  for q in t.get("questions") or [] if isinstance(q, dict)]
+        for name, text in shown:
+            if isinstance(text, str) and f"{{{environment['machine']}_ip}}" in text:
+                errors.append(f"{where} {name}: shows the target's address, which Expert students have to find. "
+                              "Say it another way")
 
     hint_levels = doc.get("hint_levels", DEFAULT_HINT_LEVELS)
     if (not isinstance(hint_levels, list) or len(set(hint_levels)) != len(hint_levels)
@@ -422,6 +457,7 @@ def check_lab(doc, folder: str, refs_check) -> tuple[dict, list[dict], list[str]
             out = _check_question(question, flags, facts, names, errors, f"{spot} question {qindex + 1}",
                                   refs_check, question_ids)
             if out is not None:
+                _check_port_answer(out, environment, errors, f"{spot} question {out['id']}")
                 clean_questions.append(out)
         item = {k: task[k] for k in ("id", "title", "goal", "tool", "do", "expect", "hint", "frameworks")
                 if k in task}
@@ -432,10 +468,27 @@ def check_lab(doc, folder: str, refs_check) -> tuple[dict, list[dict], list[str]
                 "hint_levels": sorted(hint_levels)}
     if doc.get("intro"):
         settings["intro"] = doc["intro"]
+    if environment:
+        settings["environment"] = environment
     return settings, clean, errors
 
 
 # ------------------------------------------------------------ what a player sees
+
+def hint_parts(task: dict, level: int) -> list[str]:
+    """What a hint gives. At Competent the tool line comes first: no other level
+    a student can pick shows it without the command."""
+    parts = [task.get("tool") if level == 3 else None, task.get("hint")]
+    return [part for part in parts if part]
+
+
+def machines_for_player(machines: list[dict], environment: dict | None, level: int) -> list[dict]:
+    """The lab's machines. ip is None for the targets when finding them is part of the lab."""
+    values = lab_addresses(machines)
+    hidden = hides_target(environment, level)
+    return [{"id": m["id"], "role": m["role"],
+             "ip": None if hidden and m["role"] == "target" else values[f"{m['id']}_ip"]} for m in machines]
+
 
 def render_for_player(settings: dict, tasks: list[dict], level: int) -> dict:
     """The lab's text at one Dreyfus level, addresses filled in.
@@ -447,6 +500,7 @@ def render_for_player(settings: dict, tasks: list[dict], level: int) -> dict:
     if level not in LEVELS:
         raise ValueError("level must be 1 to 5")
     values = lab_addresses(settings.get("machines") or [])
+    environment = settings.get("environment")
     parts = LEVEL_PARTS[level]
     hint_ok = level in (settings.get("hint_levels") or [])
     out_tasks = []
@@ -457,7 +511,7 @@ def render_for_player(settings: dict, tasks: list[dict], level: int) -> dict:
             # Expert: no titles either, they say what to do.
             "title": task["title"] if level < 5 else None,
             "text": shown,
-            "hint_available": bool(hint_ok and task.get("hint")),
+            "hint_available": bool(hint_ok and hint_parts(task, level)),
             "questions": [{"id": q["id"], "ask": fill(q["ask"], values), "points": q["points"],
                            "kind": "flag" if "flag" in q else "text"} for q in task["questions"]],
         })
@@ -466,8 +520,8 @@ def render_for_player(settings: dict, tasks: list[dict], level: int) -> dict:
         "level_name": LEVEL_NAMES[level],
         "objective": fill(settings.get("objective"), values),
         "intro": fill(settings.get("intro"), values),
-        "machines": [{"id": m["id"], "role": m["role"], "ip": values[f"{m['id']}_ip"]}
-                     for m in settings.get("machines") or []],
+        "environment": describe_level(environment, level),
+        "machines": machines_for_player(settings.get("machines") or [], environment, level),
         "tasks": out_tasks,
         "total_points": sum(q["points"] for task in tasks for q in task["questions"]),
     }

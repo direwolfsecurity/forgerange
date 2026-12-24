@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from app.services.practice.lab import lab_addresses
+from runtime import practice_environment
 from runtime.guest_agent import GuestExecutor
 
 VMID_BASE = 100_000
@@ -77,6 +78,7 @@ class LabBuild:
     machines: list[dict]            # {"id", "role", "template"}
     setup: list[dict] = field(default_factory=list)
     flags: dict[str, str] = field(default_factory=dict)   # flag id -> value
+    environment: dict | None = None  # the level's moved port, firewall and neighbors (practice_environment.py)
 
     def planned_vmids(self) -> dict[str, int]:
         return {m["id"]: vmid_for(self.bridge, i) for i, m in enumerate(self.machines)}
@@ -95,7 +97,7 @@ class PracticeBuilder:
         self.node = node_hostname
         self.progress = progress
         self.guest = executor or GuestExecutor(pve, node_hostname=node_hostname)
-        # fact name -> value, captured from run-facts steps during build().
+        # fact name -> value, from run-facts steps and the environment, during build().
         self.facts: dict[str, str] = {}
 
     # -- build ----------------------------------------------------------------
@@ -137,8 +139,11 @@ class PracticeBuilder:
             self.progress(f"Starting {machine['id']}")
             self.pve.start_vm(vmids[machine["id"]], node_hostname=self.node, wait=True)
 
+        environment = lab.environment
+        changes = bool(environment and (environment.get("moved_port") or environment.get("neighbors")))
         targets_with_setup = [m["id"] for m in lab.machines
-                              if any(step["machine"] == m["id"] for step in lab.setup)]
+                              if any(step["machine"] == m["id"] for step in lab.setup)
+                              or (changes and environment["machine"] == m["id"])]
         self.facts = {}
         for machine_id in targets_with_setup:
             vmid = vmids[machine_id]
@@ -151,6 +156,14 @@ class PracticeBuilder:
                     captured = self._apply(vmid, step, lab.flags)
                     if captured:
                         self.facts.update(captured)
+
+        if environment:
+            machine_id = environment["machine"]
+            if changes:
+                self.progress("Setting up the network")
+            self.facts.update(practice_environment.build(
+                self.guest, vmids[machine_id], environment,
+                target_ip=addresses[f"{machine_id}_ip"], facts=self.facts))
 
         self.progress("Ready")
         return vmids

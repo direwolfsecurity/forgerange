@@ -3,7 +3,7 @@
 The test lab (test_practice_labs.lab_doc) has two tasks:
   find-port: question "port" (answers 22 / 22/tcp, 10 points), with a hint
   log-in:    question "flag" (the run's own flag, 20 points), no hint
-Hints are offered at levels 2 and 3."""
+Hints are offered at Competent (level 3), where they start with the tool line."""
 
 from app.models.learn import ContentPack
 from app.models.practice import LearningStatement, PracticeRun
@@ -89,15 +89,15 @@ def test_hashed_answers(client, db, world):
 
 
 def test_a_hint_halves_the_tasks_points(client, db, world):
-    run_id, _ = start(client, db, world, level=2)
+    run_id, _ = start(client, db, world, level=3)
     r = client.post(f"/api/practice/runs/{run_id}/hints", json={"task": "find-port"})
     assert r.status_code == 200, r.text
-    assert r.json() == {"task": "find-port", "hint": "Open ports are in the PORT column.", "first": True}
+    assert r.json() == {"task": "find-port", "hint": "Use nmap from your Kali box.\nOpen ports are in the PORT column.", "first": True}
     # Asking again shows the same hint, and costs nothing more.
     assert client.post(f"/api/practice/runs/{run_id}/hints", json={"task": "find-port"}).json()["first"] is False
     assert say(client, run_id, "port", "22").json()["points"] == half(10) == 5
     view = client.get(f"/api/practice/runs/{run_id}").json()
-    assert view["hints"] == {"find-port": "Open ports are in the PORT column."} and view["score"] == 5
+    assert view["hints"] == {"find-port": "Use nmap from your Kali box.\nOpen ports are in the PORT column."} and view["score"] == 5
     # The other task is not touched.
     assert say(client, run_id, "flag", db.get(PracticeRun, run_id).flags["user-flag"]).json()["points"] == 20
 
@@ -108,7 +108,7 @@ def test_no_hints_where_the_level_has_none(client, db, world):
 
 
 def test_a_task_without_a_hint(client, db, world):
-    run_id, _ = start(client, db, world, level=2)
+    run_id, _ = start(client, db, world, level=3)
     assert client.post(f"/api/practice/runs/{run_id}/hints", json={"task": "log-in"}).status_code == 404
     assert client.post(f"/api/practice/runs/{run_id}/hints", json={"task": "nope"}).status_code == 404
 
@@ -155,7 +155,7 @@ def test_a_new_lab_version_mid_run_changes_nothing(client, db, world):
 def test_teacher_sees_the_score(client, db, world, auth_as):
     from .helpers import make_user
     from app.models.enums import RoleType
-    run_id, _ = start(client, db, world, level=2)
+    run_id, _ = start(client, db, world, level=3)
     client.post(f"/api/practice/runs/{run_id}/hints", json={"task": "find-port"})
     say(client, run_id, "port", "21")
     say(client, run_id, "port", "22")

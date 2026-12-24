@@ -2,10 +2,11 @@
 
 // One Practice lab: what it is, the machines you get, and its instructions at the level you pick.
 //
-// The level is the Dreyfus instruction model: the same tasks and questions at every level, with less
-// help as you go up. Novice shows the exact command and what you should see; Advanced beginner names
-// the tool; Competent and Proficient give the goal; Expert gives only the lab's objective. Some levels
-// offer a hint, which costs half that task's points.
+// The level sets two things: the instructions and what you are up against. The tasks and questions stay
+// the same. Novice shows the exact command and what you should see; Competent gives the goal and a hint
+// button (half that task's points); Expert gives only the lab's objective. Labs that opt in also move the
+// service to another port from Competent, and add a firewall and other machines at Expert, where the
+// target's address is not shown. (Levels 2 and 4 are gone; old results still name them.)
 //
 // Play starts the lab on a practice server (one lab at a time). While it runs, the page becomes one
 // workspace: the tasks on the left (drag the edge to resize, or hide them), Kali on the right, and the
@@ -46,7 +47,7 @@ export default function PracticeLabPage() {
 
 function pickLevel(raw: string | null): number {
   const n = Number(raw);
-  return Number.isInteger(n) && n >= 1 && n <= 5 ? n : 1;
+  return [1, 3, 5].includes(n) ? n : 1;
 }
 
 function PracticeLab() {
@@ -166,7 +167,7 @@ function PracticeLab() {
                   : "border-comp-line text-comp-text-dim hover:border-comp-line-strong hover:text-comp-text",
               )}
             >
-              <span className="font-comp-mono text-xs text-comp-text-faint">{l.level}</span> {l.name}
+              {l.name}
               {l.hints && <Lightbulb className="ml-1 inline h-3.5 w-3.5 text-comp-text-faint" aria-label="hints" />}
             </button>
           ))}
@@ -192,6 +193,7 @@ function LabBrief({ lab }: { lab: PracticeLabDetail }) {
           </div>
         )}
         {lab.intro && <p className="whitespace-pre-wrap text-sm text-comp-text-dim">{lab.intro}</p>}
+        {lab.environment && <p className="text-sm text-comp-text-dim">{lab.environment}</p>}
         <div>
           <h2 className="text-sm font-semibold">Your machines</h2>
           <ul className="mt-1 space-y-1 text-sm">
@@ -202,7 +204,7 @@ function LabBrief({ lab }: { lab: PracticeLabDetail }) {
                 ) : (
                   <Server className="h-4 w-4 text-comp-text-faint" aria-hidden />
                 )}
-                <span className="font-comp-mono">{m.ip}</span>
+                <span className="font-comp-mono">{m.ip ?? "address not given"}</span>
                 <span className="text-comp-text-dim">
                   {m.role === "attacker" ? `${m.id} (yours: you work from here)` : m.id === "target" ? "target" : `${m.id} (target)`}
                 </span>
@@ -421,9 +423,7 @@ function Workspace({
 
 const LEVEL_HELP: Record<number, string> = {
   1: "Novice: every step tells you the tool, the exact command and what you should see.",
-  2: "Advanced beginner: each step names the tool to use. You work out the command.",
-  3: "Competent: each step gives the goal. You pick the tool.",
-  4: "Proficient: the goal of each step, nothing more.",
+  3: "Competent: each step gives the goal. You pick the tool, and a hint names one.",
   5: "Expert: just the lab's objective and the questions. No hints.",
 };
 
@@ -489,7 +489,7 @@ function TaskCard({
           {hint ? (
             <p className="flex items-start gap-1.5 rounded-sm border border-comp-line bg-comp-base px-3 py-2 text-sm">
               <Lightbulb className="mt-0.5 h-3.5 w-3.5 shrink-0 text-comp-signal" aria-hidden />
-              <span>{hint}</span>
+              <span className="whitespace-pre-wrap">{hint}</span>
             </p>
           ) : (
             task.hint_available && (
@@ -667,7 +667,7 @@ function MyResults({ lab, refreshKey }: { lab: PracticeLabDetail; refreshKey: st
                     {isOpen ? "▾" : "▸"} {new Date(run.ready_at ?? run.created_at).toLocaleString([], {
                       month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
                     })}{" "}
-                    <span className="text-comp-text-dim">· {run.level_name}</span>
+                    <span className="text-comp-text-dim">· {run.level_name} · {run.environment}</span>
                   </span>
                   <span className="font-comp-mono">
                     {run.score} / {run.total_points} pts · {right} of {questions} right

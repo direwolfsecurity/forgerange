@@ -4,7 +4,7 @@
 #
 # Rules (Tim, 2026-12-05):
 # - Unlimited tries. A wrong try costs nothing; each try is counted.
-# - A hint shows the task's hint text and halves the points of that task's
+# - A hint shows the task's hint text (at Competent, the tool line first) and halves the points of that task's
 #   questions that are not answered yet (rounded up: 5 points -> 3).
 # - Answers are checked only while the lab runs.
 #
@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session
 
 from app.models.learn import ContentPack
 from app.models.practice import PracticeRun
-from app.services.practice.lab import answer_hash, fill, lab_addresses, normalize_answer
+from app.services.practice.lab import answer_hash, fill, hint_parts, lab_addresses, normalize_answer
 
 VERB_ANSWERED = "http://adlnet.gov/expapi/verbs/answered"
 VERB_COMPLETED = "http://adlnet.gov/expapi/verbs/completed"
@@ -81,7 +81,11 @@ def is_right(run: PracticeRun, question: dict, typed: str) -> bool:
         return bool(want) and typed.strip() == want
     if "fact" in question:
         want = (run.facts or {}).get(question["fact"])
-        return bool(want) and normalize_answer(typed) == normalize_answer(want)
+        if not want:
+            return False
+        # A port may be typed the way nmap prints it: 8022/tcp.
+        right = {normalize_answer(want)} | ({f"{want}/tcp"} if want.isdigit() else set())
+        return normalize_answer(typed) in right
     if "answer_sha256" in question:
         return answer_hash(typed) in {h.lower() for h in question["answer_sha256"]}
     return normalize_answer(typed) in {normalize_answer(a) for a in question.get("answers") or []}
@@ -166,7 +170,7 @@ def take_hint(db: Session, run: PracticeRun, task_id: str, now: datetime) -> dic
     task = next((t for t in tasks if t.get("id") == task_id), None)
     if task is None:
         raise ScoreError(404, "No such task in this lab.")
-    if not task.get("hint"):
+    if not hint_parts(task, run.level):
         raise ScoreError(404, "This task has no hint.")
     state = _state(run)
     first = task_id not in state["hints"]
@@ -179,7 +183,8 @@ def take_hint(db: Session, run: PracticeRun, task_id: str, now: datetime) -> dic
 
 
 def hint_text(run: PracticeRun, task: dict) -> str:
-    return fill(task.get("hint"), lab_addresses((run.plan or {}).get("machines") or [])) or ""
+    values = lab_addresses((run.plan or {}).get("machines") or [])
+    return "\n".join(fill(part, values) or "" for part in hint_parts(task, run.level))
 
 
 def progress(db: Session, run: PracticeRun) -> dict[str, Any]:

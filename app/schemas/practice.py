@@ -14,6 +14,7 @@ class LevelOut(BaseModel):
     level: int
     name: str
     hints: bool          # this lab offers hints at this level
+    environment: str = ""  # what the student is up against at this level ("": nothing changes)
 
 
 class PlayedOut(BaseModel):
@@ -53,7 +54,7 @@ class PracticeLabOut(BaseModel):
 class MachineOut(BaseModel):
     id: str
     role: Literal["attacker", "target"]
-    ip: str
+    ip: Optional[str]                    # None: finding it is part of the lab (Expert)
 
 
 class QuestionOut(BaseModel):
@@ -77,6 +78,7 @@ class PracticeLabDetailOut(PracticeLabOut):
     level_name: str
     objective: Optional[str] = None
     intro: Optional[str] = None
+    environment: str = ""
     lab_machines: list[MachineOut]
     lab_tasks: list[TaskOut]
     changes: list[dict] = Field(default_factory=list)
@@ -89,7 +91,7 @@ class RunStartIn(BaseModel):
 class RunMachineOut(BaseModel):
     id: str
     role: str
-    ip: str
+    ip: Optional[str]
 
 
 class QuestionStateOut(BaseModel):
@@ -119,6 +121,7 @@ class RunOut(BaseModel):
     extended: bool
     can_extend: bool
     console: bool
+    environment: str = "Instructions only"   # what was deployed, in words; never the port
     machines: list[RunMachineOut]
     # Step 5: answers and hints. answers: question id -> how it went (never the
     # text typed); hints: task id -> the hint text, for hints already taken.

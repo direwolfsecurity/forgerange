@@ -194,10 +194,10 @@ def test_play_needs_a_practice_server(client, db, world):
 def test_the_whole_run(client, db, world):
     node = make_node(db)
     pack = make_lab(db)
-    r = play(client, pack, level=2)
+    r = play(client, pack, level=3)
     assert r.status_code == 201, r.text
     run = r.json()
-    assert run["state"] == "queued" and run["queue_position"] == 1 and run["level_name"] == "Advanced beginner"
+    assert run["state"] == "queued" and run["queue_position"] == 1 and run["level_name"] == "Competent"
     assert run["machines"] == [{"id": "kali", "role": "attacker", "ip": "10.13.13.10"},
                                {"id": "target", "role": "target", "ip": "10.13.13.50"}]
     # Nothing secret in what the student gets back.
@@ -241,7 +241,7 @@ def test_the_whole_run(client, db, world):
 
     launched = db.query(LearningStatement).filter(LearningStatement.practice_run_id == stored.id).all()
     assert [s.verb.rsplit("/", 1)[1] for s in launched] == ["launched"]
-    assert launched[0].object_id == "lab:pop-the-box" and launched[0].context["level"] == 2
+    assert launched[0].object_id == "lab:pop-the-box" and launched[0].context["level"] == 3
 
     # Extend once.
     r = client.post(f"/api/practice/runs/{run['id']}/extend")
