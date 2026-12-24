@@ -1,5 +1,7 @@
 # Difficulty, Dreyfus level and perspective
 
+For Practice labs, levels are three (1, 3, 5) and defined in `practice_environment.md` (2026-12-24).
+
 Status: **design, 2026-11-24. Nothing here is built.** Decided items are marked
 DECIDED (the user's words, 2026-11-24). Everything marked PROPOSED needs a yes
 before it is built. Extends `play_and_evidence.md` §3 (difficulty is transforms,

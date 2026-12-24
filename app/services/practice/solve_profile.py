@@ -66,6 +66,7 @@ def summarize(
     *,
     attackers: Iterable[str],
     targets: Iterable[str],
+    neighbors: Iterable[str] = (),
     window_start: float,
     window_end: float,
     answers: dict | None = None,
@@ -73,14 +74,18 @@ def summarize(
     copied: bool = True,
 ) -> dict[str, Any]:
     """The solve profile: {"descriptors": {...}, "alerts": [...], "contradiction": bool}."""
-    attackers, targets = set(attackers), set(targets)
+    # neighbors: the other machines of an Expert lab. Traffic to them is part of how
+    # the lab was played, but it can't explain a right answer.
+    attackers, targets, neighbors = set(attackers), set(targets), set(neighbors)
     flows = [e for e in events if e.get("t") == "flow"]
     alerts = [e for e in events if e.get("t") == "alert"]
-    lab_flows = [f for f in flows if _is_lab_flow(f, attackers, targets)]
+    lab_flows = [f for f in flows if _is_lab_flow(f, attackers, targets | neighbors)]
+    target_flows = [f for f in lab_flows if _is_lab_flow(f, attackers, targets)]
+    neighbors_touched = {f["dst"] for f in lab_flows if f.get("src") in attackers and f.get("dst") in neighbors}
 
     bytes_total = sum(int(f.get("bytes_out") or 0) + int(f.get("bytes_back") or 0) for f in lab_flows)
     packets_total = sum(int(f.get("pkts_out") or 0) + int(f.get("pkts_back") or 0) for f in lab_flows)
-    # Ports the attacker reached for on a target (a scan shows up here).
+    # Ports the attacker reached for on a lab machine (a scan shows up here).
     ports = sorted({int(f["dport"]) for f in lab_flows
                     if f.get("src") in attackers and f.get("dport") is not None and f.get("proto") in ("TCP", "UDP")})
     protocols = sorted({str(f.get("proto")).lower() for f in lab_flows if f.get("proto")}
@@ -126,6 +131,8 @@ def summarize(
         "ports_sample": ports[:20],
         "protocols": protocols,
         "other_flows": len(flows) - len(lab_flows),
+        "neighbors": len(neighbors),
+        "neighbors_touched": len(neighbors_touched),
         "alert_count": len(alerts),
         "alert_signatures": len(by_sig),
         "first_alert_s": _seconds_after(window_start, first_alert),
@@ -135,7 +142,7 @@ def summarize(
         "copied": copied,
         **facts,
     }
-    contradiction = copied and facts["answers_right"] > 0 and len(lab_flows) == 0
+    contradiction = copied and facts["answers_right"] > 0 and len(target_flows) == 0
     return {"descriptors": descriptors, "alerts": top_alerts, "contradiction": contradiction}
 
 
@@ -144,7 +151,7 @@ def xapi_result(profile: dict) -> dict:
     base = "https://forgerange.com/xapi/extensions/"
     d = profile.get("descriptors") or {}
     keys = ("duration_s", "first_packet_s", "attacker_up_s", "first_packet_after_up_s", "bytes_on_wire", "packets", "flow_count", "ports_touched",
-            "protocols", "alert_count", "alert_signatures", "first_alert_s", "attempts", "hints_used",
+            "protocols", "neighbors", "neighbors_touched", "alert_count", "alert_signatures", "first_alert_s", "attempts", "hints_used",
             "first_right_answer_s", "profile_version")
     ext = {base + key: d.get(key) for key in keys}
     ext[base + "contradiction"] = bool(profile.get("contradiction"))

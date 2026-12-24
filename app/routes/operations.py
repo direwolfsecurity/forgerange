@@ -35,6 +35,7 @@ from app.models import ProxmoxNode, User
 from app.models.practice import ACTIVE_STATES, PracticeRun
 from app.routes.console_proxy import _get_current_user_ws, mint_console, relay_console, take_console
 from app.services.operations.admin_log import log_admin
+from app.services.practice.environment import describe_run
 from app.services.practice.runs import EXTEND_MINUTES, now_utc, stop_run
 from app.services.practice.scoring import run_tasks, teacher_summary
 from app.services.practice.solve_profile import profile_line, profile_view
@@ -79,6 +80,8 @@ def _lab_row(db: Session, run: PracticeRun, handle: str, server: Optional[str]) 
     return {
         **teacher_summary(run, run_tasks(db, run)),
         "id": str(run.id), "handle": handle, "lab": run.title, "level": run.level, "state": run.state,
+        # With the port a student is looking for, so the teacher can help.
+        "environment": describe_run(run.plan, for_teacher=True),
         "server": server, "node_id": str(run.node_id) if run.node_id else None, "bridge": run.bridge,
         "machines": _machines(run), "progress": run.progress,
         "created_at": _iso(run.created_at), "ready_at": _iso(run.ready_at), "expires_at": _iso(run.expires_at),
@@ -287,6 +290,8 @@ def _lab_lines(db: Session, since: datetime) -> list[dict]:
                            f" {summary['answered']} of {summary['questions']} right")
                 if summary["hints"]:
                     detail += f", {summary['hints']} hint{'s' if summary['hints'] != 1 else ''}"
+        if (run.plan or {}).get("environment"):
+            detail += f" · {describe_run(run.plan, for_teacher=True)}"
         profile = profiles.get(run.id)
         seen = profile_line(profile) if profile is not None else ""
         if seen:

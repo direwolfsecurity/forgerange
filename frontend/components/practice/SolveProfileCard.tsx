@@ -144,7 +144,7 @@ export function SolveProfileCard({
       )}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Stat
-          label="First packet to a target"
+          label="First packet to a lab machine"
           value={at(d.first_packet_after_up_s ?? d.first_packet_s)}
           sub={
             d.attacker_up_s !== null && d.attacker_up_s !== undefined && d.first_packet_after_up_s !== null && d.first_packet_after_up_s !== undefined
@@ -164,6 +164,11 @@ export function SolveProfileCard({
           sub={alerts ? `first at ${at(d.first_alert_s)}` : (d.rules_loaded ?? 0) > 0 ? "none set off" : "no rules loaded"}
         />
       </div>
+      {(d.neighbors ?? 0) > 0 && (
+        <p className="text-sm text-comp-text-dim">
+          Other machines on the network: Kali contacted {d.neighbors_touched ?? 0} of {d.neighbors}.
+        </p>
+      )}
       {profile.alerts.length > 0 && (
         <ul className="space-y-0.5 text-sm">
           {profile.alerts.map((a) => (

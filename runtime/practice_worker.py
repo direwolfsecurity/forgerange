@@ -336,7 +336,8 @@ class PracticeWorker:
         if node is None:
             raise RuntimeError("the run's practice server is gone")
         lab = LabBuild(bridge=run.bridge, pool=node.practice_pool, machines=run.plan.get("machines") or [],
-                       setup=run.plan.get("setup") or [], flags=dict(run.flags or {}))
+                       setup=run.plan.get("setup") or [], flags=dict(run.flags or {}),
+                       environment=run.plan.get("environment"))
         return lab, node
 
     def build_run(self, run_id: UUID) -> None:

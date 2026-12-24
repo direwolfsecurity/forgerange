@@ -38,12 +38,15 @@ export interface DreyfusLevel {
   level: number;
   name: string;
   hints: boolean;
+  /** What you are up against at this level. Empty: only the instructions change. */
+  environment: string;
 }
 
 export interface LabMachine {
   id: string;
   role: "attacker" | "target";
-  ip: string;
+  /** Null: finding this machine is part of the lab (Expert). */
+  ip: string | null;
 }
 
 export interface LabQuestion {
@@ -75,6 +78,8 @@ export interface PracticeLabDetail extends PracticeLab {
   level_name: string;
   objective: string | null;
   intro: string | null;
+  /** What you are up against at the shown level. Empty: only the instructions change. */
+  environment: string;
   lab_machines: LabMachine[];
   lab_tasks: LabTask[];
   changes: PackChange[];
@@ -102,6 +107,8 @@ export interface PracticeRun {
   extended: boolean;
   can_extend: boolean;
   console: boolean;
+  /** What the run was played against, like "Moved port, firewall" or "Instructions only". */
+  environment: string;
   machines: LabMachine[];
   /** Points so far, of total_points. */
   score: number;
@@ -152,6 +159,9 @@ export interface SolveDescriptors {
   packets?: number;
   flow_count?: number;
   flows_answered?: number;
+  /** The other machines of an Expert lab, and how many of them Kali contacted. */
+  neighbors?: number;
+  neighbors_touched?: number;
   ports_touched?: number;
   ports_sample?: number[];
   protocols?: string[];

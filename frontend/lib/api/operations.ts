@@ -25,6 +25,8 @@ export interface RunningLab {
   handle: string;
   lab: string;
   level: number;
+  /** What this run is played against, with the moved port (teachers only). */
+  environment: string;
   state: "queued" | "starting" | "running" | "stopping";
   server: string | null;
   node_id: string | null;

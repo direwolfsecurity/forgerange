@@ -21,7 +21,8 @@ from sqlalchemy.orm import Session
 from app.models.learn import ContentPack
 from app.models.practice import ACTIVE_STATES, LearningStatement, PracticeRun
 from app.models.proxmox_node import ProxmoxNode
-from app.services.practice.lab import LEVEL_NAMES, lab_addresses
+from app.services.practice.environment import describe_run, resolve, statement_context
+from app.services.practice.lab import LEVEL_NAMES, OFFERED_LEVELS, machines_for_player
 from app.services.practice.scoring import progress
 
 LAB_MINUTES = 60
@@ -60,6 +61,9 @@ def practice_servers(db: Session) -> int:
 
 
 def start_run(db: Session, user, pack: ContentPack, level: int) -> PracticeRun:
+    if level not in OFFERED_LEVELS:
+        names = ", ".join(LEVEL_NAMES[n] for n in OFFERED_LEVELS)
+        raise RunError(422, f"Pick one of these levels: {names}.")
     if active_run(db, user.id) is not None:
         raise RunError(409, "You already have a lab going. Stop it first.")
     if practice_servers(db) == 0:
@@ -72,7 +76,9 @@ def start_run(db: Session, user, pack: ContentPack, level: int) -> PracticeRun:
         # The questions (with their right answers) and hint levels are copied
         # too, so a new version of the lab loaded mid-run changes nothing.
         plan={"machines": settings.get("machines") or [], "setup": settings.get("setup") or [],
-              "tasks": list(pack.items or []), "hint_levels": list(settings.get("hint_levels") or [])},
+              "tasks": list(pack.items or []), "hint_levels": list(settings.get("hint_levels") or []),
+              # What this run is up against: the port and the other machines are picked now.
+              "environment": resolve(settings.get("environment"), level)},
         progress="Waiting for a free spot",
     )
     db.add(run)
@@ -112,7 +118,8 @@ def stop_run(db: Session, run: PracticeRun, reason: str = "student") -> Practice
 
 def record(db: Session, *, user_id, verb: str, run: PracticeRun, result: dict | None = None,
            extra: dict | None = None) -> LearningStatement:
-    context = {"level": run.level, "level_name": LEVEL_NAMES[run.level], "pack_version": run.pack_version}
+    context = {"level": run.level, "level_name": LEVEL_NAMES[run.level], "pack_version": run.pack_version,
+               **statement_context(run.plan)}
     context.update(extra or {})
     statement = LearningStatement(
         user_id=user_id, verb=verb, object_id=f"lab:{run.pack_key}", object_name=run.title,
@@ -137,7 +144,6 @@ def run_view(db: Session, run: PracticeRun, now: datetime | None = None) -> dict
     seconds_left = None
     if run.state == "running" and run.expires_at is not None:
         seconds_left = max(0, int((run.expires_at - now).total_seconds()))
-    addresses = lab_addresses(run.plan.get("machines") or [])
     failed = run.state == "error" or (run.stop_reason == "failed")
     return {
         "id": run.id, "lab_id": run.content_pack_id, "title": run.title, "level": run.level,
@@ -148,7 +154,7 @@ def run_view(db: Session, run: PracticeRun, now: datetime | None = None) -> dict
         "stopped_at": run.stopped_at, "seconds_left": seconds_left,
         "extended": run.extended, "can_extend": run.state == "running" and not run.extended,
         "console": run.state == "running",
-        "machines": [{"id": m["id"], "role": m["role"], "ip": addresses[f"{m['id']}_ip"]}
-                     for m in run.plan.get("machines") or []],
+        "environment": describe_run(run.plan),
+        "machines": machines_for_player(run.plan.get("machines") or [], run.plan.get("environment"), run.level),
         **progress(db, run),
     }

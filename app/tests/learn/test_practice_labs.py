@@ -236,7 +236,8 @@ def test_labs_show_under_practice_and_not_under_learn(client, db, auth_as):
     assert lab["shown_level"] == 1 and lab["level_name"] == "Novice"
     assert lab["lab_tasks"][0]["text"]["do"] == "nmap -sT 10.13.13.50"
     assert [(m["id"], m["ip"]) for m in lab["lab_machines"]] == [("kali", "10.13.13.10"), ("target", "10.13.13.50")]
-    assert [l["hints"] for l in lab["levels"]] == [False, True, True, False, False]
+    assert [(l["level"], l["hints"], l["environment"]) for l in lab["levels"]] == [
+        (1, False, ""), (3, True, ""), (5, False, "")]
     expert = client.get(f"/api/practice/labs/{ids['find-the-service']}", params={"level": 5}).json()
     assert expert["lab_tasks"][0]["text"] == {} and expert["lab_tasks"][0]["title"] is None
     assert "sunshine" not in json.dumps(expert) and "22/tcp" not in json.dumps(lab)

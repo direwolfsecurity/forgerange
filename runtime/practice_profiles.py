@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 from app.models.practice import LearningStatement, PracticeRun
 from app.models.proxmox_node import ProxmoxNode
 from app.models.solve_profile import PRACTICE_RUN, SolveProfile
+from app.services.practice.environment import neighbor_addresses, statement_context
 from app.services.practice.lab import LEVEL_NAMES, lab_addresses
 from app.services.practice.solve_profile import summarize, xapi_result
 from runtime.practice_sensor import (
@@ -121,6 +122,7 @@ class ProfileKeeper:
             node_id, iface = node.id, profile.iface
             start, end = profile.window_start.timestamp(), profile.window_end.timestamp()
             attackers, targets = lab_roles(run)
+            neighbors = neighbor_addresses(run.plan)
             answers = dict(run.answers or {})
             name = "run-" + str(run.id).replace("-", "")
 
@@ -150,7 +152,7 @@ class ProfileKeeper:
             for key in ("start", "end", "ts"):
                 if isinstance(event.get(key), (int, float)):
                     event[key] = event[key] - offset
-        profile_data = summarize(events, attackers=attackers, targets=targets, window_start=start,
+        profile_data = summarize(events, attackers=attackers, targets=targets, neighbors=neighbors, window_start=start,
                                  window_end=end, answers=answers, rules=int(status.get("rules") or 0),
                                  copied=copied)
         path = self._save_capture(name, capture)
@@ -206,7 +208,7 @@ class ProfileKeeper:
                         user_id=run.user_id, verb=VERB_OBSERVED, object_id=f"lab:{run.pack_key}",
                         object_name=run.title, result=xapi_result(data), practice_run_id=run.id,
                         context={"level": run.level, "level_name": LEVEL_NAMES[run.level],
-                                 "pack_version": run.pack_version, "source": "lab-sensor"},
+                                 "pack_version": run.pack_version, "source": "lab-sensor", **statement_context(run.plan)},
                     ))
             db.commit()
 
