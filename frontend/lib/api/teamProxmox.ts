@@ -1,7 +1,7 @@
 // lib/api/teamProxmox.ts
 //
-// Admin -> Proxmox -> Team servers: "Check permissions"
-// (app/routes/team_proxmox.py). It only reads the server.
+// Admin -> Proxmox -> Team servers (app/routes/team_proxmox.py): "Check
+// permissions" only reads the server; "Lock down" makes the changes it listed.
 
 import { get, post } from "./client";
 
@@ -21,7 +21,7 @@ export interface LockdownReport {
   version: string;
   login: string;
   locked: boolean;
-  findings: { level: FindingLevel; area: FindingArea; text: string }[];
+  findings: { level: FindingLevel; area: FindingArea; text: string; by_hand: boolean }[];
   accounts: {
     userid: string;
     enabled: boolean;
@@ -43,8 +43,26 @@ export interface LockdownReport {
   }[];
 }
 
+/** What "Lock down" would do. */
+export interface LockdownPlan {
+  key: string;
+  steps: string[];
+  by_hand: string[];
+  blocked: string;
+}
+
+export interface LockdownResult {
+  done: string[];
+  failed: string;
+  error: string;
+  not_run: string[];
+  /** Shown once; ForgeRange keeps no copy. sure = false: the account may not have been made. */
+  passwords: { account: string; password: string; sure: boolean }[];
+  report: LockdownReport | null;
+}
+
 export type CheckResult =
-  | { status: "done"; report: LockdownReport }
+  | { status: "done"; report: LockdownReport; plan: LockdownPlan }
   | { status: "needs_login"; reason: string };
 
 /** Leave it all out to use the saved login. */
@@ -54,8 +72,17 @@ export interface CheckLogin {
   fingerprint?: string;
 }
 
+export interface LockBody {
+  username: string;
+  password: string;
+  fingerprint: string;
+  plan: string;
+}
+
 export const teamProxmoxApi = {
   listTeamServers: () => get<TeamServer[]>("/api/team-proxmox/servers"),
   checkTeamServer: (assetId: string, login: CheckLogin = {}) =>
     post<CheckLogin, CheckResult>(`/api/team-proxmox/servers/${assetId}/check`, login),
+  lockTeamServer: (assetId: string, body: LockBody) =>
+    post<LockBody, LockdownResult>(`/api/team-proxmox/servers/${assetId}/lock`, body),
 };

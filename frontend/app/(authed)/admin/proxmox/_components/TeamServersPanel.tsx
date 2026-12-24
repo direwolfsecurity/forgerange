@@ -27,7 +27,8 @@ export function TeamServersPanel() {
     <div className="space-y-3">
       <p className="text-sm text-muted-foreground">
         The teams&apos; own Proxmox servers, from the Range Inventory. Checking one shows who can log in, what they
-        may do and where its VMs are connected, next to what lockdown expects. It changes nothing.
+        may do and where its VMs are connected, next to what lockdown expects. The check changes nothing. Lock down is the
+        next step in it, and lists every change first.
       </p>
       {error && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">{error}</div>

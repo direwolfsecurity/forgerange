@@ -2,7 +2,8 @@
 
 // Check one team server. It tries the saved login first. When there is none, or
 // it can't read enough, it shows the server's certificate and asks for the root
-// password: used for this check only, never saved.
+// password: used for this check only, never saved. "Lock down" then lists every
+// change and makes them after the password is typed again.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -10,8 +11,9 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { LockdownConfirm, LockdownDone } from "./LockdownPanel";
 import { api } from "@/lib/api";
-import type { FindingLevel, LockdownReport, TeamServer } from "@/lib/api/teamProxmox";
+import type { FindingLevel, LockdownPlan, LockdownReport, LockdownResult, TeamServer } from "@/lib/api/teamProxmox";
 import { cn } from "@/lib/utils";
 
 const SECTIONS: { level: FindingLevel; title: string; tone: string }[] = [
@@ -37,6 +39,9 @@ export function PermissionsCheckDialog({ server, onClose }: { server: TeamServer
   const [username, setUsername] = useState("root@pam");
   const [password, setPassword] = useState("");
   const [report, setReport] = useState<LockdownReport | null>(null);
+  const [plan, setPlan] = useState<LockdownPlan | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [result, setResult] = useState<LockdownResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const started = useRef(false);
 
@@ -49,6 +54,7 @@ export function PermissionsCheckDialog({ server, onClose }: { server: TeamServer
       const res = await api.checkTeamServer(server.asset_id);
       if (res.status === "done") {
         setReport(res.report);
+        setPlan(res.plan);
       } else {
         setFingerprint((await api.readFingerprint(server.address ?? "")).fingerprint);
         setReason(res.reason);
@@ -71,7 +77,39 @@ export function PermissionsCheckDialog({ server, onClose }: { server: TeamServer
     setError(null);
     try {
       const res = await api.checkTeamServer(server.asset_id, { username: username.trim(), password, fingerprint });
-      if (res.status === "done") setReport(res.report);
+      if (res.status === "done") {
+        setReport(res.report);
+        setPlan(res.plan);
+      }
+    } catch (err) {
+      fail(err);
+    } finally {
+      setPassword("");
+      setBusy(false);
+    }
+  }
+
+  async function openLockdown() {
+    setError(null);
+    setBusy(true);
+    try {
+      if (!fingerprint) setFingerprint((await api.readFingerprint(server.address ?? "")).fingerprint);
+      setConfirming(true);
+    } catch (err) {
+      fail(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function lockDown() {
+    if (!plan) return;
+    setBusy(true);
+    setError(null);
+    try {
+      setResult(
+        await api.lockTeamServer(server.asset_id, { username: username.trim(), password, fingerprint, plan: plan.key }),
+      );
     } catch (err) {
       fail(err);
     } finally {
@@ -81,15 +119,30 @@ export function PermissionsCheckDialog({ server, onClose }: { server: TeamServer
   }
 
   const askLogin = !report && reason !== null;
+  const canLock = report !== null && plan !== null && !plan.blocked && plan.steps.length > 0;
+  // New passwords are shown once: a click beside the window must not lose them, or a lockdown half way.
+  const keepOpen = (e: Event) => {
+    if ((confirming && busy) || result) e.preventDefault();
+  };
 
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
-      <DialogContent className="sm:max-w-3xl max-h-[85vh] overflow-y-auto">
+      <DialogContent
+        className="sm:max-w-3xl max-h-[85vh] overflow-y-auto"
+        onInteractOutside={keepOpen}
+        onEscapeKeyDown={keepOpen}
+      >
         <DialogHeader>
-          <DialogTitle>Check permissions: {server.name}</DialogTitle>
+          <DialogTitle>
+            {confirming ? "Lock down" : "Check permissions"}: {server.name}
+          </DialogTitle>
         </DialogHeader>
 
-        {busy && <p className="text-sm text-muted-foreground">Reading {server.address}…</p>}
+        {busy && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {confirming ? `Locking down ${server.address}. Keep this window open…` : `Reading ${server.address}…`}
+          </p>
+        )}
 
         {askLogin && (
           <form
@@ -127,7 +180,22 @@ export function PermissionsCheckDialog({ server, onClose }: { server: TeamServer
           </form>
         )}
 
-        {report && <Report report={report} />}
+        {report && !confirming && <Report report={report} />}
+        {report && !confirming && plan?.blocked && <p className="text-sm">Lockdown can&apos;t run: {plan.blocked}</p>}
+        {confirming && plan && !result && !busy && (
+          <LockdownConfirm
+            plan={plan}
+            address={server.address ?? ""}
+            fingerprint={fingerprint}
+            username={username}
+            password={password}
+            onUsername={setUsername}
+            onPassword={setPassword}
+            onSubmit={() => void lockDown()}
+          />
+        )}
+        {result && <LockdownDone result={result} />}
+        {result?.report && <Report report={result.report} after />}
 
         {error && (
           <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">
@@ -141,15 +209,30 @@ export function PermissionsCheckDialog({ server, onClose }: { server: TeamServer
               The certificate matches: check
             </Button>
           )}
+          {canLock && !confirming && (
+            <Button variant="outline" disabled={busy} onClick={() => void openLockdown()}>
+              Lock down…
+            </Button>
+          )}
+          {confirming && !result && (
+            <>
+              <Button variant="outline" disabled={busy} onClick={() => setConfirming(false)}>
+                Back
+              </Button>
+              <Button type="submit" form="lockdown-login" disabled={busy || !password || !username.trim()}>
+                {plan?.steps.length === 1 ? "Make this change" : `Make these ${plan?.steps.length} changes`}
+              </Button>
+            </>
+          )}
           {!busy && !askLogin && !report && <Button onClick={() => void begin()}>Try again</Button>}
-          {report && <Button onClick={onClose}>Close</Button>}
+          {((report && !confirming) || result) && <Button onClick={onClose}>Close</Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>
   );
 }
 
-function Report({ report }: { report: LockdownReport }) {
+function Report({ report, after = false }: { report: LockdownReport; after?: boolean }) {
   const fixes = report.findings.filter((f) => f.level === "fix").length;
   const unread = report.findings.filter((f) => f.level === "unknown").length;
   return (
@@ -166,7 +249,8 @@ function Report({ report }: { report: LockdownReport }) {
                 .join(" ")}
         </p>
         <p className="text-muted-foreground">
-          {report.node}, Proxmox {report.version}, read as {report.login}. Nothing was changed.
+          {report.node}, Proxmox {report.version}, read as {report.login}.{" "}
+          {after ? "Read again after lockdown." : "Nothing was changed."}
         </p>
       </div>
 

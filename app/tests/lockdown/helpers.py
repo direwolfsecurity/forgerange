@@ -1,6 +1,7 @@
-"""A pretend Proxmox server that only answers reads, as a locked-down server would."""
+"""Pretend Proxmox servers. FakeServer only answers reads, as a locked-down server would."""
 
 from copy import deepcopy
+from urllib.parse import unquote
 
 from app.services.lockdown import target
 
@@ -70,3 +71,105 @@ class FakeServer:
             "cluster/resources": [{"vmid": i, "node": "pve-a", **g} for i, (g, _) in self.guests.items()],
             "nodes/pve-a/storage": [{"storage": s} for s in self.storage],
         }[path]
+
+
+class ChangingServer(FakeServer):
+    """Also takes the changes lockdown makes, with Proxmox's own rules about them."""
+
+    def __init__(self, students=("ana", "ben")):
+        super().__init__(students)
+        self.changes: list[tuple] = []
+        self.passwords: dict[str, str] = {}
+        self.consoles: list[dict] = []
+        self.fail_on = ""                     # a path that Proxmox refuses
+
+    def _change(self, method, path, data):
+        if self.fail_on and path.startswith(self.fail_on):
+            raise RuntimeError("Proxmox refused: HTTP 500")
+        self.changes.append((method, path, {k: v for k, v in data.items() if k != "password"}))
+
+    def get(self, path, /, **params):
+        if path.endswith("/tasks"):
+            assert params == {"source": "active"}
+            return self.consoles
+        if path == "access/permissions" and "userid" in params and params["userid"] not in self.reach:
+            return self._permissions(params["userid"])
+        return super().get(path, **params)
+
+    def _permissions(self, who):
+        groups = str(self.users[who].get("groups") or "").split(",")
+        paths = {}
+        for a in self.acl:
+            if (a["type"] == "user" and a["ugid"] == who) or (a["type"] == "group" and a["ugid"] in groups):
+                privs = {p: 1 for p in self.roles[a["roleid"]]}
+                paths.setdefault(a["path"], {}).update(privs)
+                if a["path"] == "/":
+                    paths.setdefault(BR0, {}).update(privs)
+        return paths
+
+    def post(self, path, data=None):
+        self._change("post", path, data)
+        if path == "access/groups":
+            assert data["groupid"] not in self.groups
+            self.groups.append(data["groupid"])
+        elif path == "access/roles":
+            assert data["roleid"] not in self.roles
+            self.roles[data["roleid"]] = set(data["privs"].split(","))
+        elif path == "pools":
+            self.pools.append(data["poolid"])
+        elif path == "access/users":
+            assert data["userid"] not in self.users and 8 <= len(data["password"]) <= 64
+            assert data.get("groups", "students") in self.groups
+            self.users[data["userid"]] = {"enable": 1, "groups": data.get("groups", "")}
+            self.passwords[data["userid"]] = data["password"]
+        else:
+            raise AssertionError(path)
+
+    def put(self, path, data=None):
+        self._change("put", path, data)
+        if path == "access/acl":
+            (kind,) = {"users", "groups", "tokens"} & set(data)
+            row = grant(data["path"], kind[:-1], data[kind], data["roles"])
+            assert data["roles"] in self.roles
+            if data.get("delete"):
+                self.acl = [a for a in self.acl if {**a, "propagate": 1} != row]
+            else:
+                self.acl.append(row)
+        elif path == "pools":
+            assert data["poolid"] in self.pools
+            guest = self.guests[int(data["vms"])][0]
+            assert guest.get("pool") != data["poolid"], "already a pool member"
+            assert not guest.get("pool") or data.get("allow-move")
+            guest["pool"] = data["poolid"]
+        elif path.startswith("access/roles/"):
+            self.roles[path.split("/")[-1]] = set(data["privs"].split(","))
+        elif path.startswith("access/users/"):
+            self.users[unquote(path.split("/")[-1])].update(data)
+        else:
+            raise AssertionError(path)
+
+    def delete(self, path, **params):
+        self._change("delete", path, params)
+        self.consoles = [c for c in self.consoles if c["upid"] != unquote(path.split("/")[-1])]
+
+
+def untouched_server():
+    """As the first real team server looked before lockdown (names made up)."""
+    server = ChangingServer(students=())
+    server.pools = []
+    for role in target.ROLES:
+        del server.roles[role]
+    server.users = {"root@pam": {"enable": 1}, "teacher@pam": {"enable": 1},
+                    "old1@pve": {"enable": 1, "groups": "students"}, "old2@pve": {"enable": 1, "groups": "students"}}
+    server.acl = [grant("/", "group", "students", "Administrator"), grant("/", "user", "teacher@pam", "Administrator"),
+                  *(grant(f"{target.SDN_ROOT}/{p}", "group", "students", "PVESDNUser")
+                    for p in ("vmbr0/15", "vmbr1/100", "vmbr1/50"))]
+    server.guests = {
+        100: ({"type": "lxc", "name": "web", "status": "running"}, {"net0": "name=eth0,bridge=vmbr1,tag=50"}),
+        101: ({"type": "qemu", "name": "kali", "status": "running"}, {"net0": "virtio=A,bridge=vmbr1,tag=10"}),
+        103: ({"type": "qemu", "name": "kali-2", "status": "running"}, {"net0": "virtio=B,bridge=vmbr0,tag=15"}),
+    }
+    server.consoles = [{"upid": "UPID:pve-a:1:vncshell::old1@pve:", "type": "vncshell", "user": "old1@pve"},
+                       {"upid": "UPID:pve-a:2:qmclone:101:old1@pve:", "type": "qmclone", "user": "old1@pve"},
+                       {"upid": "UPID:pve-a:3:vncproxy:101:root@pam:", "type": "vncproxy", "user": "root@pam"}]
+    return server
