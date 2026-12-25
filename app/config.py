@@ -80,6 +80,14 @@ class Settings:
     CHECKER_URL = os.getenv("FORGERANGE_CHECKER_URL") or None
     CHECKER_TOKEN = os.getenv("FORGERANGE_CHECKER_TOKEN") or None
     CHECKER_CA = os.getenv("FORGERANGE_CHECKER_CA") or None
+    # The range sensor (range repo assets/white/range-sensor,
+    # https://172.16.12.70:8443): IDS alerts on a SPAN copy of the core's edge
+    # uplinks, for the defense event timeline. A token with scope "read":
+    #   sudo range-sensor token add forgerange
+    # Unset = the timeline has no alerts lane. RANGE_SENSOR_CA: the range CA.
+    RANGE_SENSOR_URL = os.getenv("FORGERANGE_RANGE_SENSOR_URL") or None
+    RANGE_SENSOR_TOKEN = os.getenv("FORGERANGE_RANGE_SENSOR_TOKEN") or None
+    RANGE_SENSOR_CA = os.getenv("FORGERANGE_RANGE_SENSOR_CA") or None
     # greyctl, the range control server (range repo assets/white/control,
     # https://172.16.12.40:8443). A token with scope "exercise":
     #   sudo greyctl token add forgerange exercise

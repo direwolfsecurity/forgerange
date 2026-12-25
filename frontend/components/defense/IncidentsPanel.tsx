@@ -9,6 +9,7 @@ import { api } from "@/lib/api";
 import type { Defense, Incident, RedFinding } from "@/lib/api/defense";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { IncidentAlertPicker } from "@/components/defense/IncidentAlertPicker";
 
 function Report({ eventId, report, hits, onDone }: {
   eventId: string; report: Incident; hits: RedFinding[]; onDone: () => void;
@@ -72,6 +73,7 @@ function Report({ eventId, report, hits, onDone }: {
           {report.score === null ? "Score" : "Change"}
         </Button>
       </div>
+      <IncidentAlertPicker eventId={eventId} report={report} />
       {error && <p className="text-xs text-destructive">{error}</p>}
     </div>
   );
