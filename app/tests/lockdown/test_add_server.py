@@ -298,3 +298,19 @@ def test_when_ssh_fails_one_login_stays_off_and_says_why(client, untrusting, mon
     answer = turn_on(client, ssh_fingerprint="SHA256:x")
     assert answer["on"] is False and "did not take that password" in answer["error"]
     assert "forgerange" not in untrusting.realms
+
+
+def test_downloads_need_a_staff_login_and_are_logged(client, db, new, monkeypatch):
+    class Fake:
+        started, already, failed = ["Ubuntu"], [], ["Kali installer: not enough room"]
+
+        def __init__(self, api, node):
+            assert node == "pve-a"
+
+        def run(self, *, kali):
+            assert kali is True
+    monkeypatch.setattr(team_server_setup, "Downloads", Fake)
+    r = client.post(f"{BASE}/downloads", json=body(kali=True))
+    assert r.status_code == 200 and r.json()["started"] == ["Ubuntu"]
+    line = db.query(AdminEvent).filter(AdminEvent.kind == "server.downloads", AdminEvent.server == "pve-new").one()
+    assert line.ok is False and "not enough room" in line.detail and PASSWORD not in line.detail

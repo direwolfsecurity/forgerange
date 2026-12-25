@@ -260,6 +260,9 @@ To add a **student team's** server (standalone, Proxmox VE 8 or 9):
    without a second password; needs HTTPS and `--ca-root`), and locks the server down.
 4. Write down the `instructor@pve` password. It is shown once.
 
+The server also downloads the Ubuntu Server 24.04 installer and container template, and Kali if you tick it.
+ForgeRange and the server both need the internet for that; without it, setup still finishes and says so.
+
 No VM or container is stopped or deleted. **Just add it** only puts the server in the list, and **Set up** in its
 row does the rest later. Check permissions and One login are in the same row.
 

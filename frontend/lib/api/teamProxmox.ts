@@ -13,6 +13,8 @@ export interface TeamServer {
   saved_login: string | null;
   /** Students sign in to it through ForgeRange. */
   one_login: boolean;
+  /** What to do next with it. lock_again: One login changed after the last lockdown. */
+  next: "set_up" | "lock_again" | "team" | "one_login" | "ready";
 }
 
 export type FindingLevel = "ok" | "fix" | "look" | "unknown";
@@ -129,6 +131,13 @@ export interface TeamServerStarted {
   error: string;
 }
 
+/** Names of what the server downloads now, had already, or could not get (with the reason). */
+export interface TeamServerDownloads {
+  started: string[];
+  already: string[];
+  failed: string[];
+}
+
 export const teamProxmoxApi = {
   listTeamServers: () => get<TeamServer[]>("/api/team-proxmox/servers"),
   checkTeamServer: (assetId: string, login: CheckLogin = {}) =>
@@ -141,6 +150,8 @@ export const teamProxmoxApi = {
     post<NewTeamServer, { asset_id: string; name: string }>("/api/team-proxmox/setup/add", body),
   startTeamServer: (body: NewTeamServerLogin & { bridge_card?: string }) =>
     post<NewTeamServerLogin & { bridge_card?: string }, TeamServerStarted>("/api/team-proxmox/setup/start", body),
+  downloadToTeamServer: (body: NewTeamServerLogin & { kali: boolean }) =>
+    post<NewTeamServerLogin & { kali: boolean }, TeamServerDownloads>("/api/team-proxmox/setup/downloads", body),
   turnOnOneLogin: (assetId: string, body: OneLoginBody) =>
     post<OneLoginBody, OneLoginResult>(`/api/team-proxmox/servers/${assetId}/one-login`, body),
   turnOffOneLogin: (assetId: string, body: OneLoginBody) =>

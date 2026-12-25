@@ -17,7 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api } from "@/lib/api";
 import type { HostKey } from "@/lib/api/coreBuilds";
-import type { LockdownResult, TeamServer, TeamServerLook } from "@/lib/api/teamProxmox";
+import type { LockdownResult, TeamServer, TeamServerDownloads, TeamServerLook } from "@/lib/api/teamProxmox";
 import type { NodeRole } from "@/lib/proxmox/roles";
 import type { Team } from "@/lib/types";
 import { LockdownDone } from "./LockdownPanel";
@@ -71,6 +71,9 @@ export function AddServerDialog({
   // One login could not be turned on: why, and the command that fixes it by hand.
   const [loginProblem, setLoginProblem] = useState<{ error: string; command: string } | null>(null);
   const [result, setResult] = useState<LockdownResult | null>(null);
+  const [ubuntu, setUbuntu] = useState(true);
+  const [kali, setKali] = useState(false);
+  const [downloads, setDownloads] = useState<TeamServerDownloads | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -161,9 +164,18 @@ export function AddServerDialog({
         setOneLogin(true);
         setLoginProblem(null);
       }
-      if (look.plan.steps.length > 0) {
-        setDoing("Locking the server down");
-        setResult(await api.lockTeamServer(id, { ...login, plan: look.plan.key }));
+      // Also with nothing left to change: ForgeRange then knows the server is locked down.
+      setDoing("Locking the server down");
+      setResult(await api.lockTeamServer(id, { ...login, plan: look.plan.key }));
+      if (ubuntu) {
+        setDoing("Starting the downloads");
+        // The server is set up by now, and the passwords above have to be shown: never stop here.
+        const failed = (err: unknown) => ({
+          started: [],
+          already: [],
+          failed: [err instanceof Error ? err.message : "The downloads could not be started"],
+        });
+        setDownloads(await api.downloadToTeamServer({ ...where, ...login, kali }).catch(failed));
       }
       setPassword("");
       onChanged();
@@ -199,6 +211,7 @@ export function AddServerDialog({
     setFinished([]);
     setLoginProblem(null);
     setResult(null);
+    setDownloads(null);
     setError(null);
   }
 
@@ -206,7 +219,12 @@ export function AddServerDialog({
   const keepOpen = (e: Event) => {
     if (busy || step === "running" || step === "done") e.preventDefault();
   };
-  const byHand = (look?.plan.by_hand ?? []).filter((t) => !(card && t === `The bridge ${BRIDGE} is missing.`));
+  // Setup does these itself when asked to, so they aren't left for the teacher.
+  const covered = [
+    ...(card ? [`The bridge ${BRIDGE} is missing.`] : []),
+    ...(ubuntu ? ["No installer ISOs on local.", "No container templates on local."] : []),
+  ];
+  const byHand = (look?.plan.by_hand ?? []).filter((t) => !covered.includes(t));
   const needsCard = !!look?.bridge.missing && look.bridge.cards.length > 0 && !card && !assetId;
 
   return (
@@ -425,7 +443,36 @@ export function AddServerDialog({
                     {look.plan.steps.map((s, i) => (
                       <li key={i}>{s}</li>
                     ))}
+                    {ubuntu && <li>Start the downloads below</li>}
                   </ol>
+                </section>
+                <section className="space-y-1">
+                  <h3 className="font-medium">Something to build with</h3>
+                  <label className="flex items-start gap-2">
+                    <input
+                      type="checkbox"
+                      className="mt-1"
+                      checked={ubuntu}
+                      onChange={(e) => {
+                        setUbuntu(e.target.checked);
+                        if (!e.target.checked) setKali(false);
+                      }}
+                    />
+                    <span>Ubuntu Server 24.04: the installer and the container template (about 4 GB)</span>
+                  </label>
+                  <label className="flex items-start gap-2">
+                    <input
+                      type="checkbox"
+                      className="mt-1"
+                      checked={kali}
+                      disabled={!ubuntu}
+                      onChange={(e) => setKali(e.target.checked)}
+                    />
+                    <span>Kali installer too (about 5 GB more)</span>
+                  </label>
+                  <p className="text-xs text-muted-foreground">
+                    The server downloads them itself, so it needs the internet. Without it, setup still finishes.
+                  </p>
                 </section>
                 {byHand.length > 0 && (
                   <section>
@@ -487,6 +534,14 @@ export function AddServerDialog({
                         : "When the team has players, turn on One login or run Lock down again to make their accounts."}
                     </li>
                   )}
+                  {downloads && downloads.started.length > 0 && (
+                    <li>
+                      The server is downloading: {downloads.started.join(", ")}. Proxmox shows the progress under Tasks.
+                    </li>
+                  )}
+                  {downloads?.failed.map((t, i) => (
+                    <li key={`d${i}`}>Not downloaded. {t}. You can add it on the server&apos;s own page, under local.</li>
+                  ))}
                   {byHand.map((t, i) => (
                     <li key={i}>By hand: {t}</li>
                   ))}

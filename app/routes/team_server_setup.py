@@ -5,6 +5,7 @@
 #   look   reads the server and answers with everything setup would do. Changes nothing.
 #   add    "Just add it": puts the server in the Range Inventory. Doesn't touch the server.
 #   start  adds it, makes the team's bridge, and makes ForgeRange's own read-only login.
+#   downloads  has the server download an installer and a container template.
 #
 # After start, the page turns on one login and locks the server down with the
 # calls that are there for that already (team_proxmox.py). The typed password is
@@ -29,6 +30,7 @@ from app.routes.practice_servers import _host, api_url_for
 from app.services import range_feed
 from app.services.lockdown import setup
 from app.services.lockdown.apply import make_plan, may_run
+from app.services.lockdown.downloads import Downloads
 from app.services.lockdown.inspect import CannotSee, inspect_server
 from app.services.operations.admin_log import log_admin
 from app.services.practice.server_setup import SetupError
@@ -59,6 +61,10 @@ class LookIn(LoginIn):
 
 class StartIn(LoginIn):
     bridge_card: Optional[str] = None
+
+
+class DownloadsIn(LoginIn):
+    kali: bool = False
 
 
 def _node_at(db: Session, host: str) -> Optional[ProxmoxNode]:
@@ -176,6 +182,20 @@ def start(body: StartIn, db: Session = Depends(get_db), user=Depends(servers._pl
     db.commit()
     range_feed.send_soon(getattr(user, "username", None) or "forgerange")
     return {"asset_id": str(asset.id), "name": asset.name, "done": done, "error": error}
+
+
+@router.post("/downloads")
+def download(body: DownloadsIn, db: Session = Depends(get_db), user=Depends(servers._platform_admin)):
+    host = _host(body.ip)
+    _not_something_else(db, host)
+    api, seen, team = _read(db, body, host)
+    got = Downloads(api, seen.report.node)
+    got.run(kali=body.kali)
+    log_admin(db, actor_id=getattr(user, "id", None), kind="server.downloads", server=body.name or host,
+              target=team.name if team else None, ok=not got.failed,
+              detail="; ".join([f"Downloading {n}" for n in got.started] + got.failed) or "Nothing left to download")
+    db.commit()
+    return {"started": got.started, "already": got.already, "failed": got.failed}
 
 
 def _save_login(db: Session, asset: RangeAsset, host: str, fingerprint: str, secret: str) -> None:

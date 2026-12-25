@@ -1,8 +1,8 @@
 // frontend/app/(authed)/page.tsx
 //
 // Home (menu plan, Tim 2026-12-18). A player sees a live event first, then
-// their team and where their team is on each path. Teachers land on
-// Class > Progress instead.
+// their team and where their team is on each path. A teacher sees Getting
+// started until its steps are done (or hidden), and lands on Class > Progress after that.
 
 "use client";
 
@@ -11,12 +11,17 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { api } from "@/lib/api";
+import type { GettingStarted as Steps } from "@/lib/api/gettingStarted";
 import type { LiveEvent } from "@/lib/api/defense";
 import type { PathDetail } from "@/lib/api/paths";
 import type { MyTeam } from "@/lib/api/teamEquipment";
 import { useAppShell } from "@/components/shell/AppShellContext";
 import { Panel, PanelBody } from "@/components/competition/Panel";
 import { SectionHead } from "@/components/competition/SectionHead";
+import { GettingStarted, isFinished } from "@/components/progress/GettingStarted";
+
+const PROGRESS = "/admin/learn-progress";
+const HIDDEN = "fr-getting-started-hidden";      // in this browser only
 
 function stepTitle(path: PathDetail, id: string | null): string | null {
   if (!id) return null;
@@ -32,8 +37,24 @@ export default function AuthedHome() {
   const [paths, setPaths] = useState<PathDetail[]>([]);
   const [live, setLive] = useState<LiveEvent[]>([]);
 
+  const [steps, setSteps] = useState<Steps | null>(null);
+
   useEffect(() => {
-    if (teacher) router.replace("/admin/learn-progress");
+    if (!teacher) return;
+    if (localStorage.getItem(HIDDEN)) {
+      router.replace(PROGRESS);
+      return;
+    }
+    let cancelled = false;
+    api
+      .gettingStarted()
+      .then((s) => {
+        if (cancelled) return;
+        if (isFinished(s)) router.replace(PROGRESS);
+        else setSteps(s);
+      })
+      .catch(() => { if (!cancelled) router.replace(PROGRESS); });
+    return () => { cancelled = true; };
   }, [teacher, router]);
 
   useEffect(() => {
@@ -48,6 +69,17 @@ export default function AuthedHome() {
     return () => { cancelled = true; };
   }, [teacher]);
 
+  if (teacher && steps) {
+    return (
+      <GettingStarted
+        steps={steps}
+        onHide={() => {
+          localStorage.setItem(HIDDEN, "1");
+          router.replace(PROGRESS);
+        }}
+      />
+    );
+  }
   if (teacher) return <p className="p-6 text-sm text-muted-foreground">Opening Progress…</p>;
 
   return (
