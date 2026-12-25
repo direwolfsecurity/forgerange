@@ -114,6 +114,14 @@ def agent_on(config: dict) -> bool:
     return is_on(first.split("=", 1)[-1])
 
 
+def free_space(store: dict) -> str:
+    """", 120 GB free of 500 GB", or nothing when Proxmox doesn't say."""
+    total, free = store.get("total"), store.get("avail")
+    if not total or free is None:
+        return ""
+    return f", {int(free) // 10**9} GB free of {int(total) // 10**9} GB"
+
+
 def names(items: Iterable[str]) -> str:
     return ", ".join(sorted(items))
 
@@ -149,16 +157,17 @@ class Inspector:
         self.roles: dict[str, set[str]] = {}
         self.pools: set[str] = set()
         self.acl: list[dict] = []
+        self.disk_storage = target.STORAGE
 
     def run(self) -> Report:
         check_login(self.api)
         steps: list[tuple[str, str, Callable[[], None]]] = [
             ("server", "the server", self._server),
+            ("storage", "the storage", self._storage),       # before the permissions: they depend on it
             ("accounts", "the accounts", self._accounts),
             ("permissions", "the permissions", self._permissions),
             ("network", "the network bridges", self._network),
             ("guests", "the VMs and containers", self._guests),
-            ("storage", "the storage", self._storage),
         ]
         for area, what, step in steps:
             try:
@@ -260,12 +269,13 @@ class Inspector:
     def _permissions(self) -> None:
         r = self.report
         have: set[tuple[str, str]] = set()
+        wanted = target.grants(self.disk_storage)
         for a in sorted(self.acl, key=lambda a: (a["path"], a["type"], a["ugid"], a["roleid"])):
             path, kind, who, role = str(a["path"]), str(a["type"]), str(a["ugid"]), str(a["roleid"])
             expected = False
             if kind == "group" and who == target.GROUP:
                 have.add((path, role))
-                expected = target.GRANTS.get(path) == role
+                expected = wanted.get(path) == role
                 if not expected:
                     r.add("fix", "permissions", f"The group {who} has {role} on {path}, which lockdown doesn't give.")
             elif self._is_admin(kind, who):
@@ -275,7 +285,7 @@ class Inspector:
                       f"Students should only get theirs through the group {target.GROUP}.")
             r.grants.append({"path": path, "type": kind, "who": who, "role": role,
                              "propagate": is_on(a.get("propagate"), default=True), "expected": expected})
-        for path, role in target.GRANTS.items():
+        for path, role in wanted.items():
             if (path, role) not in have:
                 r.add("fix", "permissions", f"The group {target.GROUP} is missing {role} on {path}.")
 
@@ -379,9 +389,19 @@ class Inspector:
 
     def _storage(self) -> None:
         r = self.report
-        stores = {str(s.get("storage")) for s in self.api.get(f"nodes/{r.node}/storage") or []}
-        if target.STORAGE not in stores:
-            r.add("fix", "storage", f"The storage {target.STORAGE} is missing.")
+        stores = {str(s.get("storage")): s for s in self.api.get(f"nodes/{r.node}/storage") or []
+                  if is_on(s.get("enabled"), default=True)}
+        disk = target.disk_storage(stores)
+        if disk is None:
+            r.add("fix", "storage", "There is no storage for students' disks, so they can't make VMs or containers. "
+                  f"Lockdown looks for {target.STORAGE}, {' or '.join(target.SMALL_SERVER_STORAGES)}.")
+        else:
+            self.disk_storage = disk
+            r.add("ok", "storage", f"Students' disks go on {disk}{free_space(stores[disk])}.")
+            holds = as_list(stores[disk].get("content"))
+            if holds and not {"images", "rootdir"} <= set(holds):
+                r.add("look", "storage", f"{disk} doesn't take both VM and container disks. In Proxmox, under "
+                      "Datacenter, Storage, set its content to Disk image and Container.")
         if target.ISO_STORAGE not in stores:
             r.add("fix", "storage", f"The storage {target.ISO_STORAGE} is missing.")
             return

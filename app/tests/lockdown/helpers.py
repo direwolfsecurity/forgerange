@@ -30,7 +30,7 @@ class FakeServer:
             **{f"{name}@pve": {"enable": 1, "groups": "students"} for name in students},
         }
         self.acl = [grant("/", "user", "instructor@pve", "Administrator")]
-        self.acl += [grant(path, "group", "students", role) for path, role in target.GRANTS.items()]
+        self.acl += [grant(path, "group", "students", role) for path, role in target.grants().items()]
         self.reach: dict[str, dict] = {}       # user -> what access/permissions says
         self.network = [{"iface": "vmbr0", "type": "bridge", "address": "10.0.0.5", "bridge_ports": "nic0"},
                         {"iface": "vmbr1", "type": "bridge", "bridge_ports": "nic1", "bridge_vlan_aware": 1}]
@@ -41,6 +41,7 @@ class FakeServer:
             102: ({"type": "lxc", "name": "www", "pool": "team"}, {"net0": "name=eth0,bridge=vmbr1,tag=50"}),
         }
         self.storage = ["local", "rangedata"]
+        self.storage_info: dict[str, dict] = {}
         self.realms = {"pam": {"type": "pam"}, "pve": {"type": "pve"}}
         self.content = {"iso": [{}], "vztmpl": [{}]}
 
@@ -71,7 +72,7 @@ class FakeServer:
             "nodes/pve-a/network": self.network,
             "pools": [{"poolid": p} for p in self.pools],
             "cluster/resources": [{"vmid": i, "node": "pve-a", **g} for i, (g, _) in self.guests.items()],
-            "nodes/pve-a/storage": [{"storage": s} for s in self.storage],
+            "nodes/pve-a/storage": [{"storage": s, **self.storage_info.get(s, {})} for s in self.storage],
         }[path]
 
 

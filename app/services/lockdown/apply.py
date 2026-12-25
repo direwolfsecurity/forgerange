@@ -153,7 +153,7 @@ def _add_accounts(seen: Inspector, plan: Plan) -> None:
 
 def _add_grants(seen: Inspector, plan: Plan) -> None:
     have = {(a["path"], a["roleid"]) for a in seen.acl if a["type"] == "group" and a["ugid"] == target.GROUP}
-    for path, role in target.GRANTS.items():
+    for path, role in target.grants(seen.disk_storage).items():
         if (path, role) not in have:
             plan.steps.append(_acl("Give", role, path, "groups", target.GROUP))
 
