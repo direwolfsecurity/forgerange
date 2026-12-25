@@ -371,7 +371,8 @@ class Inspector:
                       "It stays connected until someone changes it.", by_hand=True)
             if row["pool"] != target.POOL:
                 r.add("fix", "guests", f"{label} is not in the pool {target.POOL}, so students can't see it.")
-            if kind == "VM" and not row["agent"]:
+            # Kali boxes are attack machines. They never hold event flags, so they don't need the agent.
+            if kind == "VM" and not row["agent"] and "kali" not in row["name"].lower():
                 r.add("look", "guests", f"{label} has its guest agent option turned off. Event flags need it.")
 
     # -- storage --
