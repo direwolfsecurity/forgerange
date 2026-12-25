@@ -175,7 +175,7 @@ def test_cluster_pool_and_storage():
     report = check(server)
     one(report, "cluster")
     one(report, "pool team is missing")
-    one(report, "rangedata", "storage")
+    one(report, "no storage for students' disks", "rangedata")
     one(report, "container templates")
 
 

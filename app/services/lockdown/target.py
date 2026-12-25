@@ -9,7 +9,9 @@ GROUP = "students"
 POOL = "team"
 INSTRUCTOR = "instructor@pve"
 SIGNIN_REALM = "forgerange"     # students are name@forgerange when the server has one login turned on
-STORAGE = "rangedata"          # VM and container disks
+STORAGE = "rangedata"          # VM and container disks, on servers with their own data disks
+# Small servers with one disk use the installer's own storage instead (LVM or ZFS).
+SMALL_SERVER_STORAGES = ("local-lvm", "local-zfs")
 ISO_STORAGE = "local"          # installer ISOs and container templates
 
 MGMT_BRIDGE = "vmbr0"          # the management network: never for students
@@ -35,10 +37,17 @@ ROLES: dict[str, frozenset[str]] = {
 # Taken out of VM_ROLE while an event runs: it also lets students roll back.
 EVENT_REMOVES = frozenset({"VM.Snapshot"})
 
-# What the students group is given: path -> role
-GRANTS: dict[str, str] = {
-    f"/pool/{POOL}": VM_ROLE,
-    f"/storage/{STORAGE}": VM_ROLE,
-    f"/storage/{ISO_STORAGE}": ISO_ROLE,
-    f"{SDN_ROOT}/{TEAM_BRIDGE}": "PVESDNUser",
-}
+
+def disk_storage(names) -> str | None:
+    """Where students' disks go on a server that has these storages."""
+    return next((s for s in (STORAGE, *SMALL_SERVER_STORAGES) if s in names), None)
+
+
+def grants(storage: str = STORAGE) -> dict[str, str]:
+    """What the students group is given: path -> role."""
+    return {
+        f"/pool/{POOL}": VM_ROLE,
+        f"/storage/{storage}": VM_ROLE,
+        f"/storage/{ISO_STORAGE}": ISO_ROLE,
+        f"{SDN_ROOT}/{TEAM_BRIDGE}": "PVESDNUser",
+    }
