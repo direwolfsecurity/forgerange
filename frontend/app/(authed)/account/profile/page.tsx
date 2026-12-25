@@ -56,7 +56,9 @@ export default function MyAccountPage() {
                 <span className="text-comp-text-dim">
                   {" "}
                   · {classDates(c)} · {WHEN_LABEL[c.when]}
-                  {c.my_role === "instructor" ? " · you teach it" : c.instructors.length ? ` · ${c.instructors.join(", ")}` : ""}
+                  {c.my_role === "instructor" ? " · you teach it" : c.instructors.length
+                      ? ` · ${c.instructors.length === 1 ? "Teacher" : "Teachers"}: ${c.instructors.join(", ")}`
+                      : ""}
                 </span>
               </li>
             ))}

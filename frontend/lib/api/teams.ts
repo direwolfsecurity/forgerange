@@ -54,7 +54,7 @@ export const teamsApi = {
 
 addTeamMember: (
   teamId: string,
-  data: { user_id: string; team_role_id?: number | null }
+  data: { user_id: string; team_role_id?: number | null; move?: boolean }
 ) =>
   post(`/api/teams/${teamId}/members`, data),
 

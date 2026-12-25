@@ -13,6 +13,7 @@ from app.core.policies import (
 )
 
 from app.models import Team, User, TeamMember, TeamRole
+from app.models.enums import RoleType
 from app.models.school_class import SchoolClass
 from app.routes.classes import enroll_team_players
 from app.schemas.team_members import (
@@ -53,7 +54,7 @@ def list_team_members(
         require_same_org(team.org_id, current_user)
 
 
-    return (
+    members = (
         db.query(TeamMember)
         .options(
             joinedload(TeamMember.user),
@@ -62,6 +63,17 @@ def list_team_members(
         .filter(TeamMember.team_id == team_id)
         .all()
     )
+    elsewhere: dict[UUID, list[str]] = {}
+    for user_id, name in (
+        db.query(TeamMember.user_id, Team.name)
+        .join(Team, Team.id == TeamMember.team_id)
+        .filter(TeamMember.user_id.in_([m.user_id for m in members]), TeamMember.team_id != team_id)
+        .order_by(Team.name.asc())
+    ):
+        elsewhere.setdefault(user_id, []).append(name)
+    for m in members:
+        m.other_teams = elsewhere.get(m.user_id, [])
+    return members
 
 
 # ============================================================
@@ -96,7 +108,8 @@ def add_team_member(
         require_same_org(team.org_id, current_user)
 
 
-    user = db.query(User).filter(User.id == data.user_id).first()
+    # Locked, so two adds at the same moment can't put a player on two teams.
+    user = db.query(User).filter(User.id == data.user_id).with_for_update(of=User).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
@@ -128,6 +141,18 @@ def add_team_member(
             status_code=400,
             detail="User is already a team member",
         )
+
+    # A player is on one team at a time. Teachers and admins can be on several.
+    if user.role == RoleType.player:
+        old = db.query(TeamMember).filter(TeamMember.user_id == user.id).all()
+        if old and not data.move:
+            names = ", ".join(sorted(m.team.name for m in old))
+            raise HTTPException(
+                status_code=409,
+                detail=f"{user.username} is on {names}. A player can only be on one team: move them instead.",
+            )
+        for m in old:
+            db.delete(m)
 
     member = TeamMember(
         team_id=team_id,

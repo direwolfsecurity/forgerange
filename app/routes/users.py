@@ -244,8 +244,12 @@ def reset_password(
         raise HTTPException(status_code=404, detail="User not found")
 
     assert_can_reset_player(user=user, target=target)
+    if target.role in (RoleType.admin, RoleType.super_admin):
+        assert_platform_admin(user)
 
     target.password_hash = hash_password(data.password)
+    # The teacher chose this one, so the player can log in with it as it is.
+    target.must_change_password = False
     db.commit()
     return None
 

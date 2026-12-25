@@ -4,9 +4,10 @@ from datetime import datetime
 from uuid import UUID
 from typing import Optional, List
 
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 
 from app.models import RoleType
+from app.schemas.me import MIN_PASSWORD
 
 
 # ------------------------------------------------------------
@@ -58,7 +59,7 @@ class UserUpdate(BaseModel):
 # PASSWORD UPDATE ONLY
 # ------------------------------------------------------------
 class UserPasswordUpdate(BaseModel):
-    password: str
+    password: str = Field(min_length=MIN_PASSWORD, max_length=200)
 
 # ------------------------------------------------------------
 # TEAM MINI (used in UserOut)
