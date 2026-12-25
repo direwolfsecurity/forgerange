@@ -7,7 +7,8 @@ import { api } from "@/lib/api";
 import { useAppShell } from "@/components/shell/AppShellContext";
 import { canManageInfrastructure } from "@/lib/capabilities/infrastructure";
 import type { ProxmoxNode } from "@/lib/types";
-import { ROLE_LABEL, ROLE_ORDER } from "@/lib/proxmox/roles";
+import type { TeamServer } from "@/lib/api/teamProxmox";
+import { ROLE_LABEL, ROLE_ORDER, type NodeRole } from "@/lib/proxmox/roles";
 
 import { Button } from "@/components/ui/button";
 import { Plus, Edit2, Trash2, Plug, ShieldCheck, ShieldOff, Wand2 } from "lucide-react";
@@ -17,6 +18,7 @@ import { BackupServerPanel } from "./_components/BackupServerPanel";
 import { LabTemplatesPanel } from "./_components/LabTemplatesPanel";
 import { TeamServersPanel } from "./_components/TeamServersPanel";
 import { GreyCoreBuildPanel } from "./_components/GreyCoreBuildPanel";
+import { AddServerDialog } from "./_components/AddServerDialog";
 import { NodeFormDialog } from "./_components/NodeFormDialog";
 import { HostAndNetwork } from "./_components/HostAndNetwork";
 
@@ -49,6 +51,10 @@ export default function ProxmoxNodesPage() {
   } | null>(null);
 
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [startRole, setStartRole] = useState<NodeRole | null>(null);
+  // Add server: open for a new one ("new") or for a team server that was only added so far.
+  const [adding, setAdding] = useState<"new" | TeamServer | null>(null);
+  const [teamRefresh, setTeamRefresh] = useState(0);
   const [setupOpen, setSetupOpen] = useState(false);
   // Set: run setup again on this server; null: set up a new one.
   const [setupServer, setSetupServer] = useState<ProxmoxNode | null>(null);
@@ -176,24 +182,9 @@ export default function ProxmoxNodesPage() {
           </p>
         </div>
         <div className="flex gap-2">
-          <Button
-            onClick={() => {
-              setSetupServer(null);
-              setSetupOpen(true);
-            }}
-          >
-            <Wand2 className="w-4 h-4 mr-1" />
-            Set up a practice server
-          </Button>
-          <Button
-            variant="outline"
-            onClick={() => {
-              setEditing(null);
-              setDialogOpen(true);
-            }}
-          >
+          <Button onClick={() => setAdding("new")}>
             <Plus className="w-4 h-4 mr-1" />
-            Add node
+            Add server
           </Button>
         </div>
       </div>
@@ -362,7 +353,7 @@ export default function ProxmoxNodesPage() {
             {nodes.length === 0 && (
               <tr>
                 <td colSpan={8} className="px-3 py-4 text-center text-muted-foreground">
-                  No nodes yet. Add the Proxmox server to get started.
+                  No servers yet. Press Add server to get started.
                 </td>
               </tr>
             )}
@@ -377,9 +368,9 @@ export default function ProxmoxNodesPage() {
       </p>
 
       <h2 className="text-xl font-semibold pt-4">Team servers</h2>
-      <TeamServersPanel />
+      <TeamServersPanel refresh={teamRefresh} onSetUp={setAdding} />
 
-      <h2 className="text-xl font-semibold pt-4">Grey core</h2>
+      <h2 id="grey-core" className="text-xl font-semibold pt-4">Grey core</h2>
       <GreyCoreBuildPanel />
 
       <h2 className="text-xl font-semibold pt-4">Lab templates</h2>
@@ -390,6 +381,32 @@ export default function ProxmoxNodesPage() {
 
       <h2 className="text-xl font-semibold pt-4">Host and network</h2>
       <HostAndNetwork nodes={nodes} />
+
+      {adding && (
+        <AddServerDialog
+          server={adding === "new" ? null : adding}
+          onClose={() => setAdding(null)}
+          onChanged={() => {
+            setTeamRefresh((n) => n + 1);
+            void load();
+          }}
+          onPractice={() => {
+            setAdding(null);
+            setSetupServer(null);
+            setSetupOpen(true);
+          }}
+          onByHand={(role) => {
+            setAdding(null);
+            setEditing(null);
+            setStartRole(role);
+            setDialogOpen(true);
+          }}
+          onGreyCore={() => {
+            setAdding(null);
+            document.getElementById("grey-core")?.scrollIntoView({ behavior: "smooth" });
+          }}
+        />
+      )}
 
       <PracticeSetupDialog
         open={setupOpen}
@@ -403,6 +420,7 @@ export default function ProxmoxNodesPage() {
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         editing={editing}
+        startRole={startRole}
         onSaved={() => void load()}
       />
     </div>

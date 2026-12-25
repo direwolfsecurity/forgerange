@@ -142,9 +142,11 @@ def check_login(api: ReadApi) -> None:
 
 class Inspector:
     def __init__(self, api: ReadApi, *, team_users: Iterable[str] | None = None,
-                 own_logins: Iterable[str] = ()):
+                 own_logins: Iterable[str] = (), assume_one_login: bool = False):
         """team_users: ForgeRange usernames on the server's team, or None when
-        the server has no team. own_logins: accounts ForgeRange itself uses."""
+        the server has no team. own_logins: accounts ForgeRange itself uses.
+        assume_one_login: answer as if one login was turned on just before."""
+        self.assume_one_login = assume_one_login
         self.api = api
         self.team_names = None if team_users is None else set(team_users)
         self.team_users: set[str] | None = None     # as accounts here: name@pve, or name@forgerange
@@ -197,12 +199,13 @@ class Inspector:
 
     def _accounts(self) -> None:
         r = self.report
-        self.one_login = any(d.get("realm") == target.SIGNIN_REALM and d.get("type") == "openid"
+        self.one_login = self.assume_one_login or any(d.get("realm") == target.SIGNIN_REALM and d.get("type") == "openid"
                              for d in self.api.get("access/domains") or [])
         realm = target.SIGNIN_REALM if self.one_login else "pve"
         if self.one_login and target.takes_self_made(r.version):
             self.self_made, self.group = True, target.SIGNIN_GROUP
-            options = self.api.get(f"access/domains/{target.SIGNIN_REALM}") or {}
+            options = (target.SELF_MADE_ACCOUNTS if self.assume_one_login
+                       else self.api.get(f"access/domains/{target.SIGNIN_REALM}") or {})
             self.realm_ready = (is_on(options.get("autocreate"))
                                 and options.get("groups-claim") == target.SELF_MADE_ACCOUNTS["groups-claim"])
         self.team_users = None if self.team_names is None else {f"{n}@{realm}" for n in self.team_names}
@@ -429,9 +432,9 @@ class Inspector:
 
 
 def inspect_server(api: ReadApi, *, team_users: Iterable[str] | None, own_logins: Iterable[str] = (),
-                   login: str = "") -> Inspector:
+                   login: str = "", assume_one_login: bool = False) -> Inspector:
     """Read everything. The answer is in .report; lockdown plans from the rest."""
-    seen = Inspector(api, team_users=team_users, own_logins=own_logins)
+    seen = Inspector(api, team_users=team_users, own_logins=own_logins, assume_one_login=assume_one_login)
     seen.run()
     seen.report.login = login
     return seen
