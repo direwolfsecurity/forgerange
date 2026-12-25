@@ -15,6 +15,7 @@ class UserMinimal(BaseModel):
     email: Optional[str] = None
     avatar_variant: Optional[str] = None
     avatar_color: Optional[str] = None
+    role: Optional[str] = None
 
     class Config:
         from_attributes = True
@@ -35,6 +36,8 @@ class TeamRoleMinimal(BaseModel):
 class TeamMemberCreate(BaseModel):
     user_id: UUID
     team_role_id: Optional[int] = None
+    # A player is on one team at a time. move=true takes them off their old one.
+    move: bool = False
 
 
 # -----------------------------------------
@@ -57,6 +60,8 @@ class TeamMemberOut(BaseModel):
     # 🔥 Nested related objects
     user: UserMinimal
     team_role: Optional[TeamRoleMinimal] = None
+    # Other teams this person is on (players should have none).
+    other_teams: list[str] = []
 
     class Config:
         from_attributes = True

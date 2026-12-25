@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 
 import { api } from "@/lib/api";
 import { useAppShell } from "@/components/shell/AppShellContext";
 import { canReadTeams, canWriteTeams } from "@/lib/capabilities/teams";
+import { canWriteUsers } from "@/lib/capabilities/directory";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -32,10 +33,20 @@ import {
 } from "@/components/ui/dropdown-menu";
 
 import { UserPlus, MoreHorizontal } from "lucide-react";
+import { PasswordDialog } from "./_components/PasswordDialog";
 import { TeamEquipment } from "./_components/TeamEquipment";
 import { EnrollCodes } from "@/components/range/EnrollCodes";
 
 import type { Team, TeamMember, TeamRole, User } from "@/lib/types";
+
+/** The other teams a player would leave by joining this one. */
+function teamsToLeave(user: User, teamId: string): string {
+  if (user.role !== "player") return "";
+  return (user.teams ?? [])
+    .filter((t) => t.id !== teamId)
+    .map((t) => t.name)
+    .join(", ");
+}
 
 /* ======================================================
  * Page
@@ -48,6 +59,10 @@ export default function TeamMembersPage() {
   const { capabilities } = useAppShell();
   const canRead = canReadTeams(capabilities);
   const canWrite = canWriteTeams(capabilities);
+  const canWriteLogins = canWriteUsers(capabilities);
+  // A teacher (players:reset) can change a PLAYER's password, nobody else's.
+  const canSetPassword = (m: TeamMember) =>
+    canWriteLogins || (capabilities.includes("players:reset") && m.user.role === "player");
 
   /* --------------------------------------------------
    * State
@@ -55,7 +70,6 @@ export default function TeamMembersPage() {
 
   const [team, setTeam] = useState<Team | null>(null);
   const [members, setMembers] = useState<TeamMember[]>([]);
-  const [teams, setTeams] = useState<Team[]>([]);
   const [users, setUsers] = useState<User[]>([]);
   const [roles, setRoles] = useState<TeamRole[]>([]);
 
@@ -75,14 +89,7 @@ export default function TeamMembersPage() {
   const [userToMove, setUserToMove] = useState<User | null>(null);
   const [memberToEdit, setMemberToEdit] = useState<TeamMember | null>(null);
   const [memberToRemove, setMemberToRemove] = useState<TeamMember | null>(null);
-
-  /* --------------------------------------------------
-   * Derived data
-   * -------------------------------------------------- */
-
-  const teamNameById = useMemo(() => {
-    return new Map(teams.map((t) => [t.id, t.name]));
-  }, [teams]);
+  const [passwordFor, setPasswordFor] = useState<TeamMember | null>(null);
 
   /* --------------------------------------------------
    * Load core data
@@ -95,15 +102,13 @@ export default function TeamMembersPage() {
     setError(null);
 
     try {
-      const [teamData, memberData, teamList] = await Promise.all([
+      const [teamData, memberData] = await Promise.all([
         api.getTeam(teamId),
         api.listTeamMembers(teamId),
-        api.listTeams(),
       ]);
 
       setTeam(teamData);
       setMembers(memberData ?? []);
-      setTeams(teamList ?? []);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Failed to load team data"
@@ -159,7 +164,8 @@ export default function TeamMembersPage() {
    * Handlers
    * -------------------------------------------------- */
 
-  async function handleAdd(user: User) {
+  // move: a player leaves their old team in the same step.
+  async function handleAdd(user: User, move = false) {
     setSaving(true);
     setError(null);
 
@@ -167,32 +173,16 @@ export default function TeamMembersPage() {
       await api.addTeamMember(teamId, {
         user_id: user.id,
         team_role_id: selectedRoleId === "" ? null : selectedRoleId,
+        move,
       });
 
       setAddOpen(false);
+      setConfirmMoveOpen(false);
       setSelectedUserId("");
       setSelectedRoleId("");
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Add failed");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function handleMove(user: User) {
-    setSaving(true);
-    setError(null);
-
-    try {
-      const existing = members.find((m) => m.user_id === user.id);
-      if (existing) {
-        await api.removeTeamMember(existing.team_id, existing.id);
-      }
-      await handleAdd(user);
-      setConfirmMoveOpen(false);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Move failed");
     } finally {
       setSaving(false);
     }
@@ -281,13 +271,19 @@ export default function TeamMembersPage() {
               <TableRow key={m.id}>
                 <TableCell className="font-medium">
                   {m.user.username}
+                  {m.user.role === "player" && (m.other_teams?.length ?? 0) > 0 && (
+                    <p className="text-xs font-normal text-amber-500">
+                      Also on {m.other_teams?.join(", ")}. A player should be on one team: remove them from the
+                      other.
+                    </p>
+                  )}
                 </TableCell>
                 <TableCell>{m.team_role?.name ?? "—"}</TableCell>
                 {canWrite && (
                   <TableCell>
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <Button size="icon" variant="ghost">
+                        <Button size="icon" variant="ghost" aria-label={`Actions for ${m.user.username}`}>
                           <MoreHorizontal className="w-4 h-4" />
                         </Button>
                       </DropdownMenuTrigger>
@@ -301,6 +297,9 @@ export default function TeamMembersPage() {
                         >
                           Change role
                         </DropdownMenuItem>
+                        {canSetPassword(m) && (
+                          <DropdownMenuItem onClick={() => setPasswordFor(m)}>Change password</DropdownMenuItem>
+                        )}
                         <DropdownMenuItem
                           className="text-red-600"
                           onClick={() => {
@@ -350,14 +349,10 @@ export default function TeamMembersPage() {
                 disabled={saving}
               >
                 <option value="">Select user…</option>
-                {users.map((u) => (
+                {users.filter((u) => !members.some((m) => m.user_id === u.id)).map((u) => (
                   <option key={u.id} value={u.id}>
                     {u.username}
-                    {u.team_id && u.team_id !== teamId
-                      ? ` (currently: ${
-                          teamNameById.get(u.team_id) ?? "another team"
-                        })`
-                      : ""}
+                    {teamsToLeave(u, teamId) ? ` (on ${teamsToLeave(u, teamId)})` : ""}
                   </option>
                 ))}
               </select>
@@ -401,7 +396,7 @@ export default function TeamMembersPage() {
                 );
                 if (!user) return;
 
-                if (user.team_id && user.team_id !== teamId) {
+                if (teamsToLeave(user, teamId)) {
                   setUserToMove(user);
                   setConfirmMoveOpen(true);
                 } else {
@@ -424,17 +419,13 @@ export default function TeamMembersPage() {
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Move user to this team?</DialogTitle>
+            <DialogTitle>Move player to this team?</DialogTitle>
           </DialogHeader>
 
           <div className="py-3 text-sm">
             <p>
               <strong>{userToMove?.username}</strong> is currently on{" "}
-              <strong>
-                {userToMove?.team_id
-                  ? teamNameById.get(userToMove.team_id)
-                  : ""}
-              </strong>
+              <strong>{userToMove ? teamsToLeave(userToMove, teamId) : ""}</strong>
               .
             </p>
             <p className="mt-2">
@@ -451,10 +442,10 @@ export default function TeamMembersPage() {
               Cancel
             </Button>
             <Button
-              onClick={() => userToMove && handleMove(userToMove)}
+              onClick={() => userToMove && handleAdd(userToMove, true)}
               disabled={saving}
             >
-              Move and Add
+              Move
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -548,6 +539,7 @@ export default function TeamMembersPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {passwordFor && <PasswordDialog member={passwordFor} onClose={() => setPasswordFor(null)} />}
       {teamId && <TeamEquipment teamId={teamId} canWrite={canWrite} />}
       {teamId && <EnrollCodes teamId={teamId} canWrite={canWrite} />}
     </div>

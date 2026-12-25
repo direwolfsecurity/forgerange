@@ -34,7 +34,7 @@ export interface User {
   email: string | null;
   role: string;
   org_id: string;
-  team_id?: string | null;
+  teams?: { id: string; name: string }[];
 
   // Optional visual fields
   avatar_variant?: "hexcell" | "packetstorm" | null;
@@ -65,6 +65,7 @@ export interface TeamMember {
   team_role_id?: number | null;   // FIXED
   user: User;
   team_role?: TeamRole | null;
+  other_teams?: string[];
 }
 
 // -------------------------

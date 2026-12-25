@@ -9,6 +9,8 @@ import type { TeamMember } from "../types";
 export interface CreateTeamMember {
   user_id: string;
   team_role_id?: number | null;
+  // Take a player off their old team first.
+  move?: boolean;
 }
 
 export interface UpdateTeamMember {
