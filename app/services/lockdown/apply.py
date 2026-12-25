@@ -139,7 +139,7 @@ def _add_accounts(seen: Inspector, plan: Plan) -> None:
                 continue
             plan.steps.append(Step(f"Make the account {user}", "post", "access/users",
                                    {"userid": user, "groups": target.GROUP, "comment": "ForgeRange team member"},
-                                   password_for=user))
+                                   password_for="" if seen.one_login else user))
             continue
         if not account["enabled"]:
             plan.steps.append(Step(f"Turn {user} back on", "put", _user_path(user), {"enable": 1, "expire": 0}))

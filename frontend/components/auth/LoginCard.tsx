@@ -74,7 +74,10 @@ export function LoginCard({ mode }: { mode: "password" | "setup" }) {
     try {
       await api.login(name, pass);
       if (setup) rememberSetupCode(pass);
-      router.replace("/");
+      const next = new URLSearchParams(window.location.search).get("next") ?? "";
+      // Part of signing in to a team's Proxmox server: carry on where it stopped.
+      if (next.startsWith("/api/proxmox-signin/")) window.location.assign(next);
+      else router.replace("/");
     } catch {
       setError(
         setup

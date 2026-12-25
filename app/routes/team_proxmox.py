@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from dataclasses import asdict
 from typing import Optional
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -30,9 +31,11 @@ from app.core.security import get_current_user
 from app.db import get_db
 from app.models import ProxmoxNode, Team, TeamMember, User
 from app.models.enums import RoleType
+from app.models.proxmox_signin import ProxmoxSignin
 from app.models.range_asset import RangeAsset
 from app.models.team_asset import TeamAsset
 from app.routes.practice_servers import PROXMOX_PORT, api_url_for
+from app.services import proxmox_signin
 from app.services.lockdown.apply import Plan, make_plan, may_run, run_plan
 from app.services.lockdown.inspect import CannotSee, Report, inspect_server
 from app.services.operations.admin_log import log_admin
@@ -98,11 +101,13 @@ def _saved_node(db: Session, asset: RangeAsset) -> Optional[ProxmoxNode]:
 @router.get("/servers", dependencies=[Depends(_platform_admin)])
 def list_team_servers(db: Session = Depends(get_db)):
     rows = _team_servers(db).order_by(RangeAsset.name).all()
+    one_login = {asset_id for (asset_id,) in db.query(ProxmoxSignin.asset_id)}
     out = []
     for asset, team in rows:
         node = _saved_node(db, asset)
         out.append({"asset_id": str(asset.id), "name": asset.name, "address": host_of(asset.mgmt_address),
-                    "team_name": team.name if team else None, "saved_login": node.username if node else None})
+                    "team_name": team.name if team else None, "saved_login": node.username if node else None,
+                    "one_login": asset.id in one_login})
     return out
 
 
@@ -248,3 +253,82 @@ def lock_team_server(asset_id: UUID, body: LockIn, response: Response, db: Sessi
         pass
     response.headers["Cache-Control"] = "no-store"
     return {**asdict(result), "report": after}
+
+
+# -- one login ----------------------------------------------------------------
+
+
+class SigninIn(BaseModel):
+    username: str = "root@pam"
+    password: str = Field(min_length=1, repr=False)
+    fingerprint: str
+    site: str = ""                   # how browsers reach ForgeRange: https://HOST (only to turn on)
+
+
+def _site(text: str) -> str:
+    """https://HOST or https://HOST:PORT. Proxmox and every student's browser use it."""
+    parts = urlsplit(text)
+    if parts.scheme != "https" or not parts.hostname or text != f"https://{parts.netloc}" or "@" in parts.netloc:
+        raise HTTPException(status_code=422, detail="One login needs ForgeRange on HTTPS. "
+                                                    "Open this page at its https:// address and try again.")
+    return text
+
+
+def _staff_api(db: Session, asset: RangeAsset, team: Optional[Team], host: str, body: SigninIn):
+    try:
+        confirmed = _same_certificate(host, body.fingerprint)
+        api = typed_write_api(host, confirmed, body.username, body.password)
+        seen = inspect_server(ReadOnly(api.get), team_users=_players(db, team), login=body.username)
+    except (CannotSee, SetupError) as e:
+        raise HTTPException(status_code=422, detail=str(e)[:300])
+    if not may_run(seen, body.username):
+        raise HTTPException(status_code=422, detail=f"{body.username} is not a staff account on this server.")
+    return api, confirmed
+
+
+@router.post("/servers/{asset_id}/one-login")
+def turn_on_one_login(asset_id: UUID, body: SigninIn, db: Session = Depends(get_db), user=Depends(_platform_admin)):
+    """Let students sign in to this server through ForgeRange. Tested from the
+    server before it counts as on; when the test fails, it is taken off again."""
+    asset, team, host = _server(db, asset_id)
+    site = _site(body.site)
+    api, confirmed = _staff_api(db, asset, team, host, body)
+    row, secret = proxmox_signin.turn_on(db, asset_id=asset.id, site=site, fingerprint=confirmed,
+                                         origin=api_url_for(host).removesuffix("/api2/json"))
+    db.commit()                      # Proxmox reads it back during the test, in a request of its own
+    error = ""
+    try:
+        proxmox_signin.write_realm(api, row, secret)
+        proxmox_signin.test_realm(api, row)
+    except Exception as e:  # noqa: BLE001 - any failure means off, with the reason
+        error = str(e).replace(secret, "(secret)")[:300]
+        try:
+            proxmox_signin.remove_realm(api)
+        except Exception:  # noqa: BLE001
+            error += " The realm forgerange could not be removed: do it under Datacenter > Permissions > Realms."
+        db.delete(row)
+    log_admin(db, actor_id=getattr(user, "id", None), kind="server.one_login", server=asset.name,
+              target=team.name if team else None, ok=not error, detail=f"Turn on one login: {error or 'on'}")
+    db.commit()
+    trust = f"http://{urlsplit(site).hostname}/trust/root_ca.crt"
+    file = "/usr/local/share/ca-certificates/range-root.crt"
+    return {"on": not error, "error": error,
+            "command": f"curl -fsSo {file} {trust} && update-ca-certificates && "
+                       f"openssl x509 -noout -fingerprint -sha256 -in {file}" if error else ""}
+
+
+@router.post("/servers/{asset_id}/one-login/off")
+def turn_off_one_login(asset_id: UUID, body: SigninIn, db: Session = Depends(get_db), user=Depends(_platform_admin)):
+    asset, team, host = _server(db, asset_id)
+    api, _ = _staff_api(db, asset, team, host, body)
+    try:
+        proxmox_signin.remove_realm(api)
+    except SetupError as e:
+        raise HTTPException(status_code=502, detail=str(e)[:300])
+    row = db.get(ProxmoxSignin, asset.id)
+    if row is not None:
+        db.delete(row)
+    log_admin(db, actor_id=getattr(user, "id", None), kind="server.one_login", server=asset.name,
+              target=team.name if team else None, ok=True, detail="Turn off one login")
+    db.commit()
+    return {"on": False, "error": "", "command": ""}

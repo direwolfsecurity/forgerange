@@ -331,3 +331,11 @@ def test_progress_survives_a_checker_that_does_not_answer(client, auth_as, schoo
     body = client.get(f"/api/paths/{path_id}/progress").json()
     assert body["checker"] == "error" and "did not answer" in body["checker_error"]
     assert len(body["teams"]) == 2
+
+
+def test_a_link_to_the_team_proxmox_signs_in_but_the_address_stays():
+    text = "Open [your server]({proxmox_url}) at {proxmox_url}."
+    out = progress.fill(text, seat=None, team_name=None, proxmox_url="https://192.0.2.5:8006",
+                        proxmox_link="https://range.example/api/proxmox-signin/open/1")
+    assert "[your server](https://range.example/api/proxmox-signin/open/1)" in out
+    assert "at https://192.0.2.5:8006" in out

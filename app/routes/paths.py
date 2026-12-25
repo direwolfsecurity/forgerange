@@ -25,6 +25,7 @@ from app.models import RangeAsset, Team, TeamAsset, TeamMember
 from app.models.learn import ContentPack, LearnAttempt
 from app.models.path import ContentPath, PathSignoff, PathTaskTick, PathTeamState
 from app.models.practice import PracticeRun
+from app.models.proxmox_signin import ProxmoxSignin
 from app.schemas.paths import (
     PathActiveIn,
     PathDetailOut,
@@ -224,17 +225,21 @@ def _seat(db: Session, path: ContentPath, team: Team | None) -> int | None:
     return _suggested_seat(db, team.id)
 
 
-def _proxmox_url(db: Session, team: Team | None, seat: int | None) -> str | None:
+def _proxmox_urls(db: Session, team: Team | None, seat: int | None) -> tuple[str | None, str | None]:
     """The team's Proxmox web page, from its equipment: the one hypervisor
-    with a management address. With several, the one on the team's seat."""
+    with a management address. With several, the one on the team's seat. Then
+    the link that signs a student in to it, when that server has one login on."""
     if team is None:
-        return None
+        return None, None
     hosts = (db.query(RangeAsset).join(TeamAsset, TeamAsset.asset_id == RangeAsset.id)
              .filter(TeamAsset.team_id == team.id, RangeAsset.kind == "hypervisor",
                      RangeAsset.mgmt_address.isnot(None)).all())
     if len(hosts) > 1 and seat is not None:
         hosts = [h for h in hosts if seat_of(h) == seat] or hosts
-    return progress.proxmox_url([str(h.mgmt_address) for h in hosts])
+    signin = db.get(ProxmoxSignin, hosts[0].id) if len(hosts) == 1 else None
+    # The page's links must be whole addresses; the issuer is one of ours.
+    link = f"{signin.issuer.rsplit('/', 1)[0]}/open/{signin.asset_id}" if signin else None
+    return progress.proxmox_url([str(h.mgmt_address) for h in hosts]), link
 
 
 def _ticks(db: Session, path: ContentPath, team_id) -> dict[str, dict[str, PathTaskTick]]:
@@ -339,10 +344,11 @@ def get_doc(path_id: UUID, doc_id: str, team_id: UUID | None = None, db: Session
         _, team = _passed_for(db, path, user)
     seat = _seat(db, path, team)
     name = team.name if team else None
-    pve = _proxmox_url(db, team, seat)
+    pve, pve_link = _proxmox_urls(db, team, seat)
 
     def shaped(doc: str | None) -> str:
-        return progress.fill(_doc_text(path, doc, teacher), seat=seat, team_name=name, proxmox_url=pve)
+        return progress.fill(_doc_text(path, doc, teacher), seat=seat, team_name=name, proxmox_url=pve,
+                             proxmox_link=pve_link)
 
     if doc_id == "intro" and path.intro_doc:
         return PathDocOut(id="intro", title=path.title, markdown=shaped(path.intro_doc), seat=seat, team_name=name)

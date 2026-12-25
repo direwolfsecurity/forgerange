@@ -14,7 +14,10 @@ rotation"). Run by the operator, on the Range Manager host, from `/opt/forgerang
   already exposed. **Change the Proxmox password afterwards** (edit the node in
   `/admin/proxmox`; saving re-encrypts it under the new key), or move to an API
   token.
-- Only `proxmox_nodes.password_encrypted` is Fernet-encrypted. The LRS client
+- The script re-encrypts only `proxmox_nodes.password_encrypted`. The one-login
+  signing keys (`proxmox_signins.signing_key_encrypted`) use the same key: before
+  you drop the old one, turn one login on again for each team server
+  (Admin → Proxmox → Team servers), which makes a new signing key. The LRS client
   secret (`public.lrs_connections.client_secret`) is plaintext today; that is a
   separate backlog item.
 

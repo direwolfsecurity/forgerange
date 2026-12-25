@@ -21,6 +21,8 @@ export interface Equipment {
   team_name: string | null;
   // Filled in for a team's own list only (see app/schemas/team_equipment.py).
   is_server?: boolean;
+  /** A Proxmox server with one login on: this link signs the student in. */
+  open_url?: string | null;
   host?: string | null;
   runs_on?: string | null;
   runs_on_guessed?: boolean;
