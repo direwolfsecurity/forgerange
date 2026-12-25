@@ -93,9 +93,13 @@ export function OneLoginDialog({ server, onClose }: { server: TeamServer; onClos
                 <p>The server could not use ForgeRange to sign in, so one login is still off. It said:</p>
                 <p className="break-words">{result.error}</p>
                 <p>
-                  Most often the server doesn&apos;t trust the range&apos;s certificate yet. Run this once in its
-                  shell as root. The fingerprint it prints must match the one on this site&apos;s /trust/ page. Then
-                  try again:
+                  Most often the server doesn&apos;t trust the range&apos;s certificate yet. Run this once as root in
+                  the shell of{" "}
+                  <b>
+                    {server.name} ({server.address})
+                  </b>
+                  , not on another server. The fingerprint it prints must match the one on this site&apos;s /trust/
+                  page. Then try again:
                 </p>
                 <code className="block break-all text-xs">{result.command}</code>
               </div>

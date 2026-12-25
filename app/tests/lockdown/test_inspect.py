@@ -145,8 +145,16 @@ def test_guests_on_the_wrong_network_or_outside_the_pool():
     report = check(server)
     one(report, "VM 103 (kali)", "vmbr0")
     one(report, "VM 103 (kali)", "pool")
-    one(report, "VM 103 (kali)", "agent", level="look")
     assert not any("900" in f.text for f in report.findings)
+
+
+def test_guest_agent_is_asked_for_except_on_kali_boxes():
+    server = FakeServer()
+    server.guests[103] = ({"type": "qemu", "name": "web", "pool": "team"}, {"net0": "virtio=A,bridge=vmbr1,tag=50"})
+    server.guests[104] = ({"type": "qemu", "name": "My-KALI-2", "pool": "team"}, {"net0": "virtio=B,bridge=vmbr1,tag=10"})
+    report = check(server)
+    one(report, "VM 103 (web)", "agent", level="look")
+    assert not any("kali" in t.lower() and "agent" in t for t in texts(report))
 
 
 def test_the_team_bridge():
