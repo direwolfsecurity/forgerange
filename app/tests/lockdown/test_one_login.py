@@ -17,6 +17,7 @@ from app.models.enums import RoleType
 from app.models.proxmox_signin import ProxmoxSignin, ProxmoxSigninCode
 from app.routes import proxmox_signin as routes
 from app.routes import team_proxmox
+from app.services.lockdown import target
 from app.services.lockdown.apply import make_plan, run_plan
 from app.services.lockdown.inspect import inspect_server
 
@@ -89,7 +90,7 @@ def test_turning_it_on_sets_up_the_realm_and_tests_it(client, db, server, fake):
     assert turn_on(client, server).json()["on"] is True
     row, realm = db.get(ProxmoxSignin, server.id), fake.realms["forgerange"]
     assert realm["type"] == "openid" and realm["issuer-url"] == row.issuer and row.issuer.startswith(SITE)
-    assert realm["username-claim"] == "preferred_username" and realm["autocreate"] == 0
+    assert realm["username-claim"] == "preferred_username" and realm["autocreate"] == 1 and realm["groups-claim"] == "groups"
     assert realm["client-key"] not in (row.secret_hash, row.signing_key_encrypted)
     assert "PRIVATE KEY" not in row.signing_key_encrypted
     listed = {r["name"]: r for r in client.get("/api/team-proxmox/servers").json()}
@@ -143,6 +144,7 @@ def test_a_student_on_the_team_gets_in_as_themselves(client, db, signin):
     note = jwt.decode(answer.json()["id_token"], keys, algorithms=["RS256"], audience=signin.client_id,
                       issuer=signin.issuer)
     assert note["preferred_username"] == STUDENTS[0] and note["sub"] == str(who.id) and note["nonce"] == "no"
+    assert note["groups"] == ["students"]
 
 
 def test_a_code_works_once(client, db, signin):
@@ -234,14 +236,63 @@ def test_the_link_falls_back_to_the_proxmox_page(client, db, signin, monkeypatch
 
 # ------------------------------------------------------------------ lockdown with one login on
 
-def test_lockdown_moves_students_to_the_new_accounts(server, fake):  # noqa: F811
-    fake.realms["forgerange"] = {"type": "openid"}
-    seen = inspect_server(fake, team_users=STUDENTS, login="root@pam")
-    assert any("old account" in f.text for f in seen.report.findings)
-    result = run_plan(fake, make_plan(seen), "pve-a")
+def look(fake, team=STUDENTS):
+    return inspect_server(fake, team_users=team, login="root@pam")
+
+
+def test_new_accounts_are_made_at_the_first_sign_in(client, db, server, fake):  # noqa: F811
+    turn_on(client, server)
+    assert any("old account" in f.text for f in look(fake).report.findings)
+    result = run_plan(fake, make_plan(look(fake)), "pve-a")
+    assert not result.failed and not result.passwords
+    assert not any(u.endswith("@forgerange") for u in fake.users)
+    assert {a["path"] for a in fake.acl if a["ugid"] == "students-forgerange"} == set(target.grants())
+    assert not [a for a in fake.acl if a["ugid"] == "students"]
+    for name in STUDENTS:
+        assert fake.users[f"{name}@pve"]["enable"] == 0
+    assert look(fake).report.locked and not make_plan(look(fake)).steps
+
+    # Someone signs in, and someone else joins the team: nothing to run again.
+    fake.users[f"{STUDENTS[0]}@forgerange"] = {"enable": 1, "groups": "students-forgerange"}
+    seen = look(fake, [*STUDENTS, "newcomer"])
+    assert seen.report.locked and not make_plan(seen).steps
+
+
+def test_a_server_locked_down_before_this_is_moved_over(fake):
+    """Its realm makes no accounts, and its students are in the old group."""
+    fake.realms["forgerange"] = {"type": "openid", "autocreate": 0}
+    fake.users = {"root@pam": {"enable": 1}, "instructor@pve": {"enable": 1},
+                  **{f"{n}@forgerange": {"enable": 1, "groups": "students"} for n in STUDENTS}}
+    assert not look(fake).report.locked
+    result = run_plan(fake, make_plan(look(fake)), "pve-a")
+    assert not result.failed and not result.passwords
+    assert fake.realms["forgerange"] == {"type": "openid", **target.SELF_MADE_ACCOUNTS}
+    for name in STUDENTS:
+        assert fake.users[f"{name}@forgerange"] == {"enable": 1, "groups": "students-forgerange"}
+    assert look(fake).report.locked and not make_plan(look(fake)).steps
+
+
+def test_a_student_who_left_the_team_is_turned_off(fake):
+    fake.realms["forgerange"] = {"type": "openid", **target.SELF_MADE_ACCOUNTS}
+    run_plan(fake, make_plan(look(fake)), "pve-a")
+    fake.users["gone@forgerange"] = {"enable": 1, "groups": "students-forgerange"}
+    run_plan(fake, make_plan(look(fake)), "pve-a")
+    assert fake.users["gone@forgerange"]["enable"] == 0
+
+
+def test_an_older_proxmox_still_gets_its_accounts_from_lockdown(client, server, fake):  # noqa: F811
+    fake.version = "8.3.5"
+    turn_on(client, server)
+    assert fake.realms["forgerange"]["autocreate"] == 0 and "groups-claim" not in fake.realms["forgerange"]
+    result = run_plan(fake, make_plan(look(fake)), "pve-a")
     assert not result.failed and not result.passwords
     for name in STUDENTS:
         assert fake.users[f"{name}@forgerange"]["groups"] == "students"
         assert fake.users[f"{name}@pve"]["enable"] == 0
-    again = inspect_server(fake, team_users=STUDENTS, login="root@pam")
-    assert again.report.locked and not make_plan(again).steps
+    assert look(fake).report.locked and not make_plan(look(fake)).steps
+
+
+@pytest.mark.parametrize("version,can", [("8.4.0", True), ("9.0.3", True), ("10.0", True), ("8.3.7", False), ("", False),
+                                         ("9.0.0~11", True)])
+def test_which_proxmox_versions_can_make_accounts(version, can):
+    assert target.takes_self_made(version) is can

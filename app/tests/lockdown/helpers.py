@@ -20,6 +20,7 @@ class FakeServer:
         self.broken: set[str] = set()
         self.calls: list[str] = []
         self.nodes = ["pve-a"]
+        self.version = "9.1.1"
         self.cluster = [{"type": "node", "name": "pve-a"}]
         self.roles = {"Administrator": set(ALL_PRIVS), "PVESDNUser": {"SDN.Use", "SDN.Audit"},
                       **{r: set(p) for r, p in deepcopy(target.ROLES).items()}}
@@ -60,8 +61,10 @@ class FakeServer:
             return self.guests[int(path.split("/")[-2])][1]
         if path.endswith("/content"):
             return self.content[params["content"]]
+        if path.startswith("access/domains/"):
+            return self.realms[path.split("/")[-1]]
         return {
-            "version": {"version": "9.1.1"},
+            "version": {"version": self.version},
             "nodes": [{"node": n} for n in self.nodes],
             "cluster/status": self.cluster,
             "access/roles": [{"roleid": r, "privs": ",".join(sorted(p))} for r, p in self.roles.items()],
@@ -123,7 +126,7 @@ class ChangingServer(FakeServer):
         elif path == "access/users":
             assert data["userid"] not in self.users
             assert data["userid"].endswith("@forgerange") or 8 <= len(data["password"]) <= 64
-            assert data.get("groups", "students") in self.groups
+            assert data.get("groups", self.groups[0]) in self.groups
             self.users[data["userid"]] = {"enable": 1, "groups": data.get("groups", "")}
             if "password" in data:
                 self.passwords[data["userid"]] = data["password"]

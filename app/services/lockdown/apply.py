@@ -99,9 +99,9 @@ def make_plan(seen: Inspector) -> Plan:
 
 def _add_containers_for_rights(seen: Inspector, plan: Plan) -> None:
     """The group, roles and pool everything else hangs on."""
-    if target.GROUP not in seen.groups:
-        plan.steps.append(Step(f"Make the group {target.GROUP}", "post", "access/groups",
-                               {"groupid": target.GROUP, "comment": "ForgeRange team members"}))
+    if seen.group not in seen.groups:
+        plan.steps.append(Step(f"Make the group {seen.group}", "post", "access/groups",
+                               {"groupid": seen.group, "comment": "ForgeRange team members"}))
     for role, privs in target.ROLES.items():
         wanted = ",".join(sorted(privs))
         if role not in seen.roles:
@@ -137,25 +137,31 @@ def _add_accounts(seen: Inspector, plan: Plan) -> None:
                 plan.by_hand.append(f"{user} has characters that Proxmox doesn't take. Rename the player, "
                                     "or make the account by hand.")
                 continue
+            if seen.self_made:
+                continue                 # made when they first sign in
             plan.steps.append(Step(f"Make the account {user}", "post", "access/users",
-                                   {"userid": user, "groups": target.GROUP, "comment": "ForgeRange team member"},
+                                   {"userid": user, "groups": seen.group, "comment": "ForgeRange team member"},
                                    password_for="" if seen.one_login else user))
             continue
         if not account["enabled"]:
             plan.steps.append(Step(f"Turn {user} back on", "put", _user_path(user), {"enable": 1, "expire": 0}))
-        others = [g for g in account["groups"] if g != target.GROUP]
-        if target.GROUP not in account["groups"] or (account["admin"] and others):
+        others = [g for g in account["groups"] if g != seen.group]
+        if seen.group not in account["groups"] or (account["admin"] and others):
             # Without "append" this replaces every group the account was in.
             taken = f", and take it out of {names(others)}" if others else ""
-            plan.steps.append(Step(f"Put {user} in the group {target.GROUP}{taken}", "put", _user_path(user),
-                                   {"groups": target.GROUP}))
+            plan.steps.append(Step(f"Put {user} in the group {seen.group}{taken}", "put", _user_path(user),
+                                   {"groups": seen.group}))
 
 
 def _add_grants(seen: Inspector, plan: Plan) -> None:
-    have = {(a["path"], a["roleid"]) for a in seen.acl if a["type"] == "group" and a["ugid"] == target.GROUP}
+    have = {(a["path"], a["roleid"]) for a in seen.acl if a["type"] == "group" and a["ugid"] == seen.group}
     for path, role in target.grants(seen.disk_storage).items():
         if (path, role) not in have:
-            plan.steps.append(_acl("Give", role, path, "groups", target.GROUP))
+            plan.steps.append(_acl("Give", role, path, "groups", seen.group))
+    if seen.self_made and not seen.realm_ready:
+        # After the group has its rights, so nobody signs in to an empty page.
+        plan.steps.append(Step("Let students' accounts be made at their first sign-in through ForgeRange", "put",
+                               f"access/domains/{target.SIGNIN_REALM}", dict(target.SELF_MADE_ACCOUNTS)))
 
 
 def _add_guests(seen: Inspector, plan: Plan) -> None:

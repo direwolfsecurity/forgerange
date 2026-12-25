@@ -9,6 +9,11 @@ GROUP = "students"
 POOL = "team"
 INSTRUCTOR = "instructor@pve"
 SIGNIN_REALM = "forgerange"     # students are name@forgerange when the server has one login turned on
+# With one login, Proxmox makes a student's account at their first sign-in and
+# puts it in the group ForgeRange names. It adds "-forgerange" to that name.
+SIGNIN_GROUP = f"{GROUP}-{SIGNIN_REALM}"
+SELF_MADE_ACCOUNTS = {"autocreate": 1, "groups-claim": "groups"}
+SELF_MADE_SINCE = (8, 4)        # the first Proxmox VE that takes groups from a sign-in
 STORAGE = "rangedata"          # VM and container disks, on servers with their own data disks
 # Small servers with one disk use the installer's own storage instead (LVM or ZFS).
 SMALL_SERVER_STORAGES = ("local-lvm", "local-zfs")
@@ -36,6 +41,12 @@ ROLES: dict[str, frozenset[str]] = {
 
 # Taken out of VM_ROLE while an event runs: it also lets students roll back.
 EVENT_REMOVES = frozenset({"VM.Snapshot"})
+
+
+def takes_self_made(version: str) -> bool:
+    """Can this Proxmox ("8.4.1") make student accounts at first sign-in?"""
+    parts = [int(p) if p.isdigit() else 0 for p in version.split("-")[0].split(".")[:2]]
+    return tuple(parts) >= SELF_MADE_SINCE
 
 
 def disk_storage(names) -> str | None:

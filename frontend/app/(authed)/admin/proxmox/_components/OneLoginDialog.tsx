@@ -64,7 +64,7 @@ export function OneLoginDialog({ server, onClose }: { server: TeamServer; onClos
             <p>
               Now run Check permissions and then Lock down on this server.{" "}
               {result.on
-                ? "That makes the students' new accounts and turns off their old ones. Until then they can't get in through ForgeRange."
+                ? "That gives the students their rights and turns off their old accounts. Until then they can sign in, but see nothing. New team members get an account by themselves the first time they sign in."
                 : "That gives the students Proxmox passwords again, shown once for you to hand out."}
             </p>
           </div>
