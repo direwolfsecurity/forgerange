@@ -31,11 +31,14 @@ export function NodeFormDialog({
   open,
   onOpenChange,
   editing,
+  startRole = null,
   onSaved,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   editing: ProxmoxNode | null;
+  /** What a new server is for, when it was picked already. */
+  startRole?: NodeRole | null;
   onSaved: () => void;
 }) {
   const [name, setName] = useState("");
@@ -68,13 +71,13 @@ export function NodeFormDialog({
     setUsername(editing?.username ?? PASSWORD_USER);
     setMaxSessions(String(editing?.max_concurrent_sessions ?? 6));
     // A new server: asked where it goes (no default).
-    setRole(editing ? (editing.role ?? (editing.practice_labs ? "practice" : "infrastructure")) : null);
+    setRole(editing ? (editing.role ?? (editing.practice_labs ? "practice" : "infrastructure")) : startRole);
     setPool(editing?.practice_pool ?? "practice");
     setBridgeFirst(String(editing?.practice_bridge_first ?? 1001));
     setBridgeCount(String(editing?.practice_bridge_count ?? 20));
     setMaxLabs(String(editing?.practice_max_labs ?? 7));
     setMaxStarting(String(editing?.practice_max_starting ?? 2));
-  }, [open, editing]);
+  }, [open, editing, startRole]);
 
   function changeIp(value: string) {
     setIp(value);
@@ -172,7 +175,7 @@ export function NodeFormDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            {editing ? "Edit Proxmox node" : "Add Proxmox node"}
+            {editing ? "Edit Proxmox node" : "Add a server by hand"}
           </DialogTitle>
         </DialogHeader>
 

@@ -13,7 +13,7 @@ import type { TeamServer } from "@/lib/api/teamProxmox";
 import { OneLoginDialog } from "./OneLoginDialog";
 import { PermissionsCheckDialog } from "./PermissionsCheckDialog";
 
-export function TeamServersPanel() {
+export function TeamServersPanel({ refresh, onSetUp }: { refresh: number; onSetUp: (server: TeamServer) => void }) {
   const [servers, setServers] = useState<TeamServer[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState<TeamServer | null>(null);
@@ -27,7 +27,7 @@ export function TeamServersPanel() {
       .catch((err) => setError(err instanceof Error ? err.message : "Could not load the team servers"));
   }, []);
 
-  useEffect(load, [load]);
+  useEffect(load, [load, refresh]);
 
   return (
     <div className="space-y-3">
@@ -60,6 +60,11 @@ export function TeamServersPanel() {
                 <td className="px-3 py-2 text-muted-foreground">{s.saved_login ?? "none, asks for root"}</td>
                 <td className="px-3 py-2 text-muted-foreground">{s.one_login ? "on" : "off"}</td>
                 <td className="px-3 py-2 text-right whitespace-nowrap space-x-2">
+                  {!s.saved_login && (
+                    <Button size="sm" disabled={!s.address} onClick={() => onSetUp(s)}>
+                      Set up…
+                    </Button>
+                  )}
                   <Button size="sm" variant="outline" disabled={!s.address} onClick={() => setSignin(s)}>
                     <KeyRound className="w-4 h-4 mr-1" />
                     One login…
@@ -74,7 +79,7 @@ export function TeamServersPanel() {
             {(!servers || servers.length === 0) && !error && (
               <tr>
                 <td colSpan={6} className="px-3 py-4 text-center text-muted-foreground">
-                  {servers ? "No team Proxmox servers in the Range Inventory yet." : "Loading…"}
+                  {servers ? "No team servers yet. Add server, at the top, sets one up." : "Loading…"}
                 </td>
               </tr>
             )}

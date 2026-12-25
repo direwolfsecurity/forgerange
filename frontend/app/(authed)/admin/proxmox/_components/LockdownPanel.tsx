@@ -31,8 +31,8 @@ export function LockdownConfirm(props: {
       }}
     >
       <p>
-        No VM or container is stopped or deleted, and accounts are turned off, not deleted. Students can only use the
-        new accounts, so be ready to hand out the passwords.
+        No VM or container is stopped or deleted, and accounts are turned off, not deleted. Students can only use
+        their new accounts afterwards. If any get a password, it is shown once, so be ready to hand it out.
       </p>
       <section>
         <h3 className="font-medium">What will change, in this order</h3>

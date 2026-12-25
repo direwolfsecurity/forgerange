@@ -247,21 +247,37 @@ built on a practice Proxmox server, the Kali screen opens in its own tab, and **
 minutes, or 90 with **+30 min**) destroys the machines. One lab at a time per student. Writing your own: the
 labs repo's `LAB-PACKS.md` (set `FORGERANGE_LABS_REPO=yourname/labs` for a fork).
 
+**Every Proxmox server is added the same way: Admin → Proxmox → Add server.** It asks what the server is for
+first, and the rest follows from that.
+
+To add a **student team's** server (standalone, Proxmox VE 8 or 9):
+
+1. Pick **A student team**, then type the server's address. Pick its team, or leave **No team yet**.
+2. Compare the certificate with the server's own page, and type the root password. It is used for this setup
+   only and never saved.
+3. Read the list of changes and press **Set it up**. ForgeRange makes the team's network `vmbr1` if it is
+   missing, makes its own login that can only read, turns on One login (students open the server from ForgeRange
+   without a second password; needs HTTPS and `--ca-root`), and locks the server down.
+4. Write down the `instructor@pve` password. It is shown once.
+
+No VM or container is stopped or deleted. **Just add it** only puts the server in the list, and **Set up** in its
+row does the rest later. Check permissions and One login are in the same row.
+
 To add a practice server (a freshly installed, standalone Proxmox VE 8 or 9):
 
 1. Once: **Admin → Proxmox → Practice templates backup server**. On the Proxmox Backup Server, make an API
    token and give it the DatastoreBackup role on one datastore; enter the server's address, the datastore, the
    token id and its secret, check the certificate, save. This is how the lab templates get from one practice
    server to the next, instead of being rebuilt on each.
-2. **Set up a practice server**: the server's IP, check its certificate against the server's own page (the
+2. **Add server → Practice labs**: the server's IP, check its certificate against the server's own page (the
    node → System → Certificates), then the root password. The password is used for that setup only and never
    saved. ForgeRange makes the `practice` pool, the private bridges vmbr1001-vmbr1020, its own user and role,
    and an API token it keeps itself (nobody copies it). Then the templates: a server that has them backs them
    up to the backup server; a server that does not gets them restored from there. It ends up in the node list
    as a practice server.
 3. The very first server still needs its templates built: run the range repo's
-   `assets/white/practice-proxmox/build-templates.sh --go` on it (about 30 minutes), then run **Set up a
-   practice server** on it so they are backed up. Every server after that only needs step 2.
+   `assets/white/practice-proxmox/build-templates.sh --go` on it (about 30 minutes), then run **Run setup
+   again** on it so they are backed up. Every server after that only needs step 2.
 
 **Lab templates on every server.** A lab starts only on a server that holds all its templates (the base
 `practice-kali` and `practice-target`, plus a lab's own target such as `apache-path-traversal`). Build a lab's
@@ -270,7 +286,7 @@ worker then backs it up to the backup server and restores it on every other prac
 **Admin → Proxmox → Lab templates → Copy to every server now** does it at once and shows where each template
 is. Each template keeps one VM number on every server: 9001 and 9002 for the base templates, 9100-9999 for lab
 templates (a template built with another number, like 100, is moved to a free one in that range, but only
-while no lab runs on that server). This needs each practice server to have had **Set up a practice server**
+while no lab runs on that server). This needs each practice server to have been set up
 (or Run setup again) with this version, which lets its token back up and restore templates.
 
 To replace a template you rebuilt (a fixed lab), remove the old template from the other practice servers and
@@ -278,7 +294,7 @@ its old backup from the backup server's datastore, then Copy now: the new one is
 
 Labs at once (default 7) is about RAM: a lab is a 3 GB Kali plus a 1 GB target. Labs booting at once (default
 2) is about the disk: on a hard disk, more than two first boots at once is slow for everyone. Change them with
-the node's Edit button. Running **Set up a practice server** again on a server is safe: it adds only what is
+the node's Edit button. **Run setup again** on a server is safe: it adds only what is
 missing and gives ForgeRange a fresh token. (The range repo's `setup.sh` still works for a server you would
 rather set up by hand.)
 

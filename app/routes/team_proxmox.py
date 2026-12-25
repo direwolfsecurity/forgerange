@@ -36,8 +36,10 @@ from app.models.range_asset import RangeAsset
 from app.models.team_asset import TeamAsset
 from app.routes.practice_servers import PROXMOX_PORT, api_url_for
 from app.services import proxmox_signin
+from app.services.infra.core_build import SshShell
 from app.services.lockdown.apply import Plan, make_plan, may_run, run_plan
 from app.services.lockdown.inspect import CannotSee, Report, inspect_server
+from app.services.lockdown.setup import trust_range
 from app.services.operations.admin_log import log_admin
 from app.services.practice.server_setup import ProxmoxRootApi, SetupError
 from app.services.team_snapshots import _host as host_of
@@ -73,6 +75,15 @@ def typed_api(host: str, fingerprint: str, username: str, password: str) -> Read
 def typed_write_api(host: str, fingerprint: str, username: str, password: str) -> ProxmoxRootApi:
     """Seam for tests: the same login, allowed to change the server (lockdown only)."""
     return ProxmoxRootApi(api_url_for(host), fingerprint, username, password)
+
+
+def trust_over_ssh(host: str, password: str, ssh_fingerprint: str) -> None:
+    """Seam for tests: as root over SSH, once, to the host key the admin confirmed."""
+    shell = SshShell(host, 22, "root", password, ssh_fingerprint)
+    try:
+        trust_range(shell)
+    finally:
+        shell.close()
 
 
 def presented_fingerprint(host: str) -> str:
@@ -262,6 +273,8 @@ class SigninIn(BaseModel):
     username: str = "root@pam"
     password: str = Field(min_length=1, repr=False)
     fingerprint: str
+    # Confirmed SSH host key: when the server doesn't trust the range yet, fix that over SSH.
+    ssh_fingerprint: Optional[str] = None
     site: str = ""                   # how browsers reach ForgeRange: https://HOST (only to turn on)
 
 
@@ -299,7 +312,13 @@ def turn_on_one_login(asset_id: UUID, body: SigninIn, db: Session = Depends(get_
     error = ""
     try:
         proxmox_signin.write_realm(api, row, secret)
-        proxmox_signin.test_realm(api, row)
+        try:
+            proxmox_signin.test_realm(api, row)
+        except Exception:  # noqa: BLE001 - most often the certificate: fix that and test again
+            if not body.ssh_fingerprint or body.username != "root@pam":
+                raise
+            trust_over_ssh(host, body.password, body.ssh_fingerprint)
+            proxmox_signin.test_realm(api, row)
     except Exception as e:  # noqa: BLE001 - any failure means off, with the reason
         error = str(e).replace(secret, "(secret)")[:300]
         try:

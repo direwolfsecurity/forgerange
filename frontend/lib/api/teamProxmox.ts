@@ -94,6 +94,39 @@ export interface OneLoginBody {
   fingerprint: string;
   /** This site's own https:// address, as browsers and the server reach it. Only to turn on. */
   site?: string;
+  /** Confirmed SSH host key: ForgeRange then makes the server trust the range when it doesn't yet. */
+  ssh_fingerprint?: string;
+}
+
+/** A team server that Add server puts in the list. */
+export interface NewTeamServer {
+  ip: string;
+  name: string;
+  team_id?: string;
+}
+
+export interface NewTeamServerLogin extends NewTeamServer {
+  username: string;
+  password: string;
+  fingerprint: string;
+}
+
+/** What setup would do. in_use: it has VMs or accounts already. */
+export interface TeamServerLook {
+  node: string;
+  version: string;
+  in_use: boolean;
+  guests: number;
+  bridge: { missing: boolean; cards: string[] };
+  report: LockdownReport;
+  plan: LockdownPlan;
+}
+
+export interface TeamServerStarted {
+  asset_id: string;
+  name: string;
+  done: string[];
+  error: string;
 }
 
 export const teamProxmoxApi = {
@@ -102,6 +135,12 @@ export const teamProxmoxApi = {
     post<CheckLogin, CheckResult>(`/api/team-proxmox/servers/${assetId}/check`, login),
   lockTeamServer: (assetId: string, body: LockBody) =>
     post<LockBody, LockdownResult>(`/api/team-proxmox/servers/${assetId}/lock`, body),
+  lookAtTeamServer: (body: NewTeamServerLogin & { one_login: boolean }) =>
+    post<NewTeamServerLogin & { one_login: boolean }, TeamServerLook>("/api/team-proxmox/setup/look", body),
+  justAddTeamServer: (body: NewTeamServer) =>
+    post<NewTeamServer, { asset_id: string; name: string }>("/api/team-proxmox/setup/add", body),
+  startTeamServer: (body: NewTeamServerLogin & { bridge_card?: string }) =>
+    post<NewTeamServerLogin & { bridge_card?: string }, TeamServerStarted>("/api/team-proxmox/setup/start", body),
   turnOnOneLogin: (assetId: string, body: OneLoginBody) =>
     post<OneLoginBody, OneLoginResult>(`/api/team-proxmox/servers/${assetId}/one-login`, body),
   turnOffOneLogin: (assetId: string, body: OneLoginBody) =>

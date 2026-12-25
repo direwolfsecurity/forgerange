@@ -10,8 +10,10 @@
 #      team, and sends the browser back to Proxmox with a one-time code.
 #   4. Proxmox swaps the code for a signed note with the username (/token).
 #
-# The Proxmox side is a "realm" named forgerange. It never makes accounts:
-# lockdown does, so a student without one still can't get in.
+# The Proxmox side is a "realm" named forgerange. Proxmox makes a student's
+# account at their first sign-in and puts it in the students' group. Lockdown
+# makes that group and gives it its rights, so before lockdown a new account
+# can do nothing.
 
 from __future__ import annotations
 
@@ -32,7 +34,7 @@ from app.models import Team, TeamMember, User
 from app.models.enums import RoleType
 from app.models.proxmox_signin import ProxmoxSignin, ProxmoxSigninCode
 from app.models.team_asset import TeamAsset
-from app.services.lockdown.target import SIGNIN_REALM
+from app.services.lockdown.target import GROUP, SELF_MADE_ACCOUNTS, SIGNIN_REALM, takes_self_made
 
 PATH = "/api/proxmox-signin"
 CODE_SECONDS = 60
@@ -78,14 +80,17 @@ def by_client(db: Session, client_id: str) -> Optional[ProxmoxSignin]:
     return db.query(ProxmoxSignin).filter(ProxmoxSignin.client_id == client_id).first()
 
 
-def realm_options(row: ProxmoxSignin, secret: str) -> dict[str, Any]:
-    """What Proxmox is told. autocreate stays off: only lockdown makes accounts."""
+def realm_options(row: ProxmoxSignin, secret: str, version: str) -> dict[str, Any]:
+    """What Proxmox is told. A new student's account is made at their first
+    sign-in, but it can do nothing until lockdown has made the students' group.
+    An older Proxmox can't put it in a group, so there lockdown makes accounts."""
+    accounts = SELF_MADE_ACCOUNTS if takes_self_made(version) else {"autocreate": 0}
     return {"issuer-url": row.issuer, "client-id": row.client_id, "client-key": secret, "scopes": "profile",
-            "query-userinfo": 0, "autocreate": 0, "default": 1, "comment": "ForgeRange (one login)"}
+            "query-userinfo": 0, "default": 1, "comment": "ForgeRange (one login)", **accounts}
 
 
 def write_realm(api, row: ProxmoxSignin, secret: str) -> None:
-    options = realm_options(row, secret)
+    options = realm_options(row, secret, str((api.get("version") or {}).get("version") or ""))
     if any(d.get("realm") == SIGNIN_REALM for d in api.get("access/domains") or []):
         api.put(f"access/domains/{SIGNIN_REALM}", options)
     else:
@@ -153,7 +158,8 @@ def use_code(db: Session, row: ProxmoxSignin, *, code: str, verifier: str) -> Op
         return None
     now = int(_now().timestamp())
     claims = {"iss": row.issuer, "sub": str(user.id), "aud": row.client_id, "iat": now, "exp": now + TOKEN_SECONDS,
-              "nonce": nonce, "preferred_username": user.username}
+              "nonce": nonce, "preferred_username": user.username,
+              "groups": [GROUP]}       # only players on the server's team get this far
     note = jwt.encode(claims, fernet_decrypt(row.signing_key_encrypted), algorithm="RS256",
                       headers={"kid": row.client_id})
     # Proxmox wants an access token too, but nothing here accepts one.

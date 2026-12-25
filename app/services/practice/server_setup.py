@@ -386,6 +386,12 @@ class ProxmoxRootApi:
     def delete(self, path: str, **params) -> Any:
         return self._json(self._send("DELETE", path, params=params), f"remove {path}")
 
+    def pending_network(self, node: str) -> bool:
+        """Network changes someone made and never applied. Proxmox puts them beside the data."""
+        resp = self._send("GET", f"nodes/{node}/network")
+        self._json(resp, "read the network")
+        return bool((resp.json() or {}).get("changes"))
+
     def wait_task(self, node: str, upid: str, timeout_s: int) -> None:
         from urllib.parse import quote
 
