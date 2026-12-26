@@ -76,7 +76,7 @@ class DefenseIn(BaseModel):
 class StartIn(BaseModel):
     """What Start also does on the range. Both default to yes when they are set up."""
     model_config = ConfigDict(extra="forbid")
-    grey_snapshot: bool = True          # greyctl: save the fake internet as it is now
+    grey_snapshot: bool = True          # greyctl: save the grey as it is now
     team_snapshots: bool = True         # Proxmox: snapshot every VM on each team's own server
 
 

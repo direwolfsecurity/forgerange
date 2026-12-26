@@ -126,7 +126,7 @@ def open_as_instructor(asset_id: UUID, body: InstructorIn, request: Request, res
     if groups is not None and STAFF_SIGNIN_GROUP not in groups:
         log(False, "The server has no instructors group yet")
         raise HTTPException(status_code=409, detail="This server isn't ready for that yet. Run Check permissions, then "
-                                                    "Lock down once more (Admin > Proxmox > Team servers).")
+                                                    "Lock down once more (Admin > Proxmox > Blue).")
     try:
         url = ask_proxmox(row)
     except Exception as e:  # noqa: BLE001

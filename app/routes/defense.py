@@ -336,7 +336,7 @@ def dry_run(event_id: UUID, db: Session = Depends(get_db), user=Depends(get_curr
 @router.post("/start", response_model=DefenseOut)
 def start(event_id: UUID, body: Optional[StartIn] = None, db: Session = Depends(get_db),
           user=Depends(get_current_user)):
-    """Start the scored rounds. First, if asked and set up: save the fake internet
+    """Start the scored rounds. First, if asked and set up: save the grey
     (a greyctl snapshot) and snapshot every VM on each team's own Proxmox server.
     A greyctl failure stops the start (nothing changed); a team server that can't
     be snapshotted is only reported."""
@@ -360,7 +360,7 @@ def start(event_id: UUID, body: Optional[StartIn] = None, db: Session = Depends(
                                                         f"not start: {err}. Untick it to start anyway.")
         row.grey_snapshot = name
     elif body.grey_snapshot:
-        report.append("greyctl is not set up: the fake internet was not saved")
+        report.append("greyctl is not set up: the grey was not saved")
     if body.team_snapshots:
         snapname = team_snapshots.event_snapname(event.id)
         for team in teams:

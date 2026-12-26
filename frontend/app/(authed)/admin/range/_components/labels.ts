@@ -2,7 +2,7 @@ import type { AssetKind, AssetStatus, AssetZone } from "@/lib/api/rangeAssets";
 
 export const ZONE_LABEL: Record<AssetZone, string> = {
   core: "Core network",
-  grey: "Grey cell (the fake internet)",
+  grey: "Grey (the range's own internet)",
   white: "White cell (control)",
   red: "Red cell",
   seat: "Blue firewalls",

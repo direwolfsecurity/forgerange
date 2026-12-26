@@ -271,24 +271,24 @@ The server also downloads the Ubuntu Server 24.04 installer and container templa
 ForgeRange and the server both need the internet for that; without it, setup still finishes and says so.
 
 No VM or container is stopped or deleted. **Just add it** only puts the server in the list, and **Set up** in its
-row does the rest later. Check permissions and One login are in the same row.
+row does the rest later. Check permissions and One login are in the row's **⋯** menu.
 
 **Nightly backups of the teams' servers.** With a Proxmox Backup Server, press **Connect** (or **Connect again**)
-under **Admin → Proxmox → Backup server** and type its root password once. From then on, setting up a team's
+under **Admin → Proxmox → White** and type its root password once. From then on, setting up a team's
 server, or running Lock down on it, connects it: every VM and container is backed up each night, and a server
 that was off catches up when it is on again. Each server has a section of its own there and can't read or delete
 the others'. Students don't see the backups. To restore one, open the server as instructor, pick the storage
 `range-backups`, the backup, then **Restore**. The backup server keeps 7 daily, 4 weekly and 12 monthly backups.
 
-**One login for the range's own servers.** Under **Admin → Proxmox → Range servers**, press **One login…** once for
-each practice, grey and red server and for the backup server, and type its root password (used once, never saved).
+**One login for the range's own servers.** On **Admin → Proxmox**, open the **⋯** menu of each
+practice, grey and red server and of the backup server, press **One login…** once, and type its root password (used once, never saved).
 After that a platform admin presses **Open as instructor** and types their ForgeRange password. On a Proxmox server
 they can work on every VM and container; on the backup server they can look and download. Accounts, storage, the
 network and deleting backups stay with root.
 
 To add a practice server (a freshly installed, standalone Proxmox VE 8 or 9):
 
-1. Once: **Admin → Proxmox → Backup server → Connect**: its address, check the certificate, then its root
+1. Once: **Admin → Proxmox → White → Connect**: its address, check the certificate, then its root
    password, used once and never saved. This is how the lab templates get from one practice
    server to the next, instead of being rebuilt on each.
 2. **Add server → Practice labs**: the server's IP, check its certificate against the server's own page (the
@@ -305,7 +305,7 @@ To add a practice server (a freshly installed, standalone Proxmox VE 8 or 9):
 `practice-kali` and `practice-target`, plus a lab's own target such as `apache-path-traversal`). Build a lab's
 own template ONCE, on any practice server (`packs/lab/<id>/target/build.sh --go` from the labs repo). The lab
 worker then backs it up to the backup server and restores it on every other practice server, every 15 minutes;
-**Admin → Proxmox → Lab templates → Copy to every server now** does it at once and shows where each template
+**Admin → Proxmox → Practice → Copy to every server now** does it at once and shows where each template
 is. Each template keeps one VM number on every server: 9001 and 9002 for the base templates, 9100-9999 for lab
 templates (a template built with another number, like 100, is moved to a free one in that range, but only
 while no lab runs on that server). This needs each practice server to have been set up

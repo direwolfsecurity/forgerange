@@ -1,7 +1,7 @@
 # app/routes/greyctl.py
 #
 # Admin > Range > Grey control: the greyctl dashboard, so the teacher can see
-# and change the fake internet without SSH to the control server.
+# and change the grey without SSH to the control server.
 #
 # Read: health, the grey servers, snapshots, exercises, MQTT, the mirror.
 # Change (token scope "exercise"): save or restore a snapshot (never "zero"),

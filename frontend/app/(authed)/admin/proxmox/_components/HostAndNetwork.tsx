@@ -6,8 +6,8 @@ import { api } from "@/lib/api";
 import type { Bridges, Host } from "@/lib/api/infrastructure";
 import type { ProxmoxNode } from "@/lib/types";
 import { Button } from "@/components/ui/button";
-import { ChevronDown, ChevronRight, RefreshCw } from "lucide-react";
-import { ROLE_LABEL, ROLE_ORDER, type NodeRole } from "@/lib/proxmox/roles";
+import { RefreshCw } from "lucide-react";
+import { roleOf } from "@/lib/proxmox/roles";
 
 const gb = (b: number | null) =>
   b == null ? "—" : `${(b / 1024 ** 3).toFixed(b < 10 * 1024 ** 3 ? 1 : 0)} GB`;
@@ -289,64 +289,24 @@ function BridgePool({ node }: { node: ProxmoxNode }) {
   );
 }
 
-/** One row per server, closed until opened, so the page stays short as servers are added.
- *  A closed server reads nothing from Proxmox. */
-export function HostAndNetwork({ nodes }: { nodes: ProxmoxNode[] }) {
-  const [open, setOpen] = useState<Set<string>>(new Set());
-  if (nodes.length === 0) return null;
-
-  function toggle(id: string) {
-    setOpen((now) => {
-      const next = new Set(now);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }
-
-  const ordered = ROLE_ORDER.flatMap((role) => nodes.filter((n) => roleOf(n) === role));
+/** What one server is doing. Mounted only when its row is opened, so a closed row reads nothing from Proxmox. */
+export function HostAndNetwork({ node }: { node: ProxmoxNode }) {
+  const role = roleOf(node);
   return (
-    <div className="divide-y rounded-md border">
-      {ordered.map((n) => {
-        const isOpen = open.has(n.id);
-        const role = roleOf(n);
-        return (
-          <section key={n.id}>
-            <button
-              type="button"
-              onClick={() => toggle(n.id)}
-              aria-expanded={isOpen}
-              className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-muted/30"
-            >
-              {isOpen ? <ChevronDown className="h-4 w-4" aria-hidden /> : <ChevronRight className="h-4 w-4" aria-hidden />}
-              <span className="font-semibold">{n.name ?? n.ip_address}</span>
-              <span className="text-sm text-muted-foreground">{n.ip_address}</span>
-              <span className="ml-auto rounded-sm border px-2 py-0.5 text-xs text-muted-foreground">{ROLE_LABEL[role]}</span>
-            </button>
-            {isOpen && (
-              <div className="space-y-4 px-3 pb-4 pt-1">
-                <HostPanel node={n} />
-                {role === "practice" ? (
-                  <p className="text-sm text-muted-foreground">
-                    Practice labs use bridges vmbr{n.practice_bridge_first} to vmbr
-                    {n.practice_bridge_first + n.practice_bridge_count - 1} by themselves (pool {n.practice_pool}); they are
-                    not in the session bridge pool.
-                  </p>
-                ) : (
-                  <>
-                    <h4 className="text-sm font-medium">Network bridges</h4>
-                    <BridgePool node={n} />
-                  </>
-                )}
-              </div>
-            )}
-          </section>
-        );
-      })}
+    <div className="space-y-4">
+      <HostPanel node={node} />
+      {role === "practice" && (
+        <p className="text-sm text-muted-foreground">
+          Practice labs use bridges vmbr{node.practice_bridge_first} to vmbr
+          {node.practice_bridge_first + node.practice_bridge_count - 1} by themselves (pool {node.practice_pool}).
+        </p>
+      )}
+      {role === "infrastructure" && (
+        <>
+          <h4 className="text-sm font-medium">Network bridges</h4>
+          <BridgePool node={node} />
+        </>
+      )}
     </div>
   );
-}
-
-function roleOf(n: ProxmoxNode): NodeRole {
-  return n.role ?? (n.practice_labs ? "practice" : "infrastructure");
 }

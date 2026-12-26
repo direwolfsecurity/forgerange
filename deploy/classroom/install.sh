@@ -321,9 +321,12 @@ say "systemd services"
 run install -m 644 "$APP_DIR/deploy/classroom/forgerange.service" /etc/systemd/system/forgerange.service
 run install -m 644 "$APP_DIR/deploy/classroom/forgerange-frontend.service" /etc/systemd/system/forgerange-frontend.service
 run install -m 644 "$APP_DIR/deploy/classroom/forgerange-practice.service" /etc/systemd/system/forgerange-practice.service
+# Checks every Proxmox server each minute, so Admin > Proxmox shows what is online now.
+run install -m 644 "$APP_DIR/deploy/systemd/forgerange-node-health.service" /etc/systemd/system/forgerange-node-health.service
+SERVICES=(forgerange.service forgerange-frontend.service forgerange-practice.service forgerange-node-health.service)
 run systemctl daemon-reload
-run systemctl enable forgerange.service forgerange-frontend.service forgerange-practice.service
-run systemctl restart forgerange.service forgerange-frontend.service forgerange-practice.service
+run systemctl enable "${SERVICES[@]}"
+run systemctl restart "${SERVICES[@]}"
 
 # ---------------------------------------------------------------- trust page
 # The range root and a page on how to install it, at /trust/ (plain HTTP too,

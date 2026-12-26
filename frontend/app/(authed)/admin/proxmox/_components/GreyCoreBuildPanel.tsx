@@ -1,6 +1,6 @@
 "use client";
 
-// Build the grey core on a Proxmox host: the range repo's build-core.sh, run
+// Build a grey on a Proxmox host: the range repo's build-core.sh, run
 // by ForgeRange over SSH with the host's root password typed once. First a
 // test run (changes nothing), then the build. "Follow a build" watches a build
 // that is already running there (after a ForgeRange restart, for example).
@@ -46,17 +46,16 @@ export function GreyCoreBuildPanel() {
   return (
     <div className="space-y-3">
       <p className="text-sm text-muted-foreground">
-        Builds the grey core (root DNS, the CA, check, whois, geoip, MQTT, syslog, the mirror and greyctl) on one
-        Proxmox host with the range repo&apos;s build-core.sh. On a server with no core switch, tick &quot;This host
-        stands in for the core switch&quot;: the grey then stays inside that host, so it can&apos;t clash with the
-        range&apos;s own grey.
+        Builds a whole grey (names, certificates, time, the package mirror and Grey control) on one Proxmox server.
+        To test one next to the live grey, tick &quot;This host stands in for the core switch&quot;. It then stays
+        inside that server and can&apos;t clash with the live one.
       </p>
       <p className="text-sm text-muted-foreground">
-        <strong>Only for a new or test server.</strong> The live range&apos;s core is already built: run it from
-        Range Inventory, <strong>Grey control</strong>. Don&apos;t point this at the server that holds the live core.
+        <strong>Only for a new or test server.</strong> Never use the one that holds the live grey: that one is run
+        from <strong>Grey control</strong>.
       </p>
       <div className="flex gap-2">
-        <Button onClick={() => { setFollowOnly(false); setShowJob(null); setOpen(true); }}>Build the grey core</Button>
+        <Button onClick={() => { setFollowOnly(false); setShowJob(null); setOpen(true); }}>Build a grey…</Button>
         <Button variant="outline" onClick={() => { setFollowOnly(true); setShowJob(null); setOpen(true); }}>
           Follow a build
         </Button>
@@ -188,7 +187,7 @@ function GreyCoreBuildDialog({
     setSkip((s) => (s.includes(box) ? s.filter((b) => b !== box) : [...s, box]));
   }
 
-  const title = jobId ? `Grey core build on ${job?.ip ?? ""}` : followOnly ? "Follow a grey core build" : "Build the grey core";
+  const title = jobId ? `Grey build on ${job?.ip ?? ""}` : followOnly ? "Follow a grey build" : "Build a grey";
 
   return (
     <Dialog open={open} onOpenChange={(o) => onOpenChange(o)}>
