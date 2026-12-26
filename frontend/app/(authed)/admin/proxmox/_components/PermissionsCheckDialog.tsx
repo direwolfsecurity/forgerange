@@ -28,6 +28,7 @@ const KIND = {
   forgerange: "ForgeRange",
   instructor: "backup instructor",
   admin: "administrator",
+  helper: "teacher, through ForgeRange",
   team: "on the team",
   other: "not on the team",
 } as const;

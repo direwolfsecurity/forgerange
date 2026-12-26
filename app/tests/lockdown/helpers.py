@@ -23,6 +23,10 @@ class FakeServer:
         self.version = "9.1.1"
         self.cluster = [{"type": "node", "name": "pve-a"}]
         self.roles = {"Administrator": set(ALL_PRIVS), "PVESDNUser": {"SDN.Use", "SDN.Audit"},
+                      "PVEAuditor": {"Sys.Audit", "VM.Audit", "Datastore.Audit", "Pool.Audit", "SDN.Audit"},
+                      "PVEVMAdmin": {"VM.Allocate", "VM.Audit", "VM.Console"},
+                      "PVEPoolAdmin": {"Pool.Allocate", "Pool.Audit"},
+                      "PVEDatastoreUser": {"Datastore.AllocateSpace", "Datastore.Audit"},
                       **{r: set(p) for r, p in deepcopy(target.ROLES).items()}}
         self.groups = ["students"]
         self.users = {
@@ -35,7 +39,7 @@ class FakeServer:
         self.reach: dict[str, dict] = {}       # user -> what access/permissions says
         self.network = [{"iface": "vmbr0", "type": "bridge", "address": "10.0.0.5", "bridge_ports": "nic0"},
                         {"iface": "vmbr1", "type": "bridge", "bridge_ports": "nic1", "bridge_vlan_aware": 1}]
-        self.pools = ["team"]
+        self.pools = ["team", "range"]
         self.guests = {
             101: ({"type": "qemu", "name": "dc", "pool": "team"},
                   {"net0": "virtio=AA:BB:CC:00:00:01,bridge=vmbr1,tag=10", "agent": "enabled=1"}),

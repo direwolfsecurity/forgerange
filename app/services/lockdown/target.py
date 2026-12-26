@@ -7,12 +7,18 @@ from __future__ import annotations
 
 GROUP = "students"
 POOL = "team"
+RANGE_POOL = "range"           # staff's own VMs: students can't see them, and lockdown leaves them alone
 INSTRUCTOR = "instructor@pve"
 SIGNIN_REALM = "forgerange"     # students are name@forgerange when the server has one login turned on
 # With one login, Proxmox makes a student's account at their first sign-in and
 # puts it in the group ForgeRange names. It adds "-forgerange" to that name.
 SIGNIN_GROUP = f"{GROUP}-{SIGNIN_REALM}"
-SELF_MADE_ACCOUNTS = {"autocreate": 1, "groups-claim": "groups"}
+# Staff who use "Open as instructor" are in this one: every VM, no server settings.
+STAFF_GROUP = "instructors"
+STAFF_SIGNIN_GROUP = f"{STAFF_GROUP}-{SIGNIN_REALM}"
+# Overwrite: the groups are set again at every sign-in, so someone who stops
+# being a teacher doesn't keep a teacher's rights.
+SELF_MADE_ACCOUNTS = {"autocreate": 1, "groups-claim": "groups", "groups-overwrite": 1}
 SELF_MADE_SINCE = (8, 4)        # the first Proxmox VE that takes groups from a sign-in
 STORAGE = "rangedata"          # VM and container disks, on servers with their own data disks
 # Small servers with one disk use the installer's own storage instead (LVM or ZFS).
@@ -61,4 +67,19 @@ def grants(storage: str = STORAGE) -> dict[str, str]:
         f"/storage/{storage}": VM_ROLE,
         f"/storage/{ISO_STORAGE}": ISO_ROLE,
         f"{SDN_ROOT}/{TEAM_BRIDGE}": "PVESDNUser",
+    }
+
+
+def staff_grants(storage: str = STORAGE) -> dict[str, str]:
+    """What the instructors group is given: path -> role. Roles that come with
+    Proxmox. They reach every VM and container, and only read the rest: none of
+    them can change accounts, permissions, storage or the server's network."""
+    return {
+        "/": "PVEAuditor",
+        "/vms": "PVEVMAdmin",
+        f"/pool/{POOL}": "PVEPoolAdmin",
+        f"/pool/{RANGE_POOL}": "PVEPoolAdmin",
+        f"/storage/{storage}": "PVEDatastoreUser",
+        f"/storage/{ISO_STORAGE}": "PVEDatastoreUser",
+        SDN_ROOT: "PVESDNUser",
     }

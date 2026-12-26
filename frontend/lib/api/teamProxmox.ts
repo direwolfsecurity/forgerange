@@ -32,7 +32,7 @@ export interface LockdownReport {
     groups: string[];
     tokens: string[];
     admin: boolean;
-    kind: "root" | "forgerange" | "instructor" | "admin" | "team" | "other";
+    kind: "root" | "forgerange" | "instructor" | "admin" | "helper" | "team" | "other";
   }[];
   grants: { path: string; type: string; who: string; role: string; propagate: boolean; expected: boolean }[];
   guests: {
@@ -139,6 +139,13 @@ export interface TeamServerDownloads {
 }
 
 export const teamProxmoxApi = {
+  /** Asks for your ForgeRange password again. The address signs you in, for two minutes. */
+  openAsInstructor: (assetId: string, password: string, code: string) =>
+    post<{ password: string; code: string }, { url: string }>(`/api/proxmox-signin/instructor/${assetId}`, {
+      password,
+      code,
+    }),
+
   listTeamServers: () => get<TeamServer[]>("/api/team-proxmox/servers"),
   checkTeamServer: (assetId: string, login: CheckLogin = {}) =>
     post<CheckLogin, CheckResult>(`/api/team-proxmox/servers/${assetId}/check`, login),

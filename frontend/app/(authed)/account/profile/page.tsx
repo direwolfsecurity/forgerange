@@ -11,6 +11,7 @@ import { WHEN_LABEL, classDates, type MyClass } from "@/lib/api/classes";
 import { useAppShell } from "@/components/shell/AppShellContext";
 import { SectionHead } from "@/components/competition/SectionHead";
 import { PasswordForm } from "@/components/account/PasswordForm";
+import { PhoneCode } from "@/components/account/PhoneCode";
 import { AvatarPicker } from "@/components/account/AvatarPicker";
 
 export default function MyAccountPage() {
@@ -70,6 +71,8 @@ export default function MyAccountPage() {
         <SectionHead label="Password" />
         <PasswordForm />
       </section>
+
+      <PhoneCode />
     </div>
   );
 }

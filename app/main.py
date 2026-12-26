@@ -77,6 +77,7 @@ from app.routes.defense_timeline import router as defense_timeline_router
 from app.routes.objectives import router as objectives_router
 from app.routes.proxmox_signin import router as proxmox_signin_router
 from app.routes.me import router as me_router
+from app.routes.phone_code import router as phone_code_router
 from app.routes.roster import router as roster_router
 from app.routes.paths import router as paths_router
 
@@ -186,6 +187,7 @@ app.include_router(defense_timeline_router)
 app.include_router(objectives_router)
 app.include_router(proxmox_signin_router)
 app.include_router(me_router)
+app.include_router(phone_code_router)
 app.include_router(roster_router)
 
 # ----------------------------------------

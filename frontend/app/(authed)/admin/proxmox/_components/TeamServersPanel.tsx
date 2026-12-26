@@ -6,9 +6,10 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { ClipboardCheck, KeyRound } from "lucide-react";
+import { ClipboardCheck, ExternalLink, KeyRound } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { OpenAsInstructor } from "@/components/range/OpenAsInstructor";
 import { api } from "@/lib/api";
 import type { TeamServer } from "@/lib/api/teamProxmox";
 import { OneLoginDialog } from "./OneLoginDialog";
@@ -27,6 +28,7 @@ export function TeamServersPanel({ refresh, onSetUp }: { refresh: number; onSetU
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState<TeamServer | null>(null);
 
+  const [opening, setOpening] = useState<TeamServer | null>(null);
   const [signin, setSignin] = useState<TeamServer | null>(null);
 
   const load = useCallback(() => {
@@ -84,6 +86,12 @@ export function TeamServersPanel({ refresh, onSetUp }: { refresh: number; onSetU
                       <Link href="/admin/teams">Give it to a team</Link>
                     </Button>
                   )}
+                  {s.one_login && (
+                    <Button size="sm" variant="outline" onClick={() => setOpening(s)}>
+                      <ExternalLink className="w-4 h-4 mr-1" />
+                      Open as instructor
+                    </Button>
+                  )}
                   <Button
                     size="sm"
                     variant={s.next === "one_login" ? "default" : "outline"}
@@ -116,6 +124,9 @@ export function TeamServersPanel({ refresh, onSetUp }: { refresh: number; onSetU
         </table>
       </div>
       {checking && <PermissionsCheckDialog server={checking} onClose={() => { setChecking(null); load(); }} />}
+      {opening && (
+        <OpenAsInstructor assetId={opening.asset_id} name={opening.name} onClose={() => setOpening(null)} />
+      )}
       {signin && (
         <OneLoginDialog
           server={signin}

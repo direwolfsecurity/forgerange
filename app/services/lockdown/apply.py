@@ -23,7 +23,7 @@ from typing import Any, Protocol
 from urllib.parse import quote
 
 from app.services.lockdown import target
-from app.services.lockdown.inspect import STAFF, Inspector, names
+from app.services.lockdown.inspect import STAFF_ADMINS, Inspector, names
 
 # No look-alikes (0 O 1 l I): people type these from paper.
 LETTERS = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -102,6 +102,10 @@ def _add_containers_for_rights(seen: Inspector, plan: Plan) -> None:
     if seen.group not in seen.groups:
         plan.steps.append(Step(f"Make the group {seen.group}", "post", "access/groups",
                                {"groupid": seen.group, "comment": "ForgeRange team members"}))
+    if seen.self_made and target.STAFF_SIGNIN_GROUP not in seen.groups:
+        plan.steps.append(Step(f"Make the group {target.STAFF_SIGNIN_GROUP}, for Open as instructor", "post",
+                               "access/groups", {"groupid": target.STAFF_SIGNIN_GROUP,
+                                                 "comment": "Teachers who open this server from ForgeRange"}))
     for role, privs in target.ROLES.items():
         wanted = ",".join(sorted(privs))
         if role not in seen.roles:
@@ -114,6 +118,9 @@ def _add_containers_for_rights(seen: Inspector, plan: Plan) -> None:
     if target.POOL not in seen.pools:
         plan.steps.append(Step(f"Make the pool {target.POOL}", "post", "pools",
                                {"poolid": target.POOL, "comment": "The team's VMs and containers"}))
+    if target.RANGE_POOL not in seen.pools:
+        plan.steps.append(Step(f"Make the pool {target.RANGE_POOL}, for VMs students must not see", "post", "pools",
+                               {"poolid": target.RANGE_POOL, "comment": "Staff VMs. Hidden from students"}))
 
 
 def _add_accounts(seen: Inspector, plan: Plan) -> None:
@@ -146,7 +153,8 @@ def _add_accounts(seen: Inspector, plan: Plan) -> None:
         if not account["enabled"]:
             plan.steps.append(Step(f"Turn {user} back on", "put", _user_path(user), {"enable": 1, "expire": 0}))
         others = [g for g in account["groups"] if g != seen.group]
-        if seen.group not in account["groups"] or (account["admin"] and others):
+        if (seen.group not in account["groups"] or (account["admin"] and others)
+                or target.STAFF_SIGNIN_GROUP in others):
             # Without "append" this replaces every group the account was in.
             taken = f", and take it out of {names(others)}" if others else ""
             plan.steps.append(Step(f"Put {user} in the group {seen.group}{taken}", "put", _user_path(user),
@@ -154,10 +162,11 @@ def _add_accounts(seen: Inspector, plan: Plan) -> None:
 
 
 def _add_grants(seen: Inspector, plan: Plan) -> None:
-    have = {(a["path"], a["roleid"]) for a in seen.acl if a["type"] == "group" and a["ugid"] == seen.group}
-    for path, role in target.grants(seen.disk_storage).items():
-        if (path, role) not in have:
-            plan.steps.append(_acl("Give", role, path, "groups", seen.group))
+    have = {(a["ugid"], a["path"], a["roleid"]) for a in seen.acl if a["type"] == "group"}
+    for group, wanted in seen.wanted_grants().items():
+        for path, role in wanted.items():
+            if (group, path, role) not in have:
+                plan.steps.append(_acl("Give", role, path, "groups", group))
     if seen.self_made and not seen.realm_ready:
         # After the group has its rights, so nobody signs in to an empty page.
         plan.steps.append(Step("Let students' accounts be made at their first sign-in through ForgeRange", "put",
@@ -166,7 +175,7 @@ def _add_grants(seen: Inspector, plan: Plan) -> None:
 
 def _add_guests(seen: Inspector, plan: Plan) -> None:
     for g in seen.report.guests:
-        if g["template"] or g["pool"] == target.POOL:
+        if g["template"] or g["pool"] in (target.POOL, target.RANGE_POOL):
             continue
         moved = f" (it was in {g['pool']})" if g["pool"] else ""
         plan.steps.append(Step(f"Put {g['kind']} {g['vmid']} ({g['name'] or 'no name'}) in the pool "
@@ -245,4 +254,4 @@ def _close_consoles(api: WriteApi, node: str, users: list[str]) -> None:
 
 def may_run(seen: Inspector, login: str) -> bool:
     """A student's account must not lock down its own server, even if it still can."""
-    return seen.users.get(login.split("!", 1)[0], {}).get("kind") in STAFF
+    return seen.users.get(login.split("!", 1)[0], {}).get("kind") in STAFF_ADMINS

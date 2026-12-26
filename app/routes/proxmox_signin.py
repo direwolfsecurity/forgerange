@@ -2,6 +2,7 @@
 #
 # One login for a team's Proxmox server (app/services/proxmox_signin.py).
 #   /open/{asset_id}     the link students click in ForgeRange
+#   /instructor/{asset_id} "Open as instructor": the password again, then the same way in
 #   /{client_id}/...     what Proxmox and the browser use to sign in
 # These answer a browser or Proxmox itself, not the ForgeRange pages, so they
 # redirect or show a small page instead of JSON errors.
@@ -11,19 +12,27 @@ from __future__ import annotations
 import base64
 import binascii
 from html import escape
-from urllib.parse import parse_qs, quote, unquote, urlencode
+from typing import Optional
+from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.core.security import get_current_user
 from app.db import get_db
+from app.models import ProxmoxNode
 from app.models.proxmox_signin import ProxmoxSignin
+from app.models.range_asset import RangeAsset
+from app.services import login_guard
 from app.services import proxmox_signin as svc
-from app.services.lockdown.target import SIGNIN_REALM
+from app.services.lockdown.target import SIGNIN_REALM, STAFF_GROUP, STAFF_SIGNIN_GROUP
+from app.services.operations.admin_log import log_admin
+from app.services.team_snapshots import _host as host_of
 
 router = APIRouter(prefix=svc.PATH, tags=["Proxmox"])
 
@@ -77,6 +86,62 @@ def open_server(asset_id: UUID, request: Request, db: Session = Depends(get_db))
     return RedirectResponse(row.origin, status_code=302)
 
 
+class InstructorIn(BaseModel):
+    password: str = Field(max_length=200, repr=False)
+    code: str = Field(default="", max_length=40, repr=False)
+
+
+def groups_there(address: str, db: Session) -> Optional[set[str]]:
+    """Seam for tests: the server's groups, read with the login ForgeRange saved
+    for it. None when that isn't possible: then Proxmox itself will tell."""
+    from runtime.proxmox_client import ProxmoxClient
+    node = next((n for n in db.query(ProxmoxNode).all() if host_of(n.ip_address) == address), None)
+    if node is None:
+        return None
+    try:
+        return {str(g["groupid"]) for g in ProxmoxClient(str(node.id)).api_get("access/groups") or []}
+    except Exception:  # noqa: BLE001
+        return None
+
+
+@router.post("/instructor/{asset_id}")
+def open_as_instructor(asset_id: UUID, body: InstructorIn, request: Request, response: Response,
+                       db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """The Proxmox address that signs this teacher in. Good for two minutes, in this browser only."""
+    row = db.get(ProxmoxSignin, asset_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="One login is not turned on for this server.")
+    if not svc.may_open_as_instructor(db, row, user):
+        raise HTTPException(status_code=403, detail="This server's team is not one of yours.")
+    login_guard.check(db, request, username=user.username, user=user, password=body.password, code=body.code,
+                      wrong=HTTPException(status_code=400, detail="The password is wrong"))
+    asset = db.get(RangeAsset, asset_id)
+
+    def log(ok: bool, detail: str) -> None:
+        log_admin(db, actor_id=user.id, kind="server.open_as_instructor", server=asset.name, ok=ok, detail=detail)
+        db.commit()
+
+    groups = groups_there(urlsplit(row.origin).hostname or "", db)
+    if groups is not None and STAFF_SIGNIN_GROUP not in groups:
+        log(False, "The server has no instructors group yet")
+        raise HTTPException(status_code=409, detail="This server isn't ready for that yet. Run Check permissions, then "
+                                                    "Lock down once more (Admin > Proxmox > Team servers).")
+    try:
+        url = ask_proxmox(row)
+    except Exception as e:  # noqa: BLE001
+        log(False, f"The server did not start the sign-in ({e.__class__.__name__})")
+        raise HTTPException(status_code=502, detail="The server did not answer. Is it switched on?")
+    if not svc.is_our_address(row, url):
+        log(False, "The server gave an unexpected sign-in address")
+        raise HTTPException(status_code=502, detail="The server gave an unexpected sign-in address. "
+                                                    "Turn One login off and on again.")
+    log(True, "Password checked, sent to Proxmox")
+    response.set_cookie(key=svc.PASS_COOKIE, value=svc.make_pass(row, user), max_age=svc.PASS_SECONDS, httponly=True,
+                        secure=settings.COOKIE_SECURE, samesite="lax", path=svc.PATH)
+    response.headers["Cache-Control"] = "no-store"
+    return {"url": url}
+
+
 def _row(client_id: str, db: Session = Depends(get_db)) -> ProxmoxSignin:
     row = svc.by_client(db, client_id)
     if row is None:
@@ -106,13 +171,18 @@ def authorize(request: Request, row: ProxmoxSignin = Depends(_row), db: Session 
     user, first = _who(request, db)
     if first is not None:
         return first
-    if not svc.may_sign_in(db, row, user):
-        return _page("This Proxmox server belongs to another team. Teachers sign in with their own Proxmox login.",
-                     403)
+    group = svc.group_for(db, row, user)
+    if group is None:
+        return _page("This Proxmox server belongs to another team.", 403)
+    if group == STAFF_GROUP and not svc.pass_is_good(row, user, request.cookies.get(svc.PASS_COOKIE, "")):
+        return _page("Teachers open this server from ForgeRange, with Open as instructor.", 403)
     code = svc.make_code(db, row, user, nonce=ask["nonce"], challenge=ask["code_challenge"])
     db.commit()
-    return RedirectResponse(f"{row.origin}?{urlencode({'code': code, 'state': ask['state']})}", status_code=302,
+    back = RedirectResponse(f"{row.origin}?{urlencode({'code': code, 'state': ask['state']})}", status_code=302,
                             headers={"Cache-Control": "no-store"})
+    if group == STAFF_GROUP:
+        back.delete_cookie(svc.PASS_COOKIE, path=svc.PATH, secure=settings.COOKIE_SECURE, httponly=True, samesite="lax")
+    return back
 
 
 def _basic(header: str) -> tuple[str, str]:

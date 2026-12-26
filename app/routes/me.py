@@ -5,15 +5,16 @@
 # the student network, so nothing here shows anyone else's details beyond
 # teammates' usernames.
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
 from sqlalchemy.orm import Session
 
-from app.core.security import get_current_user, hash_password, verify_password
+from app.core.security import get_current_user, hash_password
 from app.db import get_db
 from app.models import Team, TeamMember, User
 from app.routes.team_equipment import team_equipment
 from app.schemas.me import PasswordChangeIn
 from app.schemas.team_equipment import MemberOut, MyTeamOut
+from app.services import login_guard
 from app.services.avatars import MAX_UPLOAD_BYTES, clear_avatar, save_avatar
 
 router = APIRouter(prefix="/api/me", tags=["Me"])
@@ -53,13 +54,14 @@ def my_teams(db: Session = Depends(get_db), user: User = Depends(get_current_use
 @router.put("/password", status_code=status.HTTP_204_NO_CONTENT)
 def change_my_password(
     body: PasswordChangeIn,
+    request: Request,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
     """Change your own password. Needs the current one (or the setup code,
     on a first login)."""
-    if not verify_password(body.current_password, user.password_hash):
-        raise HTTPException(status_code=400, detail="The current password is wrong")
+    login_guard.check(db, request, username=user.username, user=user, password=body.current_password, phone=False,
+                      wrong=HTTPException(status_code=400, detail="The current password is wrong"))
     if body.new_password == body.current_password:
         raise HTTPException(status_code=400, detail="Choose a new password, not the same one")
     if body.new_password.strip().lower() == user.username.lower():

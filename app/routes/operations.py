@@ -354,6 +354,10 @@ ADMIN_WORDS = {
     "server.add": "Added a server", "server.edit": "Changed a server", "server.remove": "Removed a server",
     "server.setup": "Set up a server",
     "server.downloads": "Started downloads on a server", "server.stop_labs": "Stopped all labs on a server",
+    "server.check": "Checked a server's permissions", "server.lockdown": "Locked down a server",
+    "server.one_login": "Changed one login on a server",
+    "server.open_as_instructor": "Opened a team's server as instructor",
+    "login.blocked": "Too many wrong passwords", "login.phone_code": "Changed a phone code",
     "backup.connect": "Connected the backup server", "backup.forget": "Forgot the backup server",
 }
 

@@ -10,6 +10,9 @@
 #      team, and sends the browser back to Proxmox with a one-time code.
 #   4. Proxmox swaps the code for a signed note with the username (/token).
 #
+# A teacher gets in the same way with "Open as instructor", after typing their
+# password again, and lands in the instructors' group: every VM, no server settings.
+#
 # The Proxmox side is a "realm" named forgerange. Proxmox makes a student's
 # account at their first sign-in and puts it in the students' group. Lockdown
 # makes that group and gives it its rights, so before lockdown a new account
@@ -26,18 +29,23 @@ from typing import Any, Optional
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
-from jose import jwt
+from fastapi import HTTPException
+from jose import JWTError, jwt
 from sqlalchemy.orm import Session
 
-from app.core.security import fernet_decrypt, fernet_encrypt
+from app.core.security import ALGORITHM, SECRET_KEY, create_access_token, fernet_decrypt, fernet_encrypt
 from app.models import Team, TeamMember, User
 from app.models.enums import RoleType
 from app.models.proxmox_signin import ProxmoxSignin, ProxmoxSigninCode
 from app.models.team_asset import TeamAsset
-from app.services.lockdown.target import GROUP, SELF_MADE_ACCOUNTS, SIGNIN_REALM, takes_self_made
+from app.services.lockdown.target import GROUP, SELF_MADE_ACCOUNTS, SIGNIN_REALM, STAFF_GROUP, takes_self_made
+from app.services.phone_codes import STAFF_ROLES
+from app.services.team_equipment import assert_team_access, is_platform_admin
 
 PATH = "/api/proxmox-signin"
 CODE_SECONDS = 60
+PASS_SECONDS = 120
+PASS_COOKIE = "proxmox_staff"
 TOKEN_SECONDS = 300
 
 
@@ -128,6 +136,47 @@ def may_sign_in(db: Session, row: ProxmoxSignin, user) -> bool:
             .filter(TeamAsset.asset_id == row.asset_id, TeamMember.user_id == user.id).first()) is not None
 
 
+def may_open_as_instructor(db: Session, row: ProxmoxSignin, user) -> bool:
+    """Staff who may change the team that has this server, or a platform admin."""
+    if getattr(user, "role", None) not in STAFF_ROLES:
+        return False
+    if is_platform_admin(user):
+        return True
+    team = db.query(Team).join(TeamAsset, TeamAsset.team_id == Team.id).filter(
+        TeamAsset.asset_id == row.asset_id).first()
+    if team is None:
+        return False
+    try:
+        assert_team_access(user, team, write=True)
+    except HTTPException:
+        return False
+    return True
+
+
+def group_for(db: Session, row: ProxmoxSignin, user) -> Optional[str]:
+    """The Proxmox group this person signs in to, or None when they may not."""
+    if may_sign_in(db, row, user):
+        return GROUP
+    return STAFF_GROUP if may_open_as_instructor(db, row, user) else None
+
+
+# "Open as instructor" asks for the password first. This note, in a cookie,
+# carries that yes to /authorize: for one person, one server and two minutes.
+# It has no "sub", so it can never pass for a ForgeRange session.
+
+def make_pass(row: ProxmoxSignin, user) -> str:
+    return create_access_token({"proxmox_staff": str(user.id), "server": row.client_id},
+                               timedelta(seconds=PASS_SECONDS))
+
+
+def pass_is_good(row: ProxmoxSignin, user, note: str) -> bool:
+    try:
+        claims = jwt.decode(note, SECRET_KEY, algorithms=[ALGORITHM])
+    except JWTError:
+        return False
+    return claims.get("proxmox_staff") == str(user.id) and claims.get("server") == row.client_id
+
+
 def make_code(db: Session, row: ProxmoxSignin, user, *, nonce: str, challenge: str) -> str:
     db.query(ProxmoxSigninCode).filter(ProxmoxSigninCode.expires_at < _now()).delete()
     code = secrets.token_urlsafe(32)
@@ -154,12 +203,13 @@ def use_code(db: Session, row: ProxmoxSignin, *, code: str, verifier: str) -> Op
     if expires < _now() or not hmac.compare_digest(challenge, _b64(hashlib.sha256(verifier.encode()).digest())):
         return None
     user = db.get(User, user_id)
-    if user is None or not may_sign_in(db, row, user):
+    group = group_for(db, row, user) if user is not None else None
+    if group is None:
         return None
     now = int(_now().timestamp())
     claims = {"iss": row.issuer, "sub": str(user.id), "aud": row.client_id, "iat": now, "exp": now + TOKEN_SECONDS,
               "nonce": nonce, "preferred_username": user.username,
-              "groups": [GROUP]}       # only players on the server's team get this far
+              "groups": [group]}
     note = jwt.encode(claims, fernet_decrypt(row.signing_key_encrypted), algorithm="RS256",
                       headers={"kid": row.client_id})
     # Proxmox wants an access token too, but nothing here accepts one.

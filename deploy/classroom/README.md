@@ -136,6 +136,13 @@ sudo -u forgerange venv/bin/python scripts/create_user.py tim
 It asks for the password twice, at least 12 characters, and never takes it on the command line. The first login is
 a `super_admin`. Add `--role instructor` for another teacher.
 
+Optional: under **My account**, a teacher or admin can turn on a **phone code**, so logging in also asks for a code
+from an authenticator app. It works without internet. For a lost phone, use a recovery code. When those are gone too:
+
+```bash
+sudo -u forgerange venv/bin/python scripts/turn_off_phone_code.py tim
+```
+
 ### Players, teams and equipment
 
 0. **Classes, New class**: a name and start and end dates (Period 3, Networking 1). You become its instructor.
