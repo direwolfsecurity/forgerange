@@ -19,10 +19,11 @@ import json
 import re
 import secrets
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import Any, Optional, Protocol
 from urllib.parse import quote
 
-from app.services.lockdown import target
+from app.services.lockdown import setup, target
+from app.services.lockdown.backups import TeamBackups
 from app.services.lockdown.inspect import STAFF_ADMINS, Inspector, names
 
 # No look-alikes (0 O 1 l I): people type these from paper.
@@ -42,7 +43,7 @@ class WriteApi(Protocol):
 @dataclass
 class Step:
     text: str
-    method: str                      # post | put | consoles (close the consoles of data["users"])
+    method: str                      # post | put | consoles (close the consoles of data["users"]) | backups
     path: str = ""
     data: dict = field(default_factory=dict)
     password_for: str = ""           # a new account: it gets a password made at run time
@@ -77,8 +78,9 @@ def make_password(length: int = 12) -> str:
 
 # ------------------------------------------------------------------ the plan
 
-def make_plan(seen: Inspector) -> Plan:
-    """seen: an Inspector that has run."""
+def make_plan(seen: Inspector, *, setting_up: bool = False) -> Plan:
+    """seen: an Inspector that has run. setting_up: "Add server" sets ForgeRange's
+    own role just before this plan runs, so it isn't in the list."""
     report = seen.report
     plan = Plan(by_hand=[f.text for f in report.findings if f.level == "fix" and f.by_hand])
     unread = [f.text for f in report.findings if f.level == "unknown"]
@@ -88,13 +90,29 @@ def make_plan(seen: Inspector) -> Plan:
         plan.blocked = "This server is in a Proxmox cluster. Lockdown needs a standalone server."
     if plan.blocked:
         return plan
+    if seen.own_role_outdated and not setting_up:
+        plan.steps.append(Step("Let ForgeRange's own login take snapshots, for the start of an event", "put",
+                               f"access/roles/{setup.ROLE}", {"privs": ",".join(setup.PRIVS)}))
     _add_containers_for_rights(seen, plan)
     _add_accounts(seen, plan)
     _add_grants(seen, plan)
     _add_guests(seen, plan)
     _remove_rights(seen, plan)
     _turn_off_accounts(seen, plan)
+    # Last: when the backup server is off, the lockdown itself is done.
+    _add_backups(seen, plan)
     return plan
+
+
+def _add_backups(seen: Inspector, plan: Plan) -> None:
+    if seen.backups is None:
+        return
+    if not seen.backups.connected(seen.backup_storage):
+        plan.steps.append(Step("Connect this server to the backup server, in a section of its own", "backups"))
+    if seen.backup_job is None:
+        job = seen.backups.job
+        plan.steps.append(Step(f"Back up every VM and container each night at {job['schedule']}", "post",
+                               "cluster/backup", job))
 
 
 def _add_containers_for_rights(seen: Inspector, plan: Plan) -> None:
@@ -217,7 +235,7 @@ def _acl(verb: str, role: str, path: str, kind: str, who: str) -> Step:
 
 # ------------------------------------------------------------------ doing it
 
-def run_plan(api: WriteApi, plan: Plan, node: str) -> Result:
+def run_plan(api: WriteApi, plan: Plan, node: str, backups: Optional[TeamBackups] = None) -> Result:
     """Make the changes in order and stop at the first that fails. Passwords
     are in the result only: the caller shows them once and keeps nothing."""
     result = Result()
@@ -229,6 +247,8 @@ def run_plan(api: WriteApi, plan: Plan, node: str) -> Result:
         try:
             if step.method == "consoles":
                 _close_consoles(api, node, step.data["users"])
+            elif step.method == "backups":
+                backups.connect(api)
             else:
                 getattr(api, step.method)(step.path, data)
         except Exception as err:  # noqa: BLE001 - report it with what was already done

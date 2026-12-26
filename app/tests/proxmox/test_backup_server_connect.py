@@ -23,6 +23,8 @@ class FakePbs:
         self.tokens: dict[str, str] = {}
         self.acl: set[tuple] = set()
         self.made = 0
+        self.sections = [""]
+        self.teams_refused = False
         self.calls: list[tuple] = []
 
     def get(self, path, **params):
@@ -36,6 +38,12 @@ class FakePbs:
             return [{"tokenid": t} for t in self.tokens]
         if path == "access/acl":
             return [{"path": p, "roleid": r, "ugid": u} for p, r, u in self.acl]
+        if path.endswith("/namespace"):
+            return [{"ns": n} for n in self.sections]
+        if path == "config/prune":
+            return []
+        if path.startswith("config/datastore/"):
+            return {"gc-schedule": "daily"}
         if path == "nodes/localhost/disks/list":
             return [dict(d) for d in self.disks]
         raise AssertionError(f"unexpected GET {path}")
@@ -55,6 +63,13 @@ class FakePbs:
             value = f"pbs-secret-{self.made}"
             self.tokens["forgerange@pbs!practice"] = value
             return {"tokenid": "forgerange@pbs!practice", "value": value}
+        if path.endswith("/namespace"):
+            if self.teams_refused:
+                raise SetupError("Proxmox refused to change it: HTTP 403")
+            self.sections.append(data["name"])
+            return None
+        if path == "config/prune":
+            return None
         if path == "config/datastore":
             self.stores.append(data["name"])
             return "UPID:localhost:create-datastore"
@@ -69,6 +84,8 @@ class FakePbs:
 
     def put(self, path, data=None):
         self.calls.append(("PUT", path, data))
+        if path == "access/password":
+            return
         assert path == "access/acl"
         self.acl.add((data["path"], data["role"], data["auth-id"]))
 
@@ -223,3 +240,38 @@ def test_inspect_and_make_from_the_admin_page(client, db, pbs):
     assert r.status_code == 200, r.text
     assert r.json()["datastore"] == "labs" and any("made on disk sdb" in line for line in r.json()["lines"])
     assert ROOT_PASSWORD not in r.text
+
+
+def test_connecting_also_gets_it_ready_for_the_teams(client, db, pbs):
+    fake, _ = pbs
+    db.query(PracticeBackupServer).delete()
+    body = {"ip": "10.10.35.7", "password": ROOT_PASSWORD, "fingerprint": PBS_FP, "datastore": "labs"}
+    url = "/api/practice-servers/backup-server"
+
+    fake.teams_refused = True
+    out = client.post(f"{url}/connect", json=body).json()
+    assert out["configured"] and out["teams_ready"] is False          # the practice templates still work
+    assert any("Not ready for the teams' servers yet" in line for line in out["lines"])
+
+    fake.teams_refused = False
+    out = client.post(f"{url}/connect", json=body).json()
+    saved = db.query(PracticeBackupServer).one()
+    password = fernet_decrypt(saved.teams_secret_encrypted)
+    assert out["teams_ready"] is True and saved.teams_username == "forgerange-teams@pbs"
+    assert password not in str(out) and ("/datastore/labs/teams", "DatastoreAdmin", "forgerange-teams@pbs") in fake.acl
+
+    # Again: the login is kept, so the team servers don't have to be done again.
+    client.post(f"{url}/connect", json=body)
+    db.expire_all()
+    assert fernet_decrypt(db.query(PracticeBackupServer).one().teams_secret_encrypted) == password
+
+    # Another server, typed by hand: the login was not for that one.
+    out = client.put(url, json={"server": "10.10.35.9", "datastore": "labs", "username": "a@pbs!b",
+                                "fingerprint": PBS_FP}).json()
+    assert out["teams_ready"] is False
+
+
+def test_the_saved_token_goes_in_the_header_proxmox_backup_server_reads():
+    from app.services.practice.server_setup import PbsTokenApi
+    api = PbsTokenApi("https://10.10.35.7:8007/api2/json", PBS_FP, "forgerange@pbs!practice", "s3")
+    assert api.session.headers["Authorization"] == "PBSAPIToken=forgerange@pbs!practice:s3"

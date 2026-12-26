@@ -144,9 +144,11 @@ def test_what_is_saved(client, db, new, team):
     assert new.tokens == [setup.TOKEN] and asset_at(db).id == asset.id
 
 
-def test_its_own_login_can_read_all_the_check_needs_and_change_nothing():
+def test_its_own_login_can_read_all_the_check_needs_and_only_take_snapshots():
     needed = {p for privs in NEEDS.values() for p in privs}
-    assert needed <= set(setup.PRIVS) and all(p.endswith(".Audit") for p in setup.PRIVS)
+    assert needed <= set(setup.PRIVS)
+    # Snapshots: an event takes them when it starts (team_snapshots.py).
+    assert [p for p in setup.PRIVS if not p.endswith(".Audit")] == ["VM.Snapshot"]
 
 
 def test_an_old_saved_root_password_is_replaced(client, db, new):

@@ -18,7 +18,9 @@ rotation"). Run by the operator, on the Range Manager host, from `/opt/forgerang
   signing keys (`proxmox_signins.signing_key_encrypted`) use the same key: before
   you drop the old one, turn one login on again for each team server
   (Admin → Proxmox → Team servers), which makes a new signing key. Phone codes
-  (`user_phone_codes.secret_encrypted`) too: turn them off and on again. The LRS client
+  (`user_phone_codes.secret_encrypted`) too: turn them off and on again. The
+  backup server's two secrets (`practice_backup_servers.secret_encrypted`, `teams_secret_encrypted`) too:
+  forget it and connect it again. The LRS client
   secret (`public.lrs_connections.client_secret`) is plaintext today; that is a
   separate backlog item.
 

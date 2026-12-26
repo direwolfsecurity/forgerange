@@ -193,7 +193,7 @@ export function PracticeSetupDialog({
             {!backupConfigured && (
               <p className="text-xs text-muted-foreground">
                 No backup server is set, so the lab templates can&apos;t be copied here. Set one under
-                &quot;Practice templates backup server&quot; first, or build them on this server with
+                &quot;Backup server&quot; first, or build them on this server with
                 build-templates.sh.
               </p>
             )}

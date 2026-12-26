@@ -28,7 +28,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.policies import assert_platform_admin
-from app.core.security import get_current_user
+from app.core.security import fernet_decrypt, get_current_user
 from app.db import get_db
 from app.models import ProxmoxNode, Team, TeamMember, User
 from app.models.admin_event import AdminEvent
@@ -36,14 +36,15 @@ from app.models.enums import RoleType
 from app.models.proxmox_signin import ProxmoxSignin
 from app.models.range_asset import RangeAsset
 from app.models.team_asset import TeamAsset
-from app.routes.practice_servers import PROXMOX_PORT, api_url_for
+from app.routes.practice_servers import PROXMOX_PORT, TEAMS_READY, api_url_for, backup_server
 from app.services import proxmox_signin
 from app.services.infra.core_build import SshShell
+from app.services.lockdown.backups import TeamBackups
 from app.services.lockdown.apply import Plan, make_plan, may_run, run_plan
 from app.services.lockdown.inspect import CannotSee, Report, inspect_server
 from app.services.lockdown.setup import trust_range
 from app.services.operations.admin_log import log_admin
-from app.services.practice.server_setup import ProxmoxRootApi, SetupError
+from app.services.practice.server_setup import PbsRootApi, ProxmoxRootApi, SetupError
 from app.services.team_snapshots import _host as host_of
 from runtime.proxmox_client import ProxmoxAPIError, ProxmoxAuthFailed
 from runtime.proxmox_tls import fetch_fingerprint, normalize_fingerprint
@@ -77,6 +78,12 @@ def typed_api(host: str, fingerprint: str, username: str, password: str) -> Read
 def typed_write_api(host: str, fingerprint: str, username: str, password: str) -> ProxmoxRootApi:
     """Seam for tests: the same login, allowed to change the server (lockdown only)."""
     return ProxmoxRootApi(api_url_for(host), fingerprint, username, password)
+
+
+def teams_backup_api(saved) -> PbsRootApi:
+    """Seam for tests: the backup server, as the login that manages the teams' sections."""
+    return PbsRootApi(api_url_for(saved.server, saved.port), saved.fingerprint, saved.teams_username,
+                      fernet_decrypt(saved.teams_secret_encrypted))
 
 
 def trust_over_ssh(host: str, password: str, ssh_fingerprint: str) -> None:
@@ -118,13 +125,15 @@ def _last_done(db: Session, kind: str) -> dict[str, datetime]:
 
 
 def _next_step(*, locked_at: Optional[datetime], one_login: bool, one_login_at: Optional[datetime],
-               has_team: bool) -> str:
+               has_team: bool, backups_ready_at: Optional[datetime] = None) -> str:
     """What the page's button for this server does next. The students' accounts
     depend on one login, so changing that after lockdown means locking down again."""
     if locked_at is None:
         return "set_up"
     if one_login_at is not None and one_login_at > locked_at:
         return "lock_again"
+    if backups_ready_at is not None and backups_ready_at > locked_at:
+        return "back_up"             # locked before the backup server was ready for it
     if not has_team:
         return "team"
     return "ready" if one_login else "one_login"
@@ -135,6 +144,9 @@ def list_team_servers(db: Session = Depends(get_db)):
     rows = _team_servers(db).order_by(RangeAsset.name).all()
     one_login = {asset_id for (asset_id,) in db.query(ProxmoxSignin.asset_id)}
     locked_at, changed_at = _last_done(db, "server.lockdown"), _last_done(db, "server.one_login")
+    saved = backup_server(db)
+    backups_ready_at = (_last_done(db, TEAMS_READY).get(saved.server)
+                        if saved is not None and saved.teams_secret_encrypted else None)
     out = []
     for asset, team in rows:
         node = _saved_node(db, asset)
@@ -142,8 +154,20 @@ def list_team_servers(db: Session = Depends(get_db)):
                     "team_name": team.name if team else None, "saved_login": node.username if node else None,
                     "one_login": asset.id in one_login,
                     "next": _next_step(locked_at=locked_at.get(asset.name), one_login=asset.id in one_login,
-                                       one_login_at=changed_at.get(asset.name), has_team=team is not None)})
+                                       one_login_at=changed_at.get(asset.name), has_team=team is not None,
+                                       backups_ready_at=backups_ready_at)})
     return out
+
+
+def backups_for(db: Session, host: str, asset: Optional[RangeAsset] = None) -> Optional[TeamBackups]:
+    """The backup server for the team server at this address, or None when ForgeRange
+    can't connect one to it. Without the asset it is only good for making a plan."""
+    saved = backup_server(db)
+    if saved is None or not saved.teams_secret_encrypted:
+        return None
+    return TeamBackups(server=saved.server, port=saved.port, datastore=saved.datastore,
+                       fingerprint=saved.fingerprint, address=host, name=asset.name if asset else "",
+                       key=str(asset.id)[:8] if asset else "", open=lambda: teams_backup_api(saved))
 
 
 # -- the check ----------------------------------------------------------------
@@ -221,7 +245,7 @@ def check_team_server(asset_id: UUID, body: CheckIn, db: Session = Depends(get_d
         else:
             api = saved_api(node.id)
         seen = inspect_server(api, team_users=_players(db, team), own_logins=[node.username] if node else [],
-                              login=login)
+                              login=login, backups=backups_for(db, host, asset))
     except (CannotSee, ProxmoxAuthFailed) as e:
         reason = str(e) if isinstance(e, CannotSee) else "Proxmox refused the saved login."
         log(False, f"Permissions check as {login}: {reason}")
@@ -255,6 +279,7 @@ def lock_team_server(asset_id: UUID, body: LockIn, response: Response, db: Sessi
         raise HTTPException(status_code=409, detail="Another lockdown of this server is still running.")
     node = _saved_node(db, asset)
     own = [node.username] if node else []
+    backups = backups_for(db, host, asset)
     players = _players(db, team)
 
     def log(ok: bool, detail: str) -> None:
@@ -264,7 +289,8 @@ def lock_team_server(asset_id: UUID, body: LockIn, response: Response, db: Sessi
 
     try:
         api = typed_write_api(host, _same_certificate(host, body.fingerprint), body.username, body.password)
-        seen = inspect_server(ReadOnly(api.get), team_users=players, own_logins=own, login=body.username)
+        seen = inspect_server(ReadOnly(api.get), team_users=players, own_logins=own, login=body.username,
+                              backups=backups)
     except (CannotSee, SetupError) as e:
         log(False, f"Lockdown as {body.username}, nothing changed: {e}")
         raise HTTPException(status_code=422, detail=str(e)[:300])
@@ -277,13 +303,13 @@ def lock_team_server(asset_id: UUID, body: LockIn, response: Response, db: Sessi
         raise HTTPException(status_code=409, detail="The server or the team changed since you saw the list. "
                                                     "Nothing was changed. Check permissions again.")
 
-    result = run_plan(api, plan, seen.report.node)
+    result = run_plan(api, plan, seen.report.node, backups)
     log(not result.failed, f"Lockdown as {body.username}: {len(result.done)} of {len(plan.steps)} changes made"
                            + (f". Stopped at: {result.failed}" if result.failed else ""))
     after = None
     try:
         after = _report_out(inspect_server(ReadOnly(api.get), team_users=players, own_logins=own,
-                                           login=body.username).report)
+                                           login=body.username, backups=backups).report)
     except Exception:  # noqa: BLE001 - the passwords below must still reach the admin
         pass
     response.headers["Cache-Control"] = "no-store"

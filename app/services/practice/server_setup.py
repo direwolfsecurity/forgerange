@@ -413,9 +413,24 @@ class PbsRootApi(ProxmoxRootApi):
     COOKIE = "PBSAuthCookie"
 
 
+class PbsTokenApi(ProxmoxRootApi):
+    """The same API with the token ForgeRange saved, for reading."""
+
+    def __init__(self, api_url: str, fingerprint: str, token_id: str, secret: str, *, timeout_s: int = 10):
+        import requests
+
+        from runtime.proxmox_tls import PinnedAdapter, normalize_fingerprint
+
+        self.base = api_url.rstrip("/")
+        self.timeout_s = timeout_s
+        self.session = requests.Session()
+        self.session.mount("https://", PinnedAdapter(normalize_fingerprint(fingerprint)))
+        self.session.headers["Authorization"] = f"PBSAPIToken={token_id}:{secret}"
+
+
 # -- The backup server, connected with the root password typed once --------------
 #
-# Admin -> Proxmox -> Practice templates backup server -> Connect: like a
+# Admin -> Proxmox -> Backup server -> Connect: like a
 # practice server, the root password is used once over the PBS API and dropped.
 # On the backup server this makes the user forgerange@pbs, lets its API token
 # back up and read the chosen datastore, and makes the token; ForgeRange keeps
