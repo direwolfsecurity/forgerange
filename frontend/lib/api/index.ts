@@ -23,6 +23,7 @@ import { economyApi } from "./economy";
 import { greyctlApi } from "./greyctl";
 import { practiceServersApi } from "./practiceServers";
 import { teamProxmoxApi } from "./teamProxmox";
+import { gettingStartedApi } from "./gettingStarted";
 import { coreBuildsApi } from "./coreBuilds";
 import { operationsApi } from "./operations";
 import { targetInstancesApi } from "./targetInstances";
@@ -71,6 +72,7 @@ export const api = {
   ...pathsApi,
   ...practiceServersApi,
   ...teamProxmoxApi,
+  ...gettingStartedApi,
   ...coreBuildsApi,
   ...operationsApi,
   ...targetInstancesApi,

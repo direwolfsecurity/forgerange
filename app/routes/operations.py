@@ -352,7 +352,8 @@ def _session_lines(db: Session, since: datetime) -> list[dict]:
 ADMIN_WORDS = {
     "lab.stop": "Stopped a lab", "lab.extend": "Gave a lab more time", "lab.console": "Opened a lab's Kali screen",
     "server.add": "Added a server", "server.edit": "Changed a server", "server.remove": "Removed a server",
-    "server.setup": "Set up a server", "server.stop_labs": "Stopped all labs on a server",
+    "server.setup": "Set up a server",
+    "server.downloads": "Started downloads on a server", "server.stop_labs": "Stopped all labs on a server",
     "backup.connect": "Connected the backup server", "backup.forget": "Forgot the backup server",
 }
 

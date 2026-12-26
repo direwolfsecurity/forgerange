@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict
+from datetime import datetime
 from typing import Optional
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -30,6 +31,7 @@ from app.core.policies import assert_platform_admin
 from app.core.security import get_current_user
 from app.db import get_db
 from app.models import ProxmoxNode, Team, TeamMember, User
+from app.models.admin_event import AdminEvent
 from app.models.enums import RoleType
 from app.models.proxmox_signin import ProxmoxSignin
 from app.models.range_asset import RangeAsset
@@ -109,16 +111,38 @@ def _saved_node(db: Session, asset: RangeAsset) -> Optional[ProxmoxNode]:
     return next((n for n in db.query(ProxmoxNode).all() if host_of(n.ip_address) == address), None)
 
 
+def _last_done(db: Session, kind: str) -> dict[str, datetime]:
+    """Server name -> when this last worked, from the admin log."""
+    return dict(db.query(AdminEvent.server, func.max(AdminEvent.at))
+                .filter(AdminEvent.kind == kind, AdminEvent.ok.is_(True)).group_by(AdminEvent.server).all())
+
+
+def _next_step(*, locked_at: Optional[datetime], one_login: bool, one_login_at: Optional[datetime],
+               has_team: bool) -> str:
+    """What the page's button for this server does next. The students' accounts
+    depend on one login, so changing that after lockdown means locking down again."""
+    if locked_at is None:
+        return "set_up"
+    if one_login_at is not None and one_login_at > locked_at:
+        return "lock_again"
+    if not has_team:
+        return "team"
+    return "ready" if one_login else "one_login"
+
+
 @router.get("/servers", dependencies=[Depends(_platform_admin)])
 def list_team_servers(db: Session = Depends(get_db)):
     rows = _team_servers(db).order_by(RangeAsset.name).all()
     one_login = {asset_id for (asset_id,) in db.query(ProxmoxSignin.asset_id)}
+    locked_at, changed_at = _last_done(db, "server.lockdown"), _last_done(db, "server.one_login")
     out = []
     for asset, team in rows:
         node = _saved_node(db, asset)
         out.append({"asset_id": str(asset.id), "name": asset.name, "address": host_of(asset.mgmt_address),
                     "team_name": team.name if team else None, "saved_login": node.username if node else None,
-                    "one_login": asset.id in one_login})
+                    "one_login": asset.id in one_login,
+                    "next": _next_step(locked_at=locked_at.get(asset.name), one_login=asset.id in one_login,
+                                       one_login_at=changed_at.get(asset.name), has_team=team is not None)})
     return out
 
 

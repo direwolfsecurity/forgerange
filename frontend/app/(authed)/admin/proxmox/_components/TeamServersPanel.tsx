@@ -4,6 +4,7 @@
 // reads one and shows how it differs from lockdown. It changes nothing.
 // "One login" lets the team's students sign in to it through ForgeRange.
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { ClipboardCheck, KeyRound } from "lucide-react";
 
@@ -12,6 +13,14 @@ import { api } from "@/lib/api";
 import type { TeamServer } from "@/lib/api/teamProxmox";
 import { OneLoginDialog } from "./OneLoginDialog";
 import { PermissionsCheckDialog } from "./PermissionsCheckDialog";
+
+const STATE: Record<TeamServer["next"], string> = {
+  set_up: "Not locked down yet",
+  lock_again: "One login changed: lock down again",
+  team: "Locked down, no team",
+  one_login: "Locked down",
+  ready: "Ready",
+};
 
 export function TeamServersPanel({ refresh, onSetUp }: { refresh: number; onSetUp: (server: TeamServer) => void }) {
   const [servers, setServers] = useState<TeamServer[] | null>(null);
@@ -44,32 +53,52 @@ export function TeamServersPanel({ refresh, onSetUp }: { refresh: number; onSetU
           <thead className="bg-muted/40">
             <tr>
               <th className="px-3 py-2 text-left">Server</th>
-              <th className="px-3 py-2 text-left">Address</th>
               <th className="px-3 py-2 text-left">Team</th>
-              <th className="px-3 py-2 text-left">Saved login</th>
-              <th className="px-3 py-2 text-left">One login</th>
+              <th className="px-3 py-2 text-left">State</th>
               <th className="px-3 py-2" />
             </tr>
           </thead>
           <tbody>
             {servers?.map((s) => (
               <tr key={s.asset_id} className="border-t">
-                <td className="px-3 py-2">{s.name}</td>
-                <td className="px-3 py-2 text-muted-foreground">{s.address ?? "none in the inventory"}</td>
+                <td className="px-3 py-2 whitespace-nowrap">
+                  {s.name}
+                  <div className="text-xs text-muted-foreground">{s.address ?? "no address in the inventory"}</div>
+                </td>
                 <td className="px-3 py-2">{s.team_name ?? <span className="text-muted-foreground">no team</span>}</td>
-                <td className="px-3 py-2 text-muted-foreground">{s.saved_login ?? "none, asks for root"}</td>
-                <td className="px-3 py-2 text-muted-foreground">{s.one_login ? "on" : "off"}</td>
+                <td className="px-3 py-2">
+                  {STATE[s.next]}
+                  <div className="text-xs text-muted-foreground">
+                    One login {s.one_login ? "on" : "off"}
+                    {!s.saved_login && ", no saved login"}
+                  </div>
+                </td>
                 <td className="px-3 py-2 text-right whitespace-nowrap space-x-2">
-                  {!s.saved_login && (
+                  {s.next === "set_up" && (
                     <Button size="sm" disabled={!s.address} onClick={() => onSetUp(s)}>
                       Set up…
                     </Button>
                   )}
-                  <Button size="sm" variant="outline" disabled={!s.address} onClick={() => setSignin(s)}>
+                  {s.next === "team" && (
+                    <Button size="sm" asChild>
+                      <Link href="/admin/teams">Give it to a team</Link>
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    variant={s.next === "one_login" ? "default" : "outline"}
+                    disabled={!s.address}
+                    onClick={() => setSignin(s)}
+                  >
                     <KeyRound className="w-4 h-4 mr-1" />
                     One login…
                   </Button>
-                  <Button size="sm" variant="outline" disabled={!s.address} onClick={() => setChecking(s)}>
+                  <Button
+                    size="sm"
+                    variant={s.next === "lock_again" ? "default" : "outline"}
+                    disabled={!s.address}
+                    onClick={() => setChecking(s)}
+                  >
                     <ClipboardCheck className="w-4 h-4 mr-1" />
                     Check permissions
                   </Button>
@@ -78,7 +107,7 @@ export function TeamServersPanel({ refresh, onSetUp }: { refresh: number; onSetU
             ))}
             {(!servers || servers.length === 0) && !error && (
               <tr>
-                <td colSpan={6} className="px-3 py-4 text-center text-muted-foreground">
+                <td colSpan={4} className="px-3 py-4 text-center text-muted-foreground">
                   {servers ? "No team servers yet. Add server, at the top, sets one up." : "Loading…"}
                 </td>
               </tr>
@@ -86,7 +115,7 @@ export function TeamServersPanel({ refresh, onSetUp }: { refresh: number; onSetU
           </tbody>
         </table>
       </div>
-      {checking && <PermissionsCheckDialog server={checking} onClose={() => setChecking(null)} />}
+      {checking && <PermissionsCheckDialog server={checking} onClose={() => { setChecking(null); load(); }} />}
       {signin && (
         <OneLoginDialog
           server={signin}
