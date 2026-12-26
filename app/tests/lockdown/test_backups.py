@@ -129,6 +129,40 @@ def test_lockdown_connects_the_server_and_a_second_run_changes_nothing(pbs):
     assert seen.report.locked and make_plan(seen).steps == []
 
 
+class SlowRights(ChangingServer):
+    """Its backup server doesn't know the new token's rights for the first few tries."""
+
+    def __init__(self, refusals, message="create storage failed: range-backups: Cannot find datastore 'store1', "
+                                         "check permissions and existence!"):
+        super().__init__()
+        self.refusals, self.message = refusals, message
+
+    def post(self, path, data=None):
+        if path == "storage" and self.refusals:
+            self.refusals -= 1
+            raise SetupError(f"Proxmox refused to change storage: HTTP 500 {self.message}")
+        return super().post(path, data)
+
+
+def test_lockdown_waits_until_the_backup_server_knows_the_new_token(pbs):
+    server, mine, waits = SlowRights(3), backups_of(pbs), []
+    mine.pause = waits.append
+    assert lock(server, mine).failed == ""
+    assert see(server, mine).report.locked
+    # Longer than the 5 seconds the backup server remembers old rights for.
+    assert len(waits) == 3 and (backups.RIGHTS_TRIES - 1) * backups.RIGHTS_WAIT_S > 5
+
+
+@pytest.mark.parametrize("message, tries", [("Cannot find datastore 'store1'", backups.RIGHTS_TRIES),
+                                            ("no route to host", 1)])
+def test_a_backup_server_that_keeps_refusing_is_reported(pbs, message, tries):
+    server, mine, waits = SlowRights(99, message), backups_of(pbs), []
+    mine.pause = waits.append
+    result = lock(server, mine)
+    assert result.failed and message in str(result)
+    assert 99 - server.refusals == tries and len(waits) == tries - 1
+
+
 def test_each_server_can_only_use_its_own_section(pbs):
     lock(ChangingServer(), backups_of(pbs))
     lock(ChangingServer(), backups_of(pbs, name="pve-b", key="ffffffff"))
