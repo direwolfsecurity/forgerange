@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import re
 import secrets
+import time
 import zlib
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
@@ -33,6 +34,11 @@ KEEP = {"keep-daily": 7, "keep-weekly": 4, "keep-monthly": 12}
 # On a team's server.
 STORAGE = "range-backups"
 JOB = "range-nightly"
+
+# The backup server remembers who may do what for up to 5 seconds. Until then a
+# new token can't see the datastore, and Proxmox refuses to add the storage.
+RIGHTS_TRIES = 6
+RIGHTS_WAIT_S = 2.0
 
 
 def prepare_backup_server(api, datastore: str, *, keep_login: bool) -> tuple[Optional[str], list[str]]:
@@ -88,6 +94,7 @@ class TeamBackups:
     name: str                        # as people know it. Only used to name a new section
     key: str                         # stays the same when the server is renamed
     open: Callable[[], Any]          # log in to the backup server as USER
+    pause: Callable[[float], None] = time.sleep
 
     def connected(self, storage: Optional[dict]) -> bool:
         """Is this storage (as Proxmox lists it) the one this server should have?"""
@@ -146,10 +153,22 @@ class TeamBackups:
             if have:
                 # Proxmox can't change these two on a storage. Only the entry goes, no backups.
                 proxmox.delete(f"storage/{STORAGE}")
-            proxmox.post("storage", {"storage": STORAGE, "type": "pbs", "server": self.server,
-                                     "datastore": self.datastore, **settings})
+            self._add_storage(proxmox, {"storage": STORAGE, "type": "pbs", "server": self.server,
+                                        "datastore": self.datastore, **settings})
         except SetupError as err:
             raise SetupError(str(err).replace(secret, "(secret)"))
+
+    def _add_storage(self, proxmox, storage: dict) -> None:
+        """Proxmox tries the token before it saves the storage, so wait until
+        the backup server has noticed the token's rights."""
+        for left in reversed(range(RIGHTS_TRIES)):
+            try:
+                proxmox.post("storage", storage)
+                return
+            except SetupError as err:
+                if not left or "Cannot find datastore" not in str(err):
+                    raise
+            self.pause(RIGHTS_WAIT_S)
 
 
 # ------------------------------------------------------------------ what the page shows
