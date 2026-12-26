@@ -88,17 +88,19 @@ def by_client(db: Session, client_id: str) -> Optional[ProxmoxSignin]:
     return db.query(ProxmoxSignin).filter(ProxmoxSignin.client_id == client_id).first()
 
 
-def realm_options(row: ProxmoxSignin, secret: str, version: str) -> dict[str, Any]:
+def realm_options(row: ProxmoxSignin, secret: str, version: str, *, default: bool = True) -> dict[str, Any]:
     """What Proxmox is told. A new student's account is made at their first
     sign-in, but it can do nothing until lockdown has made the students' group.
-    An older Proxmox can't put it in a group, so there lockdown makes accounts."""
+    An older Proxmox can't put it in a group, so there lockdown makes accounts.
+    default: the realm its own login page starts on."""
     accounts = SELF_MADE_ACCOUNTS if takes_self_made(version) else {"autocreate": 0}
     return {"issuer-url": row.issuer, "client-id": row.client_id, "client-key": secret, "scopes": "profile",
-            "query-userinfo": 0, "default": 1, "comment": "ForgeRange (one login)", **accounts}
+            "query-userinfo": 0, "default": int(default), "comment": "ForgeRange (one login)", **accounts}
 
 
-def write_realm(api, row: ProxmoxSignin, secret: str) -> None:
-    options = realm_options(row, secret, str((api.get("version") or {}).get("version") or ""))
+def write_realm(api, row: ProxmoxSignin, secret: str, *, default: bool = True) -> None:
+    options = realm_options(row, secret, str((api.get("version") or {}).get("version") or ""),
+                            default=default)
     if any(d.get("realm") == SIGNIN_REALM for d in api.get("access/domains") or []):
         api.put(f"access/domains/{SIGNIN_REALM}", options)
     else:
@@ -122,6 +124,31 @@ def test_realm(api, row: ProxmoxSignin) -> None:
 
 def is_our_address(row: ProxmoxSignin, url: Any) -> bool:
     return str(url or "").startswith(f"{row.issuer}/authorize?")
+
+
+def turn_on_and_test(db: Session, api, row: ProxmoxSignin, secret: str, *, write=write_realm, remove=remove_realm,
+                     repair=None) -> str:
+    """Set the server up and have it try. When that fails it is taken off again, and
+    the reason is returned ("" when it works). repair: called once between two tries,
+    most often to make the server trust the range's certificate."""
+    try:
+        write(api, row, secret)
+        try:
+            test_realm(api, row)
+        except Exception:  # noqa: BLE001
+            if repair is None:
+                raise
+            repair()
+            test_realm(api, row)
+        return ""
+    except Exception as e:  # noqa: BLE001 - any failure means off, with the reason
+        error = str(e).replace(secret, "(secret)")[:300]
+        try:
+            remove(api)
+        except Exception:  # noqa: BLE001
+            error += f" The realm {SIGNIN_REALM} could not be removed: do it on the server's own Realms page."
+        db.delete(row)
+        return error
 
 
 # ------------------------------------------------------------------ signing a student in
@@ -212,9 +239,24 @@ def use_code(db: Session, row: ProxmoxSignin, *, code: str, verifier: str) -> Op
               "groups": [group]}
     note = jwt.encode(claims, fernet_decrypt(row.signing_key_encrypted), algorithm="RS256",
                       headers={"kid": row.client_id})
-    # Proxmox wants an access token too, but nothing here accepts one.
-    return {"access_token": secrets.token_urlsafe(16), "token_type": "Bearer", "expires_in": TOKEN_SECONDS,
-            "id_token": note}
+    # The backup server asks once more who this is, with this second note. It
+    # opens nothing else: it is made out to that one page.
+    ask = jwt.encode({**claims, "aud": _userinfo(row)}, fernet_decrypt(row.signing_key_encrypted), algorithm="RS256",
+                     headers={"kid": row.client_id})
+    return {"access_token": ask, "token_type": "Bearer", "expires_in": TOKEN_SECONDS, "id_token": note}
+
+
+def _userinfo(row: ProxmoxSignin) -> str:
+    return f"{row.issuer}/userinfo"
+
+
+def who_is(row: ProxmoxSignin, note: str) -> Optional[dict]:
+    """The person an access token was made for, or None."""
+    try:
+        claims = jwt.decode(note, public_keys(row), algorithms=["RS256"], audience=_userinfo(row), issuer=row.issuer)
+    except JWTError:
+        return None
+    return {"sub": claims["sub"], "preferred_username": claims["preferred_username"]}
 
 
 # ------------------------------------------------------------------ what Proxmox reads
@@ -224,6 +266,7 @@ def discovery(row: ProxmoxSignin) -> dict:
         "issuer": row.issuer,
         "authorization_endpoint": f"{row.issuer}/authorize",
         "token_endpoint": f"{row.issuer}/token",
+        "userinfo_endpoint": _userinfo(row),
         "jwks_uri": f"{row.issuer}/keys",
         "response_types_supported": ["code"],
         "grant_types_supported": ["authorization_code"],

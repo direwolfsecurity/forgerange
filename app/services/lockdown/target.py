@@ -70,6 +70,15 @@ def grants(storage: str = STORAGE) -> dict[str, str]:
     }
 
 
+# On servers with no students (practice, grey, red): the same reach for staff.
+STAFF_SERVER_GRANTS = {
+    "/": "PVEAuditor",
+    "/vms": "PVEVMAdmin",
+    "/storage": "PVEDatastoreUser",
+    SDN_ROOT: "PVESDNUser",
+}
+
+
 def staff_grants(storage: str = STORAGE, backups: str = "") -> dict[str, str]:
     """What the instructors group is given: path -> role. Roles that come with
     Proxmox. They reach every VM and container, and only read the rest: none of

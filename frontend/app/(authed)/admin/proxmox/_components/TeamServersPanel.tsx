@@ -131,6 +131,10 @@ export function TeamServersPanel({ refresh, onSetUp }: { refresh: number; onSetU
       {signin && (
         <OneLoginDialog
           server={signin}
+          turn={{
+            on: (body) => api.turnOnOneLogin(signin.asset_id, body),
+            off: (body) => api.turnOffOneLogin(signin.asset_id, body),
+          }}
           onClose={(changed) => {
             setSignin(null);
             if (changed) load();

@@ -93,10 +93,11 @@ class InstructorIn(BaseModel):
 
 def groups_there(address: str, db: Session) -> Optional[set[str]]:
     """Seam for tests: the server's groups, read with the login ForgeRange saved
-    for it. None when that isn't possible: then Proxmox itself will tell."""
+    for it. None when that isn't possible: then Proxmox itself will tell. Only a team
+    server's login may read them all: elsewhere Proxmox would answer with an empty list."""
     from runtime.proxmox_client import ProxmoxClient
     node = next((n for n in db.query(ProxmoxNode).all() if host_of(n.ip_address) == address), None)
-    if node is None:
+    if node is None or node.role != "blue":
         return None
     try:
         return {str(g["groupid"]) for g in ProxmoxClient(str(node.id)).api_get("access/groups") or []}
@@ -215,3 +216,13 @@ async def token(request: Request, row: ProxmoxSignin = Depends(_row), db: Sessio
     if answer is None:
         return JSONResponse({"error": "invalid_grant"}, status_code=400, headers=headers)
     return JSONResponse(answer, headers=headers)
+
+
+@router.get("/{client_id}/userinfo")
+def userinfo(request: Request, row: ProxmoxSignin = Depends(_row)):
+    """The backup server asks this right after the token. Proxmox itself is told not to."""
+    kind, _, note = request.headers.get("authorization", "").partition(" ")
+    person = svc.who_is(row, note) if kind.lower() == "bearer" else None
+    if person is None:
+        return JSONResponse({"error": "invalid_token"}, status_code=401, headers={"WWW-Authenticate": "Bearer"})
+    return JSONResponse(person, headers={"Cache-Control": "no-store"})

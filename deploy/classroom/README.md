@@ -280,6 +280,12 @@ that was off catches up when it is on again. Each server has a section of its ow
 the others'. Students don't see the backups. To restore one, open the server as instructor, pick the storage
 `range-backups`, the backup, then **Restore**. The backup server keeps 7 daily, 4 weekly and 12 monthly backups.
 
+**One login for the range's own servers.** Under **Admin → Proxmox → Range servers**, press **One login…** once for
+each practice, grey and red server and for the backup server, and type its root password (used once, never saved).
+After that a platform admin presses **Open as instructor** and types their ForgeRange password. On a Proxmox server
+they can work on every VM and container; on the backup server they can look and download. Accounts, storage, the
+network and deleting backups stay with root.
+
 To add a practice server (a freshly installed, standalone Proxmox VE 8 or 9):
 
 1. Once: **Admin → Proxmox → Backup server → Connect**: its address, check the certificate, then its root

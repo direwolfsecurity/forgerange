@@ -16,6 +16,7 @@ import type { BackupServerInfo } from "@/lib/api/practiceServers";
 import { PracticeSetupDialog } from "./_components/PracticeSetupDialog";
 import { BackupServerPanel } from "./_components/BackupServerPanel";
 import { LabTemplatesPanel } from "./_components/LabTemplatesPanel";
+import { StaffServersPanel } from "./_components/StaffServersPanel";
 import { TeamServersPanel } from "./_components/TeamServersPanel";
 import { GreyCoreBuildPanel } from "./_components/GreyCoreBuildPanel";
 import { AddServerDialog } from "./_components/AddServerDialog";
@@ -369,6 +370,9 @@ export default function ProxmoxNodesPage() {
 
       <h2 className="text-xl font-semibold pt-4">Team servers</h2>
       <TeamServersPanel refresh={teamRefresh} onSetUp={setAdding} />
+
+      <h2 className="text-xl font-semibold pt-4">Range servers</h2>
+      <StaffServersPanel nodes={nodes} backup={backup} />
 
       <h2 id="grey-core" className="text-xl font-semibold pt-4">Grey core</h2>
       <GreyCoreBuildPanel />
