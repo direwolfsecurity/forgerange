@@ -276,6 +276,30 @@ def test_a_real_build_records_its_boxes(db, _no_real_sends):
     assert "core-build" in _no_real_sends
 
 
+def test_a_test_grey_leaves_the_live_greys_rows_alone(db):
+    boxes = [{"name": "resolver", "ctid": "105", "ip": "192.0.2.160", "net": "grey"}]
+    lines = []
+    for n, (host, standalone, checks) in enumerate([("192.0.2.7", False, 0), ("192.0.2.8", True, 3),
+                                                    ("192.0.2.8", True, 0)]):
+        job = core_build_routes.BuildJob(id=f"t{n}", ip=host, go=True, follow_only=False, standalone=standalone)
+        job.state, job.progress.checks_failed, job.progress.assets = "done", checks, boxes
+        core_build_routes._record_assets(job, lambda: contextlib.nullcontext(db))
+        lines += job.progress.lines
+    live = db.query(RangeAsset).filter(RangeAsset.mgmt_address == "192.0.2.160").one()
+    assert (live.added_ref, live.status) == ("192.0.2.7/105", "verified")
+    assert sum("another device has their addresses" in line for line in lines) == 2
+
+
+def test_a_first_grey_without_a_core_switch_is_recorded_and_updated(db):
+    for n, checks in enumerate([2, 0]):
+        job = core_build_routes.BuildJob(id=f"s{n}", ip="192.0.2.9", go=True, follow_only=False, standalone=True)
+        job.state, job.progress.checks_failed = "done", checks
+        job.progress.assets = [{"name": "checker", "ctid": "121", "ip": "192.0.2.170", "net": "white"}]
+        core_build_routes._record_assets(job, lambda: contextlib.nullcontext(db))
+    row = db.query(RangeAsset).filter(RangeAsset.added_ref == "192.0.2.9/121").one()
+    assert (row.role, row.status) == ("Service checker", "verified")
+
+
 def test_a_test_mode_build_records_nothing(db):
     job = core_build_routes.BuildJob(id="j2", ip="192.0.2.6", go=False, follow_only=False, standalone=False)
     job.state = "done"
