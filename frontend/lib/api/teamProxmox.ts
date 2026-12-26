@@ -139,7 +139,24 @@ export interface TeamServerDownloads {
   failed: string[];
 }
 
+/** One of the range's own servers: practice, grey, red, or the backup server ("backup"). */
+export interface StaffServer {
+  id: string;
+  asset_id: string | null;
+  name: string;
+  address: string | null;
+  port: number;
+  role: "practice" | "infrastructure" | "red" | "backup";
+  one_login: boolean;
+}
+
 export const teamProxmoxApi = {
+  listStaffServers: () => get<StaffServer[]>("/api/staff-servers"),
+  turnOnStaffLogin: (id: string, body: OneLoginBody) =>
+    post<OneLoginBody, OneLoginResult>(`/api/staff-servers/${id}/one-login`, body),
+  turnOffStaffLogin: (id: string, body: OneLoginBody) =>
+    post<OneLoginBody, OneLoginResult>(`/api/staff-servers/${id}/one-login/off`, body),
+
   /** Asks for your ForgeRange password again. The address signs you in, for two minutes. */
   openAsInstructor: (assetId: string, password: string, code: string) =>
     post<{ password: string; code: string }, { url: string }>(`/api/proxmox-signin/instructor/${assetId}`, {

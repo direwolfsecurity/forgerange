@@ -337,6 +337,13 @@ def _site(text: str) -> str:
     return text
 
 
+def _trust_command(site: str) -> str:
+    """What a person runs as root on a server that doesn't trust the range yet."""
+    file = "/usr/local/share/ca-certificates/range-root.crt"
+    return (f"curl -fsSo {file} http://{urlsplit(site).hostname}/trust/root_ca.crt && update-ca-certificates && "
+            f"openssl x509 -noout -fingerprint -sha256 -in {file}")
+
+
 def _staff_api(db: Session, asset: RangeAsset, team: Optional[Team], host: str, body: SigninIn):
     try:
         confirmed = _same_certificate(host, body.fingerprint)
@@ -359,31 +366,15 @@ def turn_on_one_login(asset_id: UUID, body: SigninIn, db: Session = Depends(get_
     row, secret = proxmox_signin.turn_on(db, asset_id=asset.id, site=site, fingerprint=confirmed,
                                          origin=api_url_for(host).removesuffix("/api2/json"))
     db.commit()                      # Proxmox reads it back during the test, in a request of its own
-    error = ""
-    try:
-        proxmox_signin.write_realm(api, row, secret)
-        try:
-            proxmox_signin.test_realm(api, row)
-        except Exception:  # noqa: BLE001 - most often the certificate: fix that and test again
-            if not body.ssh_fingerprint or body.username != "root@pam":
-                raise
+    repair = None
+    if body.ssh_fingerprint and body.username == "root@pam":
+        def repair():
             trust_over_ssh(host, body.password, body.ssh_fingerprint)
-            proxmox_signin.test_realm(api, row)
-    except Exception as e:  # noqa: BLE001 - any failure means off, with the reason
-        error = str(e).replace(secret, "(secret)")[:300]
-        try:
-            proxmox_signin.remove_realm(api)
-        except Exception:  # noqa: BLE001
-            error += " The realm forgerange could not be removed: do it under Datacenter > Permissions > Realms."
-        db.delete(row)
+    error = proxmox_signin.turn_on_and_test(db, api, row, secret, repair=repair)
     log_admin(db, actor_id=getattr(user, "id", None), kind="server.one_login", server=asset.name,
               target=team.name if team else None, ok=not error, detail=f"Turn on one login: {error or 'on'}")
     db.commit()
-    trust = f"http://{urlsplit(site).hostname}/trust/root_ca.crt"
-    file = "/usr/local/share/ca-certificates/range-root.crt"
-    return {"on": not error, "error": error,
-            "command": f"curl -fsSo {file} {trust} && update-ca-certificates && "
-                       f"openssl x509 -noout -fingerprint -sha256 -in {file}" if error else ""}
+    return {"on": not error, "error": error, "command": _trust_command(site) if error else ""}
 
 
 @router.post("/servers/{asset_id}/one-login/off")

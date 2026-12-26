@@ -1,6 +1,7 @@
 "use client";
 
-// A teacher opens a team's Proxmox server through ForgeRange. It asks for the
+// A teacher opens a team's Proxmox server, or an admin one of the range's own
+// servers, through ForgeRange. It asks for the
 // password again, so a browser that was left open is not enough.
 
 import { useState } from "react";
@@ -12,7 +13,17 @@ import { Label } from "@/components/ui/label";
 import { api } from "@/lib/api";
 import { needsPhoneCode, plainError } from "@/lib/api/auth";
 
-export function OpenAsInstructor({ assetId, name, onClose }: { assetId: string; name: string; onClose: () => void }) {
+export function OpenAsInstructor({
+  assetId,
+  name,
+  kind = "team",
+  onClose,
+}: {
+  assetId: string;
+  name: string;
+  kind?: "team" | "staff" | "backup";
+  onClose: () => void;
+}) {
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [askCode, setAskCode] = useState(false);
@@ -56,8 +67,10 @@ export function OpenAsInstructor({ assetId, name, onClose }: { assetId: string; 
         </DialogHeader>
         <form id="open-as-instructor" onSubmit={open} className="space-y-3 text-sm">
           <p>
-            You can open, start, stop and change every VM and container on it. Accounts, storage and the network stay
-            with root and instructor@pve. Each use is written in the log.
+            {kind === "backup"
+              ? "You can see everything on it and download backups. Deleting backups and changing settings stay with root."
+              : `You can open, start, stop and change every VM and container on it. Accounts, storage and the network stay with root${kind === "team" ? " and instructor@pve" : ""}.`}{" "}
+            Each use is written in the log.
           </p>
           <div className="space-y-1">
             <Label htmlFor="oi-password">Your ForgeRange password</Label>
@@ -82,10 +95,12 @@ export function OpenAsInstructor({ assetId, name, onClose }: { assetId: string; 
               />
             </div>
           )}
-          <p className="text-muted-foreground">
-            A VM you make is hidden from the students, unless you put it in the pool <strong>team</strong>. Put it in
-            the pool <strong>range</strong> and Lock down leaves it hidden too.
-          </p>
+          {kind === "team" && (
+            <p className="text-muted-foreground">
+              A VM you make is hidden from the students, unless you put it in the pool <strong>team</strong>. Put it in
+              the pool <strong>range</strong> and Lock down leaves it hidden too.
+            </p>
+          )}
           {error && (
             <p role="alert" className="text-destructive">
               {error}
@@ -97,7 +112,7 @@ export function OpenAsInstructor({ assetId, name, onClose }: { assetId: string; 
             Cancel
           </Button>
           <Button type="submit" form="open-as-instructor" disabled={busy || !password || (askCode && !code)}>
-            {busy ? "Opening…" : "Open Proxmox"}
+            {busy ? "Opening…" : kind === "backup" ? "Open it" : "Open Proxmox"}
           </Button>
         </DialogFooter>
       </DialogContent>

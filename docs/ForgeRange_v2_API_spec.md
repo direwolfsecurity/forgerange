@@ -284,9 +284,11 @@ Team servers (`app/routes/team_proxmox.py`, checks in `app/services/lockdown/`).
 
 One login (`app/routes/proxmox_signin.py`, migration `042_proxmox_signin.sql`). ForgeRange is a separate OpenID Connect provider for each server, with its own secret and signing key. Players on the server's team get in, and staff through Open as instructor; no password is passed on.
 
+* GET `/api/staff-servers` — the range's own servers for one login: practice, infrastructure (grey) and red Proxmox servers that belong to no team, and the backup server (`id` `backup`). Platform admin only, like the two below
+* POST `/api/staff-servers/{server_id}/one-login` (`/one-login/off`) — same body and answer as the team servers' one login. A Proxmox server (8.4 or newer) gets the group `instructors-forgerange` with every VM and no server settings. The backup server gets an account for each platform admin (look at and download backups), because it can't take a group from a sign-in
 * GET `/api/proxmox-signin/open/{asset_id}` — the link in My team and the guides: starts the sign-in, or falls back to the server's own login page
 * POST `/api/proxmox-signin/instructor/{asset_id}` `{password, code}` — Open as instructor, for a platform admin or staff who may change the server's team. Checks the ForgeRange password again, logs it, and answers `{url}`, good in this browser for two minutes. They land in the group `instructors-forgerange`: every VM and container, no server settings. 409 when lockdown has not made that group yet. Needs Proxmox 8.4 or newer
-* GET `/api/proxmox-signin/{client_id}/.well-known/openid-configuration`, `/keys`, `/authorize`, POST `/token` — the protocol. Codes work once, for 60 seconds, with PKCE (S256) required
+* GET `/api/proxmox-signin/{client_id}/.well-known/openid-configuration`, `/keys`, `/authorize`, `/userinfo`, POST `/token` — the protocol. Codes work once, for 60 seconds, with PKCE (S256) required
 
 ## 5g. Range operations: Running now and Logs
 
