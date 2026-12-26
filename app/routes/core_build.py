@@ -28,7 +28,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from app.services import range_feed
-from app.services.range_autoadd import record_core_box, record_core_host
+from app.services.range_autoadd import belongs_to_another, record_core_box, record_core_host
 from app.config import settings
 from app.core.policies import assert_platform_admin
 from app.core.security import get_current_user
@@ -216,13 +216,18 @@ def _record_assets(job: BuildJob, session_factory) -> None:
     try:
         with session_factory() as db:
             record_core_host(db, job.ip)
-            added = 0
+            added, live = 0, 0
             for box in p.assets:
+                if job.standalone and belongs_to_another(db, box["ip"], f"{job.ip}/{box['ctid']}"):
+                    live += 1        # the live grey's row: a test build must not change it
+                    continue
                 _, created = record_core_box(db, host=job.ip, box=box, status=status)
                 added += int(created)
             db.commit()
         with JOBS_LOCK:
-            p.lines.append(f"Range inventory: {len(p.assets)} box(es) recorded ({added} new), status {status}")
+            p.lines.append(f"Range inventory: {len(p.assets) - live} box(es) recorded ({added} new), status {status}")
+            if live:
+                p.lines.append(f"Range inventory: {live} box(es) left out, another device has their addresses")
         range_feed.send_soon("core-build")
     except Exception as e:  # noqa: BLE001
         with JOBS_LOCK:
