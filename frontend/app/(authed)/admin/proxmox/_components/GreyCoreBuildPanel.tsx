@@ -46,7 +46,7 @@ export function GreyCoreBuildPanel() {
   return (
     <div className="space-y-3">
       <p className="text-sm text-muted-foreground">
-        Builds a whole grey (names, certificates, time, the package mirror and Grey control) on one Proxmox server.
+        Builds a whole grey (names, certificates, the package and git mirrors, the portal, Grey control and the service checker) on one Proxmox server.
         To test one next to the live grey, tick &quot;This host stands in for the core switch&quot;. It then stays
         inside that server and can&apos;t clash with the live one.
       </p>

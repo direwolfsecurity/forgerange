@@ -48,6 +48,7 @@ CORE_BOX_ROLES = {
     "mirror": "Package mirror (mirror.lab)",
     "syslog": "Syslog (syslog.lab)",
     "control": "greyctl range control",
+    "checker": "Service checker",
 }
 
 
@@ -67,6 +68,12 @@ def _uses_address(asset: RangeAsset, address: str) -> bool:
     if asset.mgmt_address is not None and str(asset.mgmt_address) == address:
         return True
     return any(str(a.get("address")) == address for a in (asset.addresses or []))
+
+
+def belongs_to_another(db: Session, address: str, added_ref: str) -> bool:
+    """Does a device other than this one have the address? A test grey stays
+    inside its host, so it uses the same addresses as the live one."""
+    return any(_uses_address(a, address) and a.added_ref != added_ref for a in db.query(RangeAsset).all())
 
 
 def _find(db: Session, added_by: str, added_ref: str, name: str, address: Optional[str]) -> Optional[RangeAsset]:

@@ -44,8 +44,10 @@ export interface CoreBuildJob {
   lines?: string[];
 }
 
-// Boxes build-core.sh can leave out (root-a, root-b and resolver can't be).
-export const SKIPPABLE_BOXES = ["rdns", "ca", "check", "whois", "geoip", "mqtt", "mirror", "syslog", "control"];
+// What build-core.sh can leave out (root-a, root-b and resolver can't be). The last three live on
+// another box: packages and git on mirror, portal on check.
+export const SKIPPABLE_BOXES = ["rdns", "ca", "check", "whois", "geoip", "mqtt", "mirror", "syslog", "control", "checker",
+  "packages", "git", "portal"];
 
 export const coreBuildsApi = {
   readHostKey: (ip: string) => post<{ ip: string }, HostKey>("/api/core-builds/host-key", { ip }),

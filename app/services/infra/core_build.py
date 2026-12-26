@@ -38,9 +38,12 @@ UNIT = "direwolf-core-build"
 
 # build-core.sh's boxes. The first three can't be left out.
 BOXES = ("root-a", "root-b", "resolver", "rdns", "ca", "check", "whois", "geoip",
-         "mqtt", "mirror", "syslog", "control")
+         "mqtt", "mirror", "syslog", "control", "checker")
+# Services that live on one of those boxes, and can be left out too: the range's own
+# package repo and git.lab (on mirror), portal.lab (on check).
+EXTRAS = ("packages", "git", "portal")
 REQUIRED = ("root-a", "root-b", "resolver")
-SKIPPABLE = tuple(b for b in BOXES if b not in REQUIRED)
+SKIPPABLE = tuple(b for b in BOXES if b not in REQUIRED) + EXTRAS
 # build-core.sh's steps, in order (build-core.sh --steps).
 STEPS = ("preflight", "create", "push", "roots", "resolver", "servers", "names", "keys",
          "tls", "check", "zero")
