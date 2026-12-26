@@ -36,7 +36,8 @@ NEEDS: dict[str, tuple[str, ...]] = {
 ADMIN_PRIVS = ("Permissions.Modify", "Sys.Modify")
 
 # Account kinds that are meant to have more rights than students.
-STAFF = ("root", "forgerange", "instructor", "admin")
+STAFF_ADMINS = ("root", "forgerange", "instructor", "admin")
+STAFF = (*STAFF_ADMINS, "helper")         # helper: a teacher's account from "Open as instructor"
 
 
 class ReadApi(Protocol):
@@ -207,7 +208,8 @@ class Inspector:
             options = (target.SELF_MADE_ACCOUNTS if self.assume_one_login
                        else self.api.get(f"access/domains/{target.SIGNIN_REALM}") or {})
             self.realm_ready = (is_on(options.get("autocreate"))
-                                and options.get("groups-claim") == target.SELF_MADE_ACCOUNTS["groups-claim"])
+                                and options.get("groups-claim") == target.SELF_MADE_ACCOUNTS["groups-claim"]
+                                and is_on(options.get("groups-overwrite")))
         self.team_users = None if self.team_names is None else {f"{n}@{realm}" for n in self.team_names}
         roles = {str(x["roleid"]): set(as_list(x.get("privs"))) for x in self.api.get("access/roles") or []}
         self.roles = roles
@@ -222,8 +224,12 @@ class Inspector:
                      or any(("group", g) in admins_on_root for g in in_groups))
             student = (userid in (self.team_users or ())
                        or bool({target.GROUP, target.SIGNIN_GROUP} & set(in_groups)))
+            # Only ForgeRange puts anyone in this group, and only through its own sign-in.
+            helper = (self.self_made and target.STAFF_SIGNIN_GROUP in in_groups
+                      and userid.endswith(f"@{target.SIGNIN_REALM}") and userid not in (self.team_users or ()))
             kind = ("root" if userid == ROOT else "forgerange" if userid in self.own
                     else "instructor" if userid == target.INSTRUCTOR else "admin" if admin and not student
+                    else "helper" if helper and not admin
                     else "team" if self.team_users and userid in self.team_users else "other")
             expires = int(u.get("expire") or 0)     # 0 = never
             enabled = is_on(u.get("enable"), default=True) and not 0 < expires < time.time()
@@ -231,13 +237,15 @@ class Inspector:
                 "userid": userid, "enabled": enabled, "groups": in_groups,
                 "tokens": [str(t.get("tokenid")) for t in u.get("tokens") or []], "admin": admin, "kind": kind,
             }
-        order = ("root", "forgerange", "instructor", "admin", "team", "other")
+        order = ("root", "forgerange", "instructor", "admin", "helper", "team", "other")
         r.accounts = sorted(self.users.values(), key=lambda a: (order.index(a["kind"]), a["userid"]))
 
         if self.group not in self.groups:
             r.add("fix", "accounts", f"The group {self.group} is missing.")
         if self.self_made and not self.realm_ready:
-            r.add("fix", "accounts", "One login isn't set up yet to make a student's account at their first sign-in.")
+            r.add("fix", "accounts", "One login isn't set up yet to make accounts and set their group at each sign-in.")
+        if self.self_made and target.STAFF_SIGNIN_GROUP not in self.groups:
+            r.add("fix", "accounts", f"The group {target.STAFF_SIGNIN_GROUP} is missing. Open as instructor needs it.")
         instructor = self.users.get(target.INSTRUCTOR)
         if instructor is None:
             r.add("fix", "accounts", f"The backup instructor account {target.INSTRUCTOR} is missing.")
@@ -263,6 +271,8 @@ class Inspector:
                     r.add("fix", "accounts", f"{who} is on the team, but the account is turned off or expired.")
                 elif self.group not in a["groups"]:
                     r.add("fix", "accounts", f"{who} is not in the group {self.group}.")
+                elif target.STAFF_SIGNIN_GROUP in a["groups"]:
+                    r.add("fix", "accounts", f"{who} is a student in the group {target.STAFF_SIGNIN_GROUP}.")
             if a["tokens"] and a["kind"] != "forgerange":
                 r.add("look", "accounts", f"{who} has API tokens: {names(a['tokens'])}. "
                       "A token works without the password.")
@@ -275,6 +285,13 @@ class Inspector:
 
     # -- permissions --
 
+    def wanted_grants(self) -> dict[str, dict[str, str]]:
+        """group -> path -> role, for the groups lockdown gives rights to."""
+        wanted = {self.group: target.grants(self.disk_storage)}
+        if self.self_made:
+            wanted[target.STAFF_SIGNIN_GROUP] = target.staff_grants(self.disk_storage)
+        return wanted
+
     def is_staff(self, userid: str) -> bool:
         return userid in self.own or self.users.get(userid, {}).get("kind") in STAFF
 
@@ -286,14 +303,14 @@ class Inspector:
 
     def _permissions(self) -> None:
         r = self.report
-        have: set[tuple[str, str]] = set()
-        wanted = target.grants(self.disk_storage)
+        have: set[tuple[str, str, str]] = set()
+        wanted = self.wanted_grants()
         for a in sorted(self.acl, key=lambda a: (a["path"], a["type"], a["ugid"], a["roleid"])):
             path, kind, who, role = str(a["path"]), str(a["type"]), str(a["ugid"]), str(a["roleid"])
             expected = False
-            if kind == "group" and who == self.group:
-                have.add((path, role))
-                expected = wanted.get(path) == role
+            if kind == "group" and who in wanted:
+                have.add((who, path, role))
+                expected = wanted[who].get(path) == role
                 if not expected:
                     r.add("fix", "permissions", f"The group {who} has {role} on {path}, which lockdown doesn't give.")
             elif self._is_admin(kind, who):
@@ -303,9 +320,10 @@ class Inspector:
                       f"Students should only get theirs through the group {self.group}.")
             r.grants.append({"path": path, "type": kind, "who": who, "role": role,
                              "propagate": is_on(a.get("propagate"), default=True), "expected": expected})
-        for path, role in wanted.items():
-            if (path, role) not in have:
-                r.add("fix", "permissions", f"The group {self.group} is missing {role} on {path}.")
+        for group, paths in wanted.items():
+            for path, role in paths.items():
+                if (group, path, role) not in have:
+                    r.add("fix", "permissions", f"The group {group} is missing {role} on {path}.")
 
         for role, privs in target.ROLES.items():
             if role not in self.roles:
@@ -375,6 +393,8 @@ class Inspector:
         self.pools = {str(p.get("poolid")) for p in self.api.get("pools") or []}
         if target.POOL not in self.pools:
             r.add("fix", "guests", f"The pool {target.POOL} is missing.")
+        if target.RANGE_POOL not in self.pools:
+            r.add("fix", "guests", f"The pool {target.RANGE_POOL}, for staff VMs, is missing.")
         for g in sorted(self.api.get("cluster/resources", type="vm") or [], key=lambda g: int(g["vmid"])):
             kind = "container" if g.get("type") == "lxc" else "VM"
             label = f"{kind} {g['vmid']} ({g.get('name') or 'no name'})"
@@ -382,6 +402,9 @@ class Inspector:
                    "status": str(g.get("status") or ""), "template": is_on(g.get("template")),
                    "pool": str(g.get("pool") or ""), "cards": None, "agent": None}
             r.guests.append(row)
+            if row["pool"] == target.RANGE_POOL:
+                r.add("ok", "guests", f"{label} is in the pool {target.RANGE_POOL}: staff only, students can't see it.")
+                continue
             try:
                 api_kind = "lxc" if kind == "container" else "qemu"
                 config = self.api.get(f"nodes/{g.get('node') or r.node}/{api_kind}/{g['vmid']}/config") or {}

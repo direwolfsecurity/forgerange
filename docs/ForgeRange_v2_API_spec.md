@@ -55,9 +55,23 @@ Authenticate a user and set the `session` HttpOnly cookie.
 ```json
 {
   "username": "string",
-  "password": "string"
+  "password": "string",
+  "code": "string"
 }
 ```
+
+`code` is optional: a phone code or a recovery code, only for someone who turned that on. Without it (or when it is
+wrong) they get a 403. Wrong tries are limited everywhere a password is taken: after 5 for one login from one address,
+429 with `Retry-After` (1 minute, doubling to 15).
+
+### `/api/me/phone-code`
+
+An optional second step at login, for teacher and admin accounts (migration `043_phone_codes.sql`).
+
+* GET — `{allowed, on, recovery_left}`
+* POST `/start` `{password}` — `{secret, picture}`: the key and its QR code. Nothing changes yet
+* POST `/confirm` `{code}` — turns it on and answers `recovery_codes`, once
+* POST `/off` `{password, code}` — 204
 
 ---
 
@@ -267,9 +281,10 @@ Team servers (`app/routes/team_proxmox.py`, checks in `app/services/lockdown/`).
 * POST `/api/team-proxmox/servers/{asset_id}/lock` — make the changes the plan listed. Body `{"username", "password", "fingerprint", "plan"}`: a staff login typed for this (never stored) and the plan's `key`; 409 when the server or team changed since. Stops at the first failure and is safe to run again. Answers `done`, `failed`, `error`, `not_run`, `passwords` (new accounts, shown once, never stored) and a fresh `report`. Never stops, moves or deletes a VM; turns accounts off, never deletes them
 * POST `/api/team-proxmox/servers/{asset_id}/one-login` — let the team's students sign in to this server through ForgeRange. Body `{"username", "password", "fingerprint", "site", "ssh_fingerprint"}`: a staff login used once, and ForgeRange's own `https://` address. With the confirmed `ssh_fingerprint` and `root@pam`, a failed test makes ForgeRange put the range root certificate on the server over SSH and test again. Adds the OpenID Connect realm `forgerange` and has the server test it; when the test fails it is taken off again and the answer has `error` and the `command` that makes the server trust the range root. `/one-login/off` removes it. Run check and lock after either one: that gives the students their rights. When on, Proxmox (8.4 or newer) makes `name@forgerange` at the student's first sign-in, in the group `students-forgerange`, so a new team member needs no second lockdown; an older Proxmox gets its accounts from lockdown. When off, lockdown makes `name@pve` with a password
 
-One login (`app/routes/proxmox_signin.py`, migration `042_proxmox_signin.sql`). ForgeRange is a separate OpenID Connect provider for each server, with its own secret and signing key. Only players on the server's team get in; no password is passed on.
+One login (`app/routes/proxmox_signin.py`, migration `042_proxmox_signin.sql`). ForgeRange is a separate OpenID Connect provider for each server, with its own secret and signing key. Players on the server's team get in, and staff through Open as instructor; no password is passed on.
 
 * GET `/api/proxmox-signin/open/{asset_id}` — the link in My team and the guides: starts the sign-in, or falls back to the server's own login page
+* POST `/api/proxmox-signin/instructor/{asset_id}` `{password, code}` — Open as instructor, for a platform admin or staff who may change the server's team. Checks the ForgeRange password again, logs it, and answers `{url}`, good in this browser for two minutes. They land in the group `instructors-forgerange`: every VM and container, no server settings. 409 when lockdown has not made that group yet. Needs Proxmox 8.4 or newer
 * GET `/api/proxmox-signin/{client_id}/.well-known/openid-configuration`, `/keys`, `/authorize`, POST `/token` — the protocol. Codes work once, for 60 seconds, with PKCE (S256) required
 
 ## 5g. Range operations: Running now and Logs

@@ -6,6 +6,7 @@ import Image from "next/image";
 import Link from "next/link";
 
 import { api } from "@/lib/api";
+import { needsPhoneCode, plainError } from "@/lib/api/auth";
 import { normalizeSetupCode, rememberSetupCode } from "@/lib/auth/setupCode";
 
 // The login card, in two wordings:
@@ -61,6 +62,8 @@ export function LoginCard({ mode }: { mode: "password" | "setup" }) {
   const setup = mode === "setup";
   const [username, setUsername] = useState("");
   const [secret, setSecret] = useState("");
+  const [code, setCode] = useState("");
+  const [askCode, setAskCode] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -72,13 +75,24 @@ export function LoginCard({ mode }: { mode: "password" | "setup" }) {
     const name = setup ? username.trim().toLowerCase() : username.trim();
     const pass = setup ? normalizeSetupCode(secret) : secret;
     try {
-      await api.login(name, pass);
+      await api.login(name, pass, code);
       if (setup) rememberSetupCode(pass);
       const next = new URLSearchParams(window.location.search).get("next") ?? "";
       // Part of signing in to a team's Proxmox server: carry on where it stopped.
       if (next.startsWith("/api/proxmox-signin/")) window.location.assign(next);
       else router.replace("/");
-    } catch {
+    } catch (err) {
+      if (needsPhoneCode(err)) {
+        // The password was right. The first time, asking is enough.
+        if (askCode) setError(plainError(err, ""));
+        setAskCode(true);
+        setCode("");
+        return;
+      }
+      if (err instanceof Error && err.message.startsWith("API error 429")) {
+        setError(plainError(err, ""));
+        return;
+      }
       setError(
         setup
           ? "That username and setup code do not match. Check the code with your teacher. If you already chose a password, use Log in instead."
@@ -178,6 +192,31 @@ export function LoginCard({ mode }: { mode: "password" | "setup" }) {
               className={`${inputClass} ${setup ? "font-mono" : ""}`}
             />
           </div>
+
+          {askCode && (
+            <div>
+              <label
+                htmlFor="login-code"
+                className="block text-sm font-medium mb-1"
+                style={{ color: "var(--fr-text-muted)" }}
+              >
+                Code from your phone
+              </label>
+              <input
+                id="login-code"
+                autoFocus
+                autoComplete="one-time-code"
+                autoCapitalize="none"
+                spellCheck={false}
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                className={`${inputClass} font-mono`}
+              />
+              <p className="mt-1 text-xs" style={{ color: "var(--fr-text-muted)" }}>
+                Lost your phone? Type one of your recovery codes.
+              </p>
+            </div>
+          )}
 
           <button
             type="submit"

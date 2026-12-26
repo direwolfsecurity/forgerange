@@ -20,6 +20,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import type { DeviceService, Equipment, Live, TeamLive } from "@/lib/api/teamEquipment";
 import { ManageLink, SshLinksHelp } from "@/components/range/ManageLink";
+import { OpenAsInstructor } from "@/components/range/OpenAsInstructor";
 
 const LIVE_EVERY_MS = 30_000;
 
@@ -127,6 +128,7 @@ export function TeamDevices({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState<string | null>(null);   // "all" or a server id
+  const [opening, setOpening] = useState<Equipment | null>(null);
   const [checkNote, setCheckNote] = useState<string | null>(null);
 
   const loadLive = useCallback(async () => {
@@ -200,6 +202,7 @@ export function TeamDevices({
 
   return (
     <div className="space-y-6">
+      {opening && <OpenAsInstructor assetId={opening.id} name={opening.name} onClose={() => setOpening(null)} />}
       {error && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">{error}</div>
       )}
@@ -234,7 +237,16 @@ export function TeamDevices({
                   </td>
                   <td className="px-3 py-2 font-comp-mono">{h.seat_network ?? "—"}</td>
                   <td className="px-3 py-2 font-comp-mono">
-                    <ManageLink kind={h.kind} address={h.mgmt_address} openUrl={h.open_url} />
+                    <ManageLink kind={h.kind} address={h.mgmt_address} openUrl={canSetHost ? null : h.open_url} />
+                    {canSetHost && h.open_url && (
+                      <button
+                        type="button"
+                        className="mt-1 block font-sans text-xs underline whitespace-nowrap"
+                        onClick={() => setOpening(h)}
+                      >
+                        Open as instructor
+                      </button>
+                    )}
                   </td>
                   <td className="px-3 py-2">{runsCell(h)}</td>
                   <td className="px-3 py-2">

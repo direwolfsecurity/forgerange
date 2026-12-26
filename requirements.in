@@ -24,5 +24,7 @@ urllib3
 httpx
 pillow
 google-re2
+# Draws the QR code for a phone code (2FA) on the server, so it needs no internet.
+segno
 # SSH to a Proxmox host once, with the root password, to run the range build-core.sh (Build the grey core).
 paramiko

@@ -29,7 +29,7 @@ class NewServer(ChangingServer):
         super().__init__(students=())
         self.users = {"root@pam": {"enable": 1}}
         self.groups, self.pools, self.acl, self.guests = [], [], [], {}
-        self.roles = {"Administrator": self.roles["Administrator"], "PVESDNUser": self.roles["PVESDNUser"]}
+        self.roles = {r: p for r, p in self.roles.items() if not r.startswith("Student")}
         self.storage = ["local", "local-lvm"]
         self.network = [{"iface": "nic0", "type": "eth"}, {"iface": CARD, "type": "eth"},
                         {"iface": "vmbr0", "type": "bridge", "address": "10.0.0.5", "bridge_ports": "nic0"}]
