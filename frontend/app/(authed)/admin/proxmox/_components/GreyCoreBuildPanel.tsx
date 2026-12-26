@@ -4,7 +4,8 @@
 // by ForgeRange over SSH with the host's root password typed once. First a
 // test run (changes nothing), then the build. "Follow a build" watches a build
 // that is already running there (after a ForgeRange restart, for example).
-// The password goes to the backend for this build only and is never saved.
+// The password goes to the backend for this build only and is never saved. The
+// dialog keeps it until it closes, so a build can follow its test run.
 
 import { useCallback, useEffect, useState } from "react";
 
@@ -13,9 +14,20 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api } from "@/lib/api";
-import { SKIPPABLE_BOXES, type CoreBuildJob, type HostKey } from "@/lib/api/coreBuilds";
+import { SKIPPABLE_BOXES, type CoreBuildJob, type HostDrive, type HostDrives, type HostKey } from "@/lib/api/coreBuilds";
 
-type Step = "address" | "login" | "running";
+type Step = "address" | "login" | "options" | "running";
+
+/** The mirror's disk. A drive must be bigger than this to hold it. */
+const MIRROR_BYTES = 200 * 1024 ** 3;
+
+function driveSize(bytes: number): string {
+  return bytes >= 1e12 ? `${(bytes / 1e12).toFixed(1)} TB` : `${Math.round(bytes / 1e9)} GB`;
+}
+
+function usable(drive: HostDrive): boolean {
+  return drive.state !== "used" && drive.bytes > MIRROR_BYTES;
+}
 
 function outcome(job: CoreBuildJob): string {
   if (job.state === "running") return job.step ? `running: ${job.step}` : "running";
@@ -108,6 +120,9 @@ function GreyCoreBuildDialog({
   const [standalone, setStandalone] = useState(false);
   const [storage, setStorage] = useState("");
   const [skip, setSkip] = useState<string[]>([]);
+  const [drives, setDrives] = useState<HostDrives | null>(null);
+  const [dataDisk, setDataDisk] = useState("");
+  const [erase, setErase] = useState(false);
   const [containerPassword, setContainerPassword] = useState("");
   const [job, setJob] = useState<CoreBuildJob | null>(null);
   const [busy, setBusy] = useState(false);
@@ -126,6 +141,9 @@ function GreyCoreBuildDialog({
     setStep("address");
     setHostKey(null);
     setJob(null);
+    setDrives(null);
+    setDataDisk("");
+    setErase(false);
   }, [open, jobId]);
 
   // Follow the build until it ends.
@@ -154,6 +172,30 @@ function GreyCoreBuildDialog({
     }
   }
 
+  async function readDrives() {
+    if (!hostKey) return;
+    setBusy(true);
+    setError(null);
+    setDataDisk("");
+    setErase(false);
+    try {
+      setDrives(await api.readHostDrives({
+        ip: ip.trim(), username: username.trim(), password, fingerprint: hostKey.fingerprint,
+      }));
+      setStep("options");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not look at the server");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // The mirror's big disk needs a drive only on a server without that storage.
+  const needsDrive = !!drives && !drives.ready && !skip.includes("mirror") && !storage.trim();
+  const choices = drives?.drives.filter(usable) ?? [];
+  const drive = needsDrive ? choices.find((d) => d.device === dataDisk) : undefined;
+  const driveMissing = needsDrive && choices.length > 0 && (!drive || (drive.state === "old" && !erase));
+
   async function start(go: boolean) {
     if (!hostKey) return;
     setBusy(true);
@@ -167,12 +209,16 @@ function GreyCoreBuildDialog({
         go,
         standalone,
         storage: storage.trim() || undefined,
+        data_disk: drive?.device,
+        erase_disk: drive?.state === "old" && erase ? drive.serial : undefined,
         skip,
         container_password: go && containerPassword ? containerPassword : undefined,
         follow_only: followOnly,
       });
-      setPassword("");
-      setContainerPassword("");
+      if (go || followOnly) {
+        setPassword("");
+        setContainerPassword("");
+      }
       setJob(await api.getCoreBuild(job_id));
       setStep("running");
       onStarted();
@@ -191,7 +237,7 @@ function GreyCoreBuildDialog({
 
   return (
     <Dialog open={open} onOpenChange={(o) => onOpenChange(o)}>
-      <DialogContent className="max-w-3xl">
+      <DialogContent className="max-w-3xl sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
@@ -232,43 +278,60 @@ function GreyCoreBuildDialog({
             <p className="text-xs text-muted-foreground">
               Used for this build only, and kept in memory while ForgeRange follows it. Never saved.
             </p>
+          </div>
+        )}
 
-            {!followOnly && (
-              <div className="space-y-3 rounded-md border p-3">
-                <label className="flex items-start gap-2">
-                  <input type="checkbox" className="mt-1" checked={standalone}
-                         onChange={(e) => setStandalone(e.target.checked)} />
-                  <span>
-                    This host stands in for the core switch (standalone-gateway.sh): a bridge with no network card,
-                    the GREY and WHITECELL gateways on the host, and NAT out its own network. For a server on its own
-                    (a rehearsal, a new server). Never on pve5, whose bridge is the trunk to the real core.
-                  </span>
-                </label>
-                <div className="space-y-1">
-                  <Label htmlFor="cb-storage">Storage for every new disk (optional)</Label>
-                  <Input id="cb-storage" value={storage} onChange={(e) => setStorage(e.target.value)}
-                         placeholder="local-lvm (empty: what core.conf says)" />
-                </div>
-                <div className="space-y-1">
-                  <Label>Leave out</Label>
-                  <div className="flex flex-wrap gap-3">
-                    {SKIPPABLE_BOXES.map((box) => (
-                      <label key={box} className="flex items-center gap-1">
-                        <input type="checkbox" checked={skip.includes(box)} onChange={() => toggleSkip(box)} />
-                        {box}
-                      </label>
-                    ))}
-                  </div>
-                  <p className="text-xs text-muted-foreground">The mirror wants a 200 GB disk.</p>
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor="cb-ctpw">Root password for the new containers (optional, build only)</Label>
-                  <Input id="cb-ctpw" type="password" autoComplete="off" value={containerPassword}
-                         onChange={(e) => setContainerPassword(e.target.value)}
-                         placeholder="empty: no password (use pct enter ID)" />
-                </div>
-              </div>
+        {step === "options" && drives && (
+          <div className="max-h-[70vh] min-w-0 space-y-3 overflow-y-auto text-sm">
+            {needsDrive && (
+              <DrivePicker
+                drives={drives}
+                choices={choices}
+                chosen={drive}
+                onChoose={(device) => { setDataDisk(device); setErase(false); }}
+                erase={erase}
+                onErase={setErase}
+              />
             )}
+            {drives.ready && (
+              <p className="text-muted-foreground">
+                This server has a storage called {drives.storage}, so the mirror&apos;s big disk goes there.
+              </p>
+            )}
+            <label className="flex items-start gap-2">
+              <input type="checkbox" className="mt-1" checked={standalone}
+                     onChange={(e) => setStandalone(e.target.checked)} />
+              <span>
+                This host stands in for the core switch (standalone-gateway.sh): a bridge with no network card,
+                the GREY and WHITECELL gateways on the host, and NAT out its own network. For a server on its own
+                (a rehearsal, a new server). Never on pve5, whose bridge is the trunk to the real core.
+              </span>
+            </label>
+            <div className="space-y-1">
+              <Label htmlFor="cb-storage">Storage for every new disk (optional)</Label>
+              <Input id="cb-storage" value={storage} onChange={(e) => setStorage(e.target.value)}
+                     placeholder="local-lvm (empty: what core.conf says)" />
+            </div>
+            <div className="space-y-1">
+              <Label>Leave out</Label>
+              <div className="flex flex-wrap gap-3">
+                {SKIPPABLE_BOXES.map((box) => (
+                  <label key={box} className="flex items-center gap-1">
+                    <input type="checkbox" checked={skip.includes(box)} onChange={() => toggleSkip(box)} />
+                    {box}
+                  </label>
+                ))}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                The mirror wants a 200 GB disk. Without it there is no git.lab and no package repo.
+              </p>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="cb-ctpw">Root password for the new containers (optional, build only)</Label>
+              <Input id="cb-ctpw" type="password" autoComplete="off" value={containerPassword}
+                     onChange={(e) => setContainerPassword(e.target.value)}
+                     placeholder="empty: no password (use pct enter ID)" />
+            </div>
           </div>
         )}
 
@@ -324,20 +387,84 @@ function GreyCoreBuildDialog({
               {followOnly ? (
                 <Button disabled={busy || !password} onClick={() => void start(false)}>The key matches: follow</Button>
               ) : (
-                <>
-                  <Button variant="outline" disabled={busy || !password} onClick={() => void start(false)}>
-                    The key matches: test run
-                  </Button>
-                  <Button disabled={busy || !password} onClick={() => void start(true)}>The key matches: build</Button>
-                </>
+                <Button disabled={busy || !password} onClick={() => void readDrives()}>
+                  {busy ? "Looking at the server…" : "The key matches: next"}
+                </Button>
               )}
             </>
           )}
+          {step === "options" && (
+            <>
+              <Button variant="ghost" onClick={() => setStep("login")}>Back</Button>
+              <Button variant="outline" disabled={busy || driveMissing} onClick={() => void start(false)}>
+                Test run (changes nothing)
+              </Button>
+              <Button variant={drive?.state === "old" ? "destructive" : "default"} disabled={busy || driveMissing}
+                      onClick={() => void start(true)}>
+                {drive?.state === "old" ? `Erase ${drive.device} and build` : "Build"}
+              </Button>
+            </>
+          )}
           {step === "running" && job?.state !== "running" && (
-            <Button onClick={() => onOpenChange(false)}>Close</Button>
+            <>
+              {drives && password && (
+                <Button variant="outline" onClick={() => setStep("options")}>Back to the choices</Button>
+              )}
+              <Button onClick={() => onOpenChange(false)}>Close</Button>
+            </>
           )}
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+// Which spare drive holds the mirror's big disk. A drive with something on it
+// needs a tick, because the build erases it.
+function DrivePicker({
+  drives,
+  choices,
+  chosen,
+  onChoose,
+  erase,
+  onErase,
+}: {
+  drives: HostDrives;
+  choices: HostDrive[];
+  chosen: HostDrive | undefined;
+  onChoose: (device: string) => void;
+  erase: boolean;
+  onErase: (erase: boolean) => void;
+}) {
+  return (
+    <fieldset className="space-y-2 rounded-md border p-3">
+      <legend className="px-1 font-medium">A drive for the mirror</legend>
+      <p className="text-muted-foreground">
+        {choices.length > 0
+          ? `The mirror needs 200 GB on a storage called ${drives.storage}, and this server has none yet. Pick a spare drive and the build makes it.`
+          : `This server has no spare drive for a storage called ${drives.storage}. The mirror goes on the installer's own storage if it has room.`}
+      </p>
+      {drives.drives.map((d) => (
+        <label key={d.device} className={`flex items-start gap-2 ${usable(d) ? "" : "opacity-60"}`}>
+          <input type="radio" name="cb-drive" className="mt-1" disabled={!usable(d)}
+                 checked={chosen?.device === d.device} onChange={() => onChoose(d.device)} />
+          <span>
+            {d.device}, {driveSize(d.bytes)} {d.model}
+            <span className="block text-xs text-muted-foreground">
+              {d.serial !== d.device ? `Serial ${d.serial}: ` : ""}
+              {d.state !== "used" && !usable(d) ? "too small" : d.note}
+            </span>
+          </span>
+        </label>
+      ))}
+      {chosen?.state === "old" && (
+        <label className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2">
+          <input type="checkbox" className="mt-1" checked={erase} onChange={(e) => onErase(e.target.checked)} />
+          <span>
+            Erase everything on {chosen.device} ({chosen.model}, serial {chosen.serial}). This can&apos;t be undone.
+          </span>
+        </label>
+      )}
+    </fieldset>
   );
 }

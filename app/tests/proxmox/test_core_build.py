@@ -25,6 +25,15 @@ BUILD_LOG = (
 )
 
 
+DRIVES = (
+    "\n\x1b[1m== The drives of this server\x1b[0m\n"
+    "@@disk /dev/sda|1000204886016|used|GTA060|Hitachi HUA721|this server is using it (mounted)\n"
+    "@@disk /dev/sdb|4000787030016|old|22C0A1|TOSHIBA MG08|not empty: ddf_raid_member\n"
+    "@@disk nonsense\n"
+    "@@data-storage rangedata no\n"
+)
+
+
 class FakeHost:
     """A Proxmox host: answers the commands CoreBuild sends, keeps the files it is given."""
 
@@ -44,6 +53,8 @@ class FakeHost:
             return (0 if self.is_proxmox else 1), b""
         if command.startswith("systemctl is-active"):
             return (0 if self.running else 3), b""
+        if "--disks" in command:
+            return 0, DRIVES.encode()
         if command.startswith("test -f"):
             return (0 if self.log is not None else 1), b""
         if "standalone-gateway.sh" in command:
@@ -240,3 +251,46 @@ def test_only_platform_admins(client, auth_as, fakes):
     auth_as(make_user(RoleType.admin))
     assert client.post("/api/core-builds/host-key", json={"ip": "10.10.35.30"}).status_code == 403
     assert client.get("/api/core-builds").status_code == 403
+
+
+# -- the drive for rangedata -----------------------------------------------------------------
+
+LOGIN = {"ip": "10.10.35.30", "password": "rootpw", "fingerprint": FP}
+
+
+def test_the_drives_are_shown_before_a_build(client, fakes):
+    r = client.post("/api/core-builds/drives", json=LOGIN)
+    assert r.status_code == 200
+    seen = r.json()
+    assert seen["storage"] == "rangedata" and seen["ready"] is False
+    assert [(d["device"], d["state"], d["serial"]) for d in seen["drives"]] == [
+        ("/dev/sda", "used", "GTA060"), ("/dev/sdb", "old", "22C0A1")]
+    assert fakes[0].closed
+    assert not any(c.startswith("systemd-run") for c in fakes[0].commands)
+    assert client.post("/api/core-builds/drives", json={**LOGIN, "fingerprint": "SHA256:other"}).status_code == 409
+
+
+def test_an_unreadable_answer_says_what_the_host_said():
+    with pytest.raises(BuildError, match="Unknown option: --disks"):
+        cb.read_drives("Unknown option: --disks (try --help)\n")
+
+
+def test_the_drive_and_its_serial_reach_build_core(client, fakes):
+    r = client.post("/api/core-builds", json={**LOGIN, "go": True, "data_disk": "/dev/sdb", "erase_disk": "22C0A1"})
+    assert r.status_code == 202
+    started = next(c for c in fakes[0].commands if c.startswith("systemd-run"))
+    assert "--data-disk /dev/sdb --erase-disk 22C0A1" in started
+
+
+@pytest.mark.parametrize("bad", [
+    {"data_disk": "/dev/sdb1"}, {"data_disk": "/dev/sdb; reboot"}, {"erase_disk": "22C0A1"},
+    {"data_disk": "/dev/sdb", "erase_disk": "x y"},
+])
+def test_an_odd_drive_is_refused_before_logging_in(client, fakes, bad):
+    assert client.post("/api/core-builds", json={**LOGIN, "go": True, **bad}).status_code == 422
+    assert fakes == []
+
+
+def test_drives_are_for_platform_admins(client, auth_as, fakes):
+    auth_as(make_user(RoleType.admin))
+    assert client.post("/api/core-builds/drives", json=LOGIN).status_code == 403
