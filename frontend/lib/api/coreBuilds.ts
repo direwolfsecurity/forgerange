@@ -12,14 +12,40 @@ export interface HostKey {
   check_command: string;
 }
 
-export interface CoreBuildBody {
+export interface HostLogin {
   ip: string;
   username: string;
   password: string;
   fingerprint: string;
+}
+
+/** A drive of the host. "empty" and "old" (not empty, but unused) can hold the big storage; "used" is off limits. */
+export interface HostDrive {
+  device: string;
+  bytes: number;
+  state: "empty" | "old" | "used";
+  /** Its serial number (the /dev name when it has none). */
+  serial: string;
+  model: string;
+  note: string;
+}
+
+export interface HostDrives {
+  /** The storage the mirror's big disk goes on ("rangedata"). */
+  storage: string;
+  /** The host has it already. */
+  ready: boolean;
+  drives: HostDrive[];
+}
+
+export interface CoreBuildBody extends HostLogin {
   go: boolean;
   standalone: boolean;
   storage?: string;
+  /** The spare drive that becomes the big storage. */
+  data_disk?: string;
+  /** Its serial number: everything on it is erased. */
+  erase_disk?: string;
   skip: string[];
   container_password?: string;
   follow_only: boolean;
@@ -51,6 +77,7 @@ export const SKIPPABLE_BOXES = ["rdns", "ca", "check", "whois", "geoip", "mqtt",
 
 export const coreBuildsApi = {
   readHostKey: (ip: string) => post<{ ip: string }, HostKey>("/api/core-builds/host-key", { ip }),
+  readHostDrives: (body: HostLogin) => post<HostLogin, HostDrives>("/api/core-builds/drives", body),
   startCoreBuild: (body: CoreBuildBody) => post<CoreBuildBody, { job_id: string }>("/api/core-builds", body),
   getCoreBuild: (jobId: string) => get<CoreBuildJob>(`/api/core-builds/${jobId}`),
   listCoreBuilds: () => get<CoreBuildJob[]>("/api/core-builds"),

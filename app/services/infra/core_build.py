@@ -12,6 +12,9 @@
 #   3. optional: core/standalone-gateway.sh, for a host with no core switch
 #   4. start build-core.sh --unattended as its own systemd unit, so it keeps
 #      going if ForgeRange restarts or the connection drops
+#      A new server has no "rangedata" storage for the mirror's big disk. The
+#      admin can pick a spare drive for it (look_at_drives); build-core.sh makes
+#      it. A drive that is not empty is erased only with its serial number.
 #   5. follow its log (build.log on the host) until the "@@exit N" line
 #
 # The root password lives in memory for the length of the build only: it is
@@ -50,6 +53,8 @@ STEPS = ("preflight", "create", "push", "roots", "resolver", "servers", "names",
 
 STORAGE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,63}$")
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+DRIVE_RE = re.compile(r"^/dev/(sd[a-z]+|vd[a-z]+|nvme[0-9]+n[0-9]+)$")
+SERIAL_RE = re.compile(r"^[A-Za-z0-9._:/-]{1,128}$")      # the /dev name for a drive with no serial
 NAME_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$")
 MAX_LINES = 5000
 READ_CHUNK = 256 * 1024
@@ -72,6 +77,8 @@ class BuildOptions:
     go: bool = False                    # False = build-core.sh's test mode
     standalone: bool = False            # run standalone-gateway.sh first
     storage: Optional[str] = None       # --storage
+    data_disk: Optional[str] = None     # --data-disk: the spare drive that becomes "rangedata"
+    erase_disk: Optional[str] = None    # --erase-disk: its serial number, when it is not empty
     skip: list[str] = field(default_factory=list)   # --skip
     container_password: Optional[str] = None        # root password for NEW containers
     follow_only: bool = False           # only follow a build already started
@@ -79,6 +86,10 @@ class BuildOptions:
     def check(self) -> None:
         if self.storage is not None and not STORAGE_RE.match(self.storage):
             raise BuildError("The storage name can only have letters, digits, '.', '_' and '-'.")
+        if self.data_disk is not None and not DRIVE_RE.match(self.data_disk):
+            raise BuildError("The drive must be a whole drive, like /dev/sdb.")
+        if self.erase_disk is not None and not (self.data_disk and SERIAL_RE.match(self.erase_disk)):
+            raise BuildError("To erase a drive, give the drive and its serial number.")
         for box in self.skip:
             if box not in SKIPPABLE:
                 raise BuildError(f"'{box}' can't be left out. Boxes that can: {', '.join(SKIPPABLE)}.")
@@ -108,6 +119,10 @@ def build_core_args(opts: BuildOptions) -> list[str]:
         args.append("--go")
     if opts.storage:
         args += ["--storage", opts.storage]
+    if opts.data_disk:
+        args += ["--data-disk", opts.data_disk]
+    if opts.erase_disk:
+        args += ["--erase-disk", opts.erase_disk]
     if opts.skip:
         args += ["--skip", ",".join(opts.skip)]
     return args
@@ -162,6 +177,27 @@ def read_marker(line: str, progress: Progress) -> bool:
         except ValueError:
             progress.exit_code = 1
     return True
+
+
+def read_drives(output: str) -> dict:
+    """What "build-core.sh --disks --unattended" said:
+    {"storage": "rangedata", "ready": bool, "drives": [...]}.
+    A drive's state: empty | old (not empty, but nothing uses it) | used (off limits)."""
+    drives, storage, ready = [], None, False
+    for raw in output.splitlines():
+        line = clean_line(raw)
+        if line.startswith("@@disk "):
+            parts = line[len("@@disk "):].split("|", 5)
+            if len(parts) == 6 and DRIVE_RE.match(parts[0]) and parts[1].isdigit():
+                drives.append({"device": parts[0], "bytes": int(parts[1]), "state": parts[2],
+                               "serial": parts[3], "model": parts[4], "note": parts[5]})
+        elif line.startswith("@@data-storage "):
+            words = line.split()
+            storage, ready = words[1], words[-1] == "yes"
+    if storage is None:
+        said = " ".join(clean_line(t) for t in output.strip().splitlines()[-3:])
+        raise BuildError(f"Could not read the drives of this server: {said or 'no answer'}")
+    return {"storage": storage, "ready": ready, "drives": drives}
 
 
 def ssh_fingerprint(key_bytes: bytes) -> str:
@@ -237,6 +273,16 @@ class CoreBuild:
         if self.opts.standalone:
             self._standalone_gateway()
         return self._start_and_follow()
+
+    def look_at_drives(self) -> dict:
+        """The host's drives, as build-core.sh sees them. Changes nothing there but our own folder."""
+        self._run("command -v pct >/dev/null && command -v systemd-run >/dev/null",
+                  "Checking that this is a Proxmox host")
+        if self.shell.run(f"systemctl is-active --quiet {UNIT}")[0] == 0:
+            raise BuildError("A grey core build is already running on this host. Use \"Follow a build\" to watch it.")
+        self._send_release()
+        _, out = self.shell.run(f"cd {RELEASE_DIR}/core && bash build-core.sh --disks --unattended 2>&1", timeout=120)
+        return read_drives(out.decode("utf-8", errors="replace"))
 
     def _send_release(self) -> None:
         if self.bundle is None:

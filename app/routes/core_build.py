@@ -5,6 +5,7 @@
 # (app/services/infra/core_build.py). Platform admin only.
 #
 #   POST /api/core-builds/host-key   the SSH key the host presents (step 1)
+#   POST /api/core-builds/drives     the host's drives, to pick one for rangedata
 #   POST /api/core-builds            start a build, or follow one (step 2)
 #   GET  /api/core-builds            the builds this backend knows (newest first)
 #   GET  /api/core-builds/{id}       one build: its step and its log
@@ -93,6 +94,7 @@ class BuildJob:
     go: bool
     follow_only: bool
     standalone: bool
+    drive: Optional[str] = None       # "erase /dev/sdb (serial X) for rangedata", for the admin log
     progress: Progress = field(default_factory=Progress)
     state: str = "running"            # running | done | failed
     error: Optional[str] = None
@@ -131,15 +133,20 @@ def host_key(body: HostKeyIn):
     return {"type": key_type, "fingerprint": fingerprint, "check_command": keygen_command(key_type)}
 
 
-class BuildIn(BaseModel):
+class LoginIn(BaseModel):
     ip: str
     port: int = Field(SSH_PORT, ge=1, le=65535)
     username: str = Field("root", pattern=r"^[a-z_][a-z0-9_-]{0,31}$")
     password: str = Field(..., min_length=1)
     fingerprint: str
+
+
+class BuildIn(LoginIn):
     go: bool = False
     standalone: bool = False
     storage: Optional[str] = Field(None, pattern=r"^[A-Za-z][A-Za-z0-9_.-]{0,63}$")
+    data_disk: Optional[str] = None
+    erase_disk: Optional[str] = None
     skip: list[str] = Field(default_factory=list)
     container_password: Optional[str] = None
     follow_only: bool = False
@@ -163,6 +170,7 @@ def run_build(job: BuildJob, body: BuildIn, host: str, session_factory=None) -> 
     session_factory = session_factory or SessionLocal
     shell = None
     opts = BuildOptions(go=body.go, standalone=body.standalone, storage=body.storage, skip=list(body.skip),
+                        data_disk=body.data_disk or None, erase_disk=body.erase_disk or None,
                         container_password=body.container_password or None, follow_only=body.follow_only)
     body.container_password = None
     try:
@@ -248,11 +256,52 @@ def _log_build(job: BuildJob, session_factory) -> None:
                           else "Grey core built, all checks passed")
             else:
                 detail = job.error or "Grey core build failed"
+            if job.drive:
+                detail = f"{detail} ({job.drive})"
             log_admin(db, actor_id=job.actor_id, kind="core.build", server=job.ip, target=job.ip,
                       ok=job.state == "done", detail=detail)
             db.commit()
     except Exception:  # noqa: BLE001
         pass
+
+
+def _drive_note(body: BuildIn) -> Optional[str]:
+    if not (body.go and body.data_disk):
+        return None
+    if body.erase_disk:
+        return f"told to erase {body.data_disk} (serial {body.erase_disk}) for rangedata"
+    return f"told to use the empty drive {body.data_disk} for rangedata"
+
+
+def _confirmed_key(body: LoginIn, host: str) -> str:
+    """The key the host presents now, if it is still the one the admin confirmed."""
+    try:
+        _, now = presented_host_key(host, body.port)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"Could not reach SSH on {host} ({e.__class__.__name__})")
+    if now != body.fingerprint.strip():
+        raise HTTPException(status_code=409, detail="The host now presents a different SSH key. Check it again.")
+    return now
+
+
+@router.post("/drives", dependencies=[Depends(_platform_admin)])
+def drives(body: LoginIn):
+    """The host's drives, and whether it has the storage for the mirror's big
+    disk already. Changes no drive."""
+    host = _host(body.ip)
+    key = _confirmed_key(body, host)
+    shell = None
+    try:
+        shell = make_shell(host, body.port, body.username, body.password, key)
+        return CoreBuild(shell, BuildOptions(), Progress(), bundle=range_bundle).look_at_drives()
+    except BuildError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    except Exception as e:  # noqa: BLE001 - never with the password
+        raise HTTPException(status_code=502, detail=f"Could not look at {host} ({e.__class__.__name__})")
+    finally:
+        body.password = ""
+        if shell is not None:
+            shell.close()
 
 
 @router.post("", status_code=202)
@@ -264,17 +313,15 @@ def start_build(body: BuildIn, user=Depends(_platform_admin)):
     if bad:
         raise HTTPException(status_code=422, detail=f"Can't leave out: {', '.join(bad)}")
     try:
-        _, now = presented_host_key(host, body.port)
-    except Exception as e:  # noqa: BLE001
-        raise HTTPException(status_code=502, detail=f"Could not reach SSH on {host} ({e.__class__.__name__})")
-    if now != body.fingerprint.strip():
-        raise HTTPException(status_code=409, detail="The host now presents a different SSH key. Check it again.")
-    body.fingerprint = now
+        BuildOptions(data_disk=body.data_disk or None, erase_disk=body.erase_disk or None).check()
+    except BuildError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    body.fingerprint = _confirmed_key(body, host)
     with JOBS_LOCK:
         if any(j.ip == host and j.state == "running" for j in JOBS.values()):
             raise HTTPException(status_code=409, detail="ForgeRange is already running or following a build on this host")
         job = BuildJob(id=uuid.uuid4().hex, ip=host, go=body.go, follow_only=body.follow_only,
-                       standalone=body.standalone, actor_id=getattr(user, "id", None))
+                       standalone=body.standalone, drive=_drive_note(body), actor_id=getattr(user, "id", None))
         JOBS[job.id] = job
     start_thread(run_build, (job, body, host), f"core-build-{host}")
     return {"job_id": job.id}
