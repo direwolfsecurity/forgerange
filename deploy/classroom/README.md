@@ -263,7 +263,7 @@ To add a **student team's** server (standalone, Proxmox VE 8 or 9):
 2. Compare the certificate with the server's own page, and type the root password. It is used for this setup
    only and never saved.
 3. Read the list of changes and press **Set it up**. ForgeRange makes the team's network `vmbr1` if it is
-   missing, makes its own login that can only read, turns on One login (students open the server from ForgeRange
+   missing, makes its own login to read and take snapshots, turns on One login (students open the server from ForgeRange
    without a second password; needs HTTPS and `--ca-root`), and locks the server down.
 4. Write down the `instructor@pve` password. It is shown once.
 
@@ -273,11 +273,17 @@ ForgeRange and the server both need the internet for that; without it, setup sti
 No VM or container is stopped or deleted. **Just add it** only puts the server in the list, and **Set up** in its
 row does the rest later. Check permissions and One login are in the same row.
 
+**Nightly backups of the teams' servers.** With a Proxmox Backup Server, press **Connect** (or **Connect again**)
+under **Admin → Proxmox → Backup server** and type its root password once. From then on, setting up a team's
+server, or running Lock down on it, connects it: every VM and container is backed up each night, and a server
+that was off catches up when it is on again. Each server has a section of its own there and can't read or delete
+the others'. Students don't see the backups. To restore one, open the server as instructor, pick the storage
+`range-backups`, the backup, then **Restore**. The backup server keeps 7 daily, 4 weekly and 12 monthly backups.
+
 To add a practice server (a freshly installed, standalone Proxmox VE 8 or 9):
 
-1. Once: **Admin → Proxmox → Practice templates backup server**. On the Proxmox Backup Server, make an API
-   token and give it the DatastoreBackup role on one datastore; enter the server's address, the datastore, the
-   token id and its secret, check the certificate, save. This is how the lab templates get from one practice
+1. Once: **Admin → Proxmox → Backup server → Connect**: its address, check the certificate, then its root
+   password, used once and never saved. This is how the lab templates get from one practice
    server to the next, instead of being rebuilt on each.
 2. **Add server → Practice labs**: the server's IP, check its certificate against the server's own page (the
    node → System → Certificates), then the root password. The password is used for that setup only and never

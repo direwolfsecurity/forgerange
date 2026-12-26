@@ -70,11 +70,13 @@ def grants(storage: str = STORAGE) -> dict[str, str]:
     }
 
 
-def staff_grants(storage: str = STORAGE) -> dict[str, str]:
+def staff_grants(storage: str = STORAGE, backups: str = "") -> dict[str, str]:
     """What the instructors group is given: path -> role. Roles that come with
     Proxmox. They reach every VM and container, and only read the rest: none of
-    them can change accounts, permissions, storage or the server's network."""
+    them can change accounts, permissions, storage or the server's network.
+    backups: the storage with the nightly backups, so they can restore from it."""
     return {
+        **({f"/storage/{backups}": "PVEDatastoreUser"} if backups else {}),
         "/": "PVEAuditor",
         "/vms": "PVEVMAdmin",
         f"/pool/{POOL}": "PVEPoolAdmin",

@@ -5,7 +5,7 @@
 # range's certificate.
 #
 # Every step is safe to run again. The root password typed for it is never kept:
-# ForgeRange saves the API token made here, which can only read.
+# ForgeRange saves the API token made here, which can read and take snapshots.
 
 from __future__ import annotations
 
@@ -19,8 +19,9 @@ USER = "forgerange@pve"
 TOKEN = "team"
 TOKEN_ID = f"{USER}!{TOKEN}"
 ROLE = "ForgeRangeTeam"
-# Enough for "Check permissions" and the health check. Nothing that changes the server.
-PRIVS = ("Sys.Audit", "VM.Audit", "Datastore.Audit", "Pool.Audit", "SDN.Audit")
+# Reading, for "Check permissions" and the health check, and snapshots, which an
+# event takes when it starts. (In Proxmox that right also covers going back to one.)
+PRIVS = ("Sys.Audit", "VM.Audit", "Datastore.Audit", "Pool.Audit", "SDN.Audit", "VM.Snapshot")
 
 # Published by deploy/classroom/install.sh --ca-root.
 ROOT_CERTIFICATE = Path("/etc/forgerange/trust/root_ca.crt")
@@ -82,7 +83,7 @@ def make_bridge(api: ServerApi, node: str, card: str) -> str:
 # ------------------------------------------------------------------ ForgeRange's own login
 
 def make_login(api: ServerApi) -> str:
-    """The user, its read-only role and a new token. Returns the token's secret."""
+    """The user, its role and a new token. Returns the token's secret."""
     privs = ",".join(PRIVS)
     if ROLE in {r.get("roleid") for r in api.get("access/roles") or []}:
         api.put(f"access/roles/{ROLE}", {"privs": privs})

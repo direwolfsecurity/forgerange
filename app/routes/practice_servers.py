@@ -29,9 +29,11 @@ from app.core.security import fernet_decrypt, fernet_encrypt, get_current_user
 from app.db import SessionLocal, get_db
 from app.models import ProxmoxNode, User
 from app.models.practice import PracticeBackupServer, PracticeRun
+from app.models.range_asset import RangeAsset
+from app.services.lockdown import backups as team_backups
 from app.services.operations.admin_log import log_admin
 from app.services.practice.server_setup import (
-    PBS_TOKEN_ID, TOKEN_ID, BackupServer, NewDatastore, PbsRootApi, PracticeServerSetup, ProxmoxRootApi,
+    PBS_TOKEN_ID, TOKEN_ID, BackupServer, NewDatastore, PbsRootApi, PbsTokenApi, PracticeServerSetup, ProxmoxRootApi,
     SetupError, SetupOptions, connect_backup_server, inspect_backup_server,
 )
 from runtime.proxmox_tls import fetch_fingerprint, normalize_fingerprint
@@ -73,6 +75,12 @@ def _host(text: str) -> str:
     except ValueError:
         raise HTTPException(status_code=422, detail="Give the server's IP address")
     return host
+
+
+def saved_pbs_api(saved: PracticeBackupServer) -> PbsTokenApi:
+    """Seam for tests: the backup server, as the token ForgeRange saved. For reading."""
+    return PbsTokenApi(api_url_for(saved.server, saved.port), saved.fingerprint, saved.username,
+                       fernet_decrypt(saved.secret_encrypted))
 
 
 def api_url_for(host: str, port: int = PROXMOX_PORT) -> str:
@@ -279,13 +287,31 @@ def _backup_out(saved: PracticeBackupServer | None) -> dict:
     if saved is None:
         return {"configured": False}
     return {"configured": True, "server": saved.server, "port": saved.port, "datastore": saved.datastore,
-            "username": saved.username, "fingerprint": saved.fingerprint, "updated_at": saved.updated_at}
+            "username": saved.username, "fingerprint": saved.fingerprint, "updated_at": saved.updated_at,
+            "teams_ready": bool(saved.teams_secret_encrypted)}
 
 
 @router.get("/backup-server", dependencies=[Depends(_platform_admin)])
 def get_backup_server(db: Session = Depends(get_db)):
     """Never returns the secret."""
     return _backup_out(backup_server(db))
+
+
+@router.get("/backup-server/usage", dependencies=[Depends(_platform_admin)])
+def backup_server_usage(db: Session = Depends(get_db)):
+    """How full the datastore is, and each team server's newest backup."""
+    saved = backup_server(db)
+    if saved is None:
+        raise HTTPException(status_code=404, detail="No backup server is set")
+    try:
+        found = team_backups.usage(saved_pbs_api(saved), saved.datastore)
+    except SetupError as e:
+        raise HTTPException(status_code=502, detail=str(e)[:300])
+    # A section's name ends with the start of its server's id (TeamBackups.key).
+    names = {str(asset_id)[:8]: name for asset_id, name in db.query(RangeAsset.id, RangeAsset.name)}
+    for section in found["sections"]:
+        section["server"] = names.get(section["section"][-8:], section["section"])
+    return found
 
 
 @router.put("/backup-server", dependencies=[Depends(_platform_admin)])
@@ -306,6 +332,8 @@ def put_backup_server(body: BackupServerIn, db: Session = Depends(get_db)):
                                      secret_encrypted=fernet_encrypt(secret), fingerprint=fingerprint)
         db.add(saved)
     else:
+        if (saved.server, saved.datastore) != (host, body.datastore):
+            saved.teams_username = saved.teams_secret_encrypted = None      # those were for the other one
         saved.server, saved.port, saved.datastore = host, body.port, body.datastore
         saved.username, saved.fingerprint = body.username, fingerprint
         if secret:
@@ -317,6 +345,7 @@ def put_backup_server(body: BackupServerIn, db: Session = Depends(get_db)):
 
 
 PBS_PORT = 8007
+TEAMS_READY = "backup.teams_ready"
 
 
 class NewDatastoreIn(BaseModel):
@@ -382,7 +411,8 @@ def connect_backup(body: BackupConnectIn, db: Session = Depends(get_db), user=De
     POST /fingerprint with port 8007."""
     host, confirmed, api = _pbs_login(body)
     saved = backup_server(db)
-    keep = saved is not None and saved.server == host and saved.username == PBS_TOKEN_ID
+    same_server = saved is not None and saved.server == host
+    keep = same_server and saved.username == PBS_TOKEN_ID
     create = NewDatastore(**body.create.model_dump()) if body.create else None
     try:
         result = connect_backup_server(api, datastore=(body.datastore or None), keep_token=keep, create=create)
@@ -402,12 +432,25 @@ def connect_backup(body: BackupConnectIn, db: Session = Depends(get_db), user=De
         if result.secret:
             saved.secret_encrypted = fernet_encrypt(result.secret)
         saved.updated_at = datetime.now(timezone.utc)
+    lines = list(result.lines)
+    try:
+        password, more = team_backups.prepare_backup_server(
+            api, result.datastore, keep_login=same_server and bool(saved.teams_secret_encrypted))
+        lines += more + ["Ready for the teams' servers: run Lock down on each to connect it"]
+        if password:
+            saved.teams_username, saved.teams_secret_encrypted = team_backups.USER, fernet_encrypt(password)
+            # From here on the team servers' rows say to lock them down again.
+            log_admin(db, actor_id=getattr(user, "id", None), kind=TEAMS_READY, server=host,
+                      detail="The backup server is ready for the teams' servers")
+    except SetupError as e:
+        # The practice templates work without it.
+        saved.teams_username = saved.teams_secret_encrypted = None
+        lines.append(f"Not ready for the teams' servers yet: {e}")
     log_admin(db, actor_id=getattr(user, "id", None), kind="backup.connect", server=host,
               target=result.datastore, detail=f"Connected, datastore {result.datastore}"
               + (", new token" if result.secret else ""))
     record_backup_server(db, host)
     db.commit()
-    lines = list(result.lines)
     practice = db.query(ProxmoxNode).filter(ProxmoxNode.practice_labs.is_(True)).count()
     if practice and result.secret:
         lines.append(f"Run Set up again on your {practice} practice server(s) so they use this backup server's new token")

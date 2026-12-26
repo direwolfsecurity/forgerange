@@ -18,6 +18,7 @@ import { PermissionsCheckDialog } from "./PermissionsCheckDialog";
 const STATE: Record<TeamServer["next"], string> = {
   set_up: "Not locked down yet",
   lock_again: "One login changed: lock down again",
+  back_up: "Not backed up yet: lock down again",
   team: "Locked down, no team",
   one_login: "Locked down",
   ready: "Ready",
@@ -103,7 +104,7 @@ export function TeamServersPanel({ refresh, onSetUp }: { refresh: number; onSetU
                   </Button>
                   <Button
                     size="sm"
-                    variant={s.next === "lock_again" ? "default" : "outline"}
+                    variant={s.next === "lock_again" || s.next === "back_up" ? "default" : "outline"}
                     disabled={!s.address}
                     onClick={() => setChecking(s)}
                   >

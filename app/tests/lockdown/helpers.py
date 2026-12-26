@@ -48,6 +48,8 @@ class FakeServer:
         self.storage = ["local", "rangedata"]
         self.storage_info: dict[str, dict] = {}
         self.realms = {"pam": {"type": "pam"}, "pve": {"type": "pve"}}
+        self.stores: dict[str, dict] = {}      # storages as "storage" lists them, with their settings
+        self.jobs: list[dict] = []
         self.content = {"iso": [{}], "vztmpl": [{}]}
 
     def get(self, path, /, **params):
@@ -77,6 +79,8 @@ class FakeServer:
             "access/users": [{"userid": u, **v} for u, v in self.users.items()],
             "access/acl": self.acl,
             "nodes/pve-a/network": self.network,
+            "storage": [{"storage": s, **v} for s, v in self.stores.items()],
+            "cluster/backup": self.jobs,
             "pools": [{"poolid": p} for p in self.pools],
             "cluster/resources": [{"vmid": i, "node": "pve-a", **g} for i, (g, _) in self.guests.items()],
             "nodes/pve-a/storage": [{"storage": s, **self.storage_info.get(s, {})} for s in self.storage],
@@ -125,6 +129,12 @@ class ChangingServer(FakeServer):
         elif path == "access/roles":
             assert data["roleid"] not in self.roles
             self.roles[data["roleid"]] = set(data["privs"].split(","))
+        elif path == "storage":
+            assert data["storage"] not in self.stores
+            self.stores[data["storage"]] = {k: v for k, v in data.items() if k not in ("storage", "password")}
+        elif path == "cluster/backup":
+            assert data["storage"] in self.stores
+            self.jobs.append(dict(data))
         elif path == "pools":
             self.pools.append(data["poolid"])
         elif path == "access/users":
@@ -157,6 +167,9 @@ class ChangingServer(FakeServer):
                 self.acl = [a for a in self.acl if {**a, "propagate": 1} != row]
             else:
                 self.acl.append(row)
+        elif path.startswith("storage/"):
+            assert not {"server", "datastore", "type"} & set(data)       # Proxmox can't change these
+            self.stores[path.split("/")[-1]].update({k: v for k, v in data.items() if k != "password"})
         elif path.startswith("access/domains/"):
             assert "username-claim" not in data and "type" not in data
             self.realms[path.split("/")[-1]].update(data)
@@ -177,6 +190,9 @@ class ChangingServer(FakeServer):
         self._change("delete", path, params)
         if path.startswith("access/domains/"):
             del self.realms[path.split("/")[-1]]
+            return
+        if path.startswith("storage/"):
+            del self.stores[path.split("/")[-1]]
             return
         self.consoles = [c for c in self.consoles if c["upid"] != unquote(path.split("/")[-1])]
 

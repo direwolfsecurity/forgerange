@@ -4,7 +4,7 @@
 #
 #   look   reads the server and answers with everything setup would do. Changes nothing.
 #   add    "Just add it": puts the server in the Range Inventory. Doesn't touch the server.
-#   start  adds it, makes the team's bridge, and makes ForgeRange's own read-only login.
+#   start  adds it, makes the team's bridge, and makes ForgeRange's own small login.
 #   downloads  has the server download an installer and a container template.
 #
 # After start, the page turns on one login and locks the server down with the
@@ -121,7 +121,8 @@ def _read(db: Session, body: LoginIn, host: str, *, one_login: bool = False):
         api = servers.typed_write_api(host, servers._same_certificate(host, body.fingerprint),
                                       body.username, body.password)
         seen = inspect_server(servers.ReadOnly(api.get), team_users=servers._players(db, team),
-                              own_logins=[setup.TOKEN_ID], login=body.username, assume_one_login=one_login)
+                              own_logins=[setup.TOKEN_ID], login=body.username, assume_one_login=one_login,
+                              backups=servers.backups_for(db, host))
     except (CannotSee, SetupError) as e:
         raise HTTPException(status_code=422, detail=str(e)[:300])
     if not may_run(seen, body.username):
@@ -134,7 +135,7 @@ def look(body: LookIn, db: Session = Depends(get_db)):
     host = _host(body.ip)
     _not_something_else(db, host)
     _, seen, _ = _read(db, body, host, one_login=body.one_login)
-    report, plan = seen.report, make_plan(seen)
+    report, plan = seen.report, make_plan(seen, setting_up=True)
     try:
         bridge = setup.bridge_choice(seen.api, report.node)
     except SetupError as e:
@@ -173,7 +174,7 @@ def start(body: StartIn, db: Session = Depends(get_db), user=Depends(servers._pl
             done.append(setup.make_bridge(api, seen.report.node, body.bridge_card))
         secret = setup.make_login(api)
         _save_login(db, asset, host, body.fingerprint, secret)
-        done.append("ForgeRange has its own read-only login")
+        done.append("ForgeRange has its own login, to read and take snapshots")
     except SetupError as e:
         error = str(e)[:300]
     log_admin(db, actor_id=getattr(user, "id", None), kind="server.setup", server=asset.name,

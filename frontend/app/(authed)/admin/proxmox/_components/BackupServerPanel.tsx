@@ -1,7 +1,8 @@
 "use client";
 
-// The Proxmox Backup Server that carries the practice lab templates from one
-// practice server to the next. Connect: IP and root password typed once,
+// The Proxmox Backup Server. It carries the practice lab templates from one
+// practice server to the next, and holds the nightly backups of the teams'
+// servers. Connect: IP and root password typed once,
 // ForgeRange makes its own user and API token there (the password is never
 // stored, nobody copies a secret). "Enter by hand" keeps the old way: a token
 // made on the backup server and pasted here. The secret is stored encrypted
@@ -14,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api } from "@/lib/api";
 import type { BackupServerInfo, BackupServerLook } from "@/lib/api/practiceServers";
+import { BackupServerUsagePanel } from "./BackupServerUsagePanel";
 
 const NEW = "__new__";
 
@@ -197,6 +199,13 @@ export function BackupServerPanel({ onChange }: { onChange: (info: BackupServerI
           </div>
         </div>
       )}
+      {mode === "view" && info?.configured && !info.teams_ready && (
+        <p>
+          The teams&apos; servers aren&apos;t backed up here yet. Press <b>Connect again</b> once, then run Lock down on each
+          team&apos;s server.
+        </p>
+      )}
+      {mode === "view" && info?.configured && <BackupServerUsagePanel key={info.updated_at} />}
       {mode === "view" && lines.length > 0 && (
         <ul className="list-disc space-y-0.5 pl-5 text-xs text-muted-foreground">
           {lines.map((line) => (
@@ -209,7 +218,7 @@ export function BackupServerPanel({ onChange }: { onChange: (info: BackupServerI
         <div className="space-y-3">
           <p className="text-xs text-muted-foreground">
             Type the backup server&apos;s root login once. ForgeRange looks at it, makes a datastore if you want one, makes its
-            own user and API token there, and keeps the token secret. The password is not stored.
+            own two logins there (one for the practice templates, one for the teams&apos; backups), and keeps their secrets. The password is not stored.
           </p>
           <div className="grid grid-cols-2 gap-3">
             {addressFields}
@@ -240,7 +249,7 @@ export function BackupServerPanel({ onChange }: { onChange: (info: BackupServerI
           ) : (
             <div className="space-y-3">
               <fieldset className="space-y-2">
-                <legend className="font-medium">Datastore (where the template backups go)</legend>
+                <legend className="font-medium">Datastore (where the backups go)</legend>
                 {look.datastores.map((store) => (
                   <label key={store} className="flex items-center gap-2">
                     <input type="radio" name="pbs-choice" checked={choice === store} onChange={() => setChoice(store)} />

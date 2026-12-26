@@ -104,5 +104,8 @@ class PracticeBackupServer(Base):
     username: Mapped[str] = mapped_column(Text, nullable=False)
     secret_encrypted: Mapped[str] = mapped_column(Text, nullable=False)
     fingerprint: Mapped[str] = mapped_column(Text, nullable=False)
+    # The login for the teams' sections (migration 044). Null: not made yet.
+    teams_username: Mapped[Optional[str]] = mapped_column(Text)
+    teams_secret_encrypted: Mapped[Optional[str]] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())

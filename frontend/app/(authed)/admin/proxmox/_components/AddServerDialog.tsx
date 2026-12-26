@@ -355,7 +355,7 @@ export function AddServerDialog({
                 onChange={(e) => setPassword(e.target.value)}
               />
               <p className="text-xs text-muted-foreground">
-                Used for this setup only. ForgeRange never saves it, and makes its own login that can only read.
+                Used for this setup only. ForgeRange never saves it, and makes its own login, which can read and take snapshots.
               </p>
             </div>
             {https ? (
@@ -438,7 +438,7 @@ export function AddServerDialog({
                         Make the team&apos;s network {BRIDGE} on {card}
                       </li>
                     )}
-                    {!assetId && <li>Make ForgeRange&apos;s own login, which can only read</li>}
+                    {!assetId && <li>Make ForgeRange&apos;s own login, to read and take snapshots</li>}
                     {oneLogin && <li>Turn on One login{hostKey && ", and make the server trust the range's certificate"}</li>}
                     {look.plan.steps.map((s, i) => (
                       <li key={i}>{s}</li>

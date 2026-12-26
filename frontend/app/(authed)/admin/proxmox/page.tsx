@@ -376,7 +376,7 @@ export default function ProxmoxNodesPage() {
       <h2 className="text-xl font-semibold pt-4">Lab templates</h2>
       <LabTemplatesPanel backupConfigured={!!backup?.configured} />
 
-      <h2 className="text-xl font-semibold pt-4">Practice templates backup server</h2>
+      <h2 className="text-xl font-semibold pt-4">Backup server</h2>
       <BackupServerPanel onChange={setBackup} />
 
       <h2 className="text-xl font-semibold pt-4">Host and network</h2>

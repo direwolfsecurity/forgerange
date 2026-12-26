@@ -24,6 +24,17 @@ export interface BackupServerInfo {
   username?: string;
   fingerprint?: string;
   updated_at?: string;
+  /** ForgeRange can connect the teams' servers to it. False: connect it again. */
+  teams_ready?: boolean;
+}
+
+export interface BackupServerUsage {
+  total: number;
+  used: number;
+  avail: number;
+  /** Unix time. In the past: it isn't filling up. Null: too early to say. */
+  full_at: number | null;
+  sections: { section: string; server: string; guests: number; newest: number | null }[];
 }
 
 export interface PracticeSetupBody {
@@ -128,6 +139,7 @@ export const practiceServersApi = {
     post<PracticeSetupBody, { job_id: string }>("/api/practice-servers", body),
   getPracticeSetup: (jobId: string) => get<SetupJob>(`/api/practice-servers/jobs/${jobId}`),
   getBackupServer: () => get<BackupServerInfo>("/api/practice-servers/backup-server"),
+  getBackupServerUsage: () => get<BackupServerUsage>("/api/practice-servers/backup-server/usage"),
   saveBackupServer: (body: BackupServerBody) =>
     put<BackupServerBody, BackupServerInfo>("/api/practice-servers/backup-server", body),
   inspectBackupServer: (body: BackupLoginBody) =>

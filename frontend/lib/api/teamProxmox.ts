@@ -13,12 +13,13 @@ export interface TeamServer {
   saved_login: string | null;
   /** Students sign in to it through ForgeRange. */
   one_login: boolean;
-  /** What to do next with it. lock_again: One login changed after the last lockdown. */
-  next: "set_up" | "lock_again" | "team" | "one_login" | "ready";
+  /** What to do next with it. lock_again: One login changed after the last lockdown.
+   *  back_up: locked down before the backup server was ready for it. */
+  next: "set_up" | "lock_again" | "back_up" | "team" | "one_login" | "ready";
 }
 
 export type FindingLevel = "ok" | "fix" | "look" | "unknown";
-export type FindingArea = "server" | "accounts" | "permissions" | "network" | "guests" | "storage";
+export type FindingArea = "server" | "accounts" | "permissions" | "network" | "guests" | "storage" | "backups";
 
 export interface LockdownReport {
   node: string;

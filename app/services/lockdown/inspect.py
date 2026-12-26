@@ -16,9 +16,10 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
-from typing import Any, Callable, Iterable, Protocol
+from typing import Any, Callable, Iterable, Optional, Protocol
 
-from app.services.lockdown import target
+from app.services.lockdown import setup, target
+from app.services.lockdown.backups import JOB, STORAGE as BACKUP_STORAGE, TeamBackups
 
 ROOT = "root@pam"
 
@@ -51,7 +52,7 @@ class CannotSee(RuntimeError):
 @dataclass
 class Finding:
     level: str        # ok | fix | look | unknown
-    area: str         # server | accounts | permissions | network | guests | storage
+    area: str         # server | accounts | permissions | network | guests | storage | backups
     text: str
     by_hand: bool = False     # a person has to fix it: lockdown doesn't
 
@@ -143,10 +144,15 @@ def check_login(api: ReadApi) -> None:
 
 class Inspector:
     def __init__(self, api: ReadApi, *, team_users: Iterable[str] | None = None,
-                 own_logins: Iterable[str] = (), assume_one_login: bool = False):
+                 own_logins: Iterable[str] = (), assume_one_login: bool = False,
+                 backups: Optional[TeamBackups] = None):
         """team_users: ForgeRange usernames on the server's team, or None when
         the server has no team. own_logins: accounts ForgeRange itself uses.
-        assume_one_login: answer as if one login was turned on just before."""
+        assume_one_login: answer as if one login was turned on just before.
+        backups: the backup server, when ForgeRange can connect this server to it."""
+        self.backups = backups
+        self.backup_storage: dict | None = None     # what the server has now
+        self.backup_job: dict | None = None
         self.assume_one_login = assume_one_login
         self.api = api
         self.team_names = None if team_users is None else set(team_users)
@@ -170,6 +176,7 @@ class Inspector:
         steps: list[tuple[str, str, Callable[[], None]]] = [
             ("server", "the server", self._server),
             ("storage", "the storage", self._storage),       # before the permissions: they depend on it
+            ("backups", "the backups", self._backups),       # and on this
             ("accounts", "the accounts", self._accounts),
             ("permissions", "the permissions", self._permissions),
             ("network", "the network bridges", self._network),
@@ -289,8 +296,14 @@ class Inspector:
         """group -> path -> role, for the groups lockdown gives rights to."""
         wanted = {self.group: target.grants(self.disk_storage)}
         if self.self_made:
-            wanted[target.STAFF_SIGNIN_GROUP] = target.staff_grants(self.disk_storage)
+            wanted[target.STAFF_SIGNIN_GROUP] = target.staff_grants(
+                self.disk_storage, BACKUP_STORAGE if self.backups or self.backup_storage else "")
         return wanted
+
+    @property
+    def own_role_outdated(self) -> bool:
+        """The role "Add server" made for ForgeRange has other privileges than it should."""
+        return setup.ROLE in self.roles and self.roles[setup.ROLE] != set(setup.PRIVS)
 
     def is_staff(self, userid: str) -> bool:
         return userid in self.own or self.users.get(userid, {}).get("kind") in STAFF
@@ -325,6 +338,8 @@ class Inspector:
                 if (group, path, role) not in have:
                     r.add("fix", "permissions", f"The group {group} is missing {role} on {path}.")
 
+        if self.own_role_outdated:
+            r.add("fix", "permissions", "ForgeRange's own login can't take the snapshots an event starts with.")
         for role, privs in target.ROLES.items():
             if role not in self.roles:
                 r.add("fix", "permissions", f"The role {role} is missing.")
@@ -453,11 +468,33 @@ class Inspector:
             else:
                 r.add("fix", "storage", f"No {what} on {target.ISO_STORAGE}.")
 
+    # -- backups --
+
+    def _backups(self) -> None:
+        r = self.report
+        self.backup_storage = next((s for s in self.api.get("storage") or []
+                                    if s.get("storage") == BACKUP_STORAGE), None)
+        if self.backups is None:
+            return                       # no backup server in ForgeRange: nothing to compare with
+        self.backup_job = next((j for j in self.api.get("cluster/backup") or [] if j.get("id") == JOB), None)
+        connected = self.backups.connected(self.backup_storage)
+        if not connected:
+            r.add("fix", "backups", "This server isn't connected to the backup server.")
+        if self.backup_job is None:
+            r.add("fix", "backups", "There is no nightly backup of the VMs and containers.")
+        elif not is_on(self.backup_job.get("enabled"), default=True):
+            r.add("look", "backups", f"The nightly backup {JOB} is turned off. Is that expected?")
+        elif connected:
+            r.add("ok", "backups", "Every VM and container is backed up each night "
+                  f"({self.backup_job.get('schedule')}). Students can't see the backups.")
+
 
 def inspect_server(api: ReadApi, *, team_users: Iterable[str] | None, own_logins: Iterable[str] = (),
-                   login: str = "", assume_one_login: bool = False) -> Inspector:
+                   login: str = "", assume_one_login: bool = False,
+                   backups: Optional[TeamBackups] = None) -> Inspector:
     """Read everything. The answer is in .report; lockdown plans from the rest."""
-    seen = Inspector(api, team_users=team_users, own_logins=own_logins, assume_one_login=assume_one_login)
+    seen = Inspector(api, team_users=team_users, own_logins=own_logins, assume_one_login=assume_one_login,
+                     backups=backups)
     seen.run()
     seen.report.login = login
     return seen
