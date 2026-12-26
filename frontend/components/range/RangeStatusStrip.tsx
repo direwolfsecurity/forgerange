@@ -1,7 +1,7 @@
 "use client";
 
 // A thin strip that shows whether the range's shared services are up:
-// the grey internet (DNS, mirror, CA, time...), ForgeRange and the checker.
+// the grey (DNS, mirror, CA, time...), ForgeRange and the checker.
 // It reads the checker's public list through ForgeRange, so students see
 // it too. Red cell services are never in that list.
 //

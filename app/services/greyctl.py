@@ -1,7 +1,7 @@
 # app/services/greyctl.py
 #
 # Talks to greyctl, the range control server (range repo, assets/white/control;
-# its API.md is the reference). greyctl changes what the fake internet says:
+# its API.md is the reference). greyctl changes what the grey says:
 # GeoIP, whois, DNS, the registrar, the MQTT broker and the package mirror,
 # and it saves and restores snapshots of all of that.
 #

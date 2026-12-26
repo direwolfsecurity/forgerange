@@ -94,7 +94,7 @@ export function LabTemplatesPanel({ backupConfigured }: { backupConfigured: bool
         15 minutes, or now). Each template keeps one VM number on every server.
       </p>
       {!backupConfigured && (
-        <p className="text-amber-500">Connect the backup server below first: templates travel through it.</p>
+        <p className="text-amber-500">Connect the backup server first, on the White tab: templates travel through it.</p>
       )}
 
       <div className="flex gap-2">

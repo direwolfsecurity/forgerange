@@ -398,7 +398,7 @@ export default function DefenseControlPage() {
               <div className="space-y-1 text-sm text-comp-text">
                 <label className="flex items-center gap-2">
                   <input type="checkbox" checked={greySnap} onChange={(e) => setGreySnap(e.target.checked)} />
-                  Save the fake internet first (greyctl snapshot)
+                  Save the grey first (greyctl snapshot)
                   {!defense.greyctl && <span className="text-comp-text-faint">· greyctl is not set up</span>}
                 </label>
                 <label className="flex items-center gap-2">
@@ -410,7 +410,7 @@ export default function DefenseControlPage() {
             {defense.start_report.length > 0 && (
               <details className="text-xs text-comp-text-dim">
                 <summary className="cursor-pointer">
-                  What Start did{defense.grey_snapshot ? ` (fake internet saved as ${defense.grey_snapshot})` : ""}
+                  What Start did{defense.grey_snapshot ? ` (grey saved as ${defense.grey_snapshot})` : ""}
                 </summary>
                 <pre className="mt-2 whitespace-pre-wrap font-comp-mono">{defense.start_report.join("\n")}</pre>
               </details>

@@ -1,43 +1,54 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useState } from "react";
+// Every Proxmox server once, on a tab for what it is for. The tab is kept in the
+// address (?tab=grey), so a link or a refresh opens the same one.
+
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import { api } from "@/lib/api";
 import { useAppShell } from "@/components/shell/AppShellContext";
 import { canManageInfrastructure } from "@/lib/capabilities/infrastructure";
 import type { ProxmoxNode } from "@/lib/types";
-import type { TeamServer } from "@/lib/api/teamProxmox";
-import { ROLE_LABEL, ROLE_ORDER, type NodeRole } from "@/lib/proxmox/roles";
+import type { StaffServer, TeamServer } from "@/lib/api/teamProxmox";
+import { SERVER_TABS, type NodeRole, type ServerTab } from "@/lib/proxmox/roles";
 
 import { Button } from "@/components/ui/button";
-import { Plus, Edit2, Trash2, Plug, ShieldCheck, ShieldOff, Wand2 } from "lucide-react";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Plus } from "lucide-react";
 import type { BackupServerInfo } from "@/lib/api/practiceServers";
 import { PracticeSetupDialog } from "./_components/PracticeSetupDialog";
 import { BackupServerPanel } from "./_components/BackupServerPanel";
 import { LabTemplatesPanel } from "./_components/LabTemplatesPanel";
-import { StaffServersPanel } from "./_components/StaffServersPanel";
-import { TeamServersPanel } from "./_components/TeamServersPanel";
+import { ServersTable, needsYou, toRows } from "./_components/ServersTable";
 import { GreyCoreBuildPanel } from "./_components/GreyCoreBuildPanel";
 import { AddServerDialog } from "./_components/AddServerDialog";
 import { NodeFormDialog } from "./_components/NodeFormDialog";
-import { HostAndNetwork } from "./_components/HostAndNetwork";
 
-function fmt(ts?: string | null) {
-  return ts ? new Date(ts).toLocaleString() : "never";
+export default function ProxmoxPage() {
+  return (
+    <Suspense fallback={null}>
+      <ProxmoxServers />
+    </Suspense>
+  );
 }
 
-// The health loop checks every minute. A status older than this was not
-// refreshed by it, so it may no longer be true.
-const STALE_AFTER_MS = 5 * 60 * 1000;
-const isStale = (ts?: string | null) =>
-  !ts || Date.now() - new Date(ts).getTime() > STALE_AFTER_MS;
+function ProxmoxServers() {
+  const params = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+  const asked = params.get("tab");
+  const tab: ServerTab = SERVER_TABS.find((t) => t.id === asked)?.id ?? "blue";
+  const setTab = (next: ServerTab) => router.replace(`${pathname}?tab=${next}`, { scroll: false });
 
-export default function ProxmoxNodesPage() {
   const { capabilities } = useAppShell();
   const allowed = canManageInfrastructure(capabilities);
 
   const [nodes, setNodes] = useState<ProxmoxNode[]>([]);
+  const [teams, setTeams] = useState<TeamServer[]>([]);
+  const [staff, setStaff] = useState<StaffServer[]>([]);
+  const rows = useMemo(() => toRows(nodes, teams, staff), [nodes, teams, staff]);
   const [loading, setLoading] = useState(true);
   // After the first load, refreshes happen in the background: replacing the
   // page with "Loading" would close (and reset) any open dialog.
@@ -55,7 +66,6 @@ export default function ProxmoxNodesPage() {
   const [startRole, setStartRole] = useState<NodeRole | null>(null);
   // Add server: open for a new one ("new") or for a team server that was only added so far.
   const [adding, setAdding] = useState<"new" | TeamServer | null>(null);
-  const [teamRefresh, setTeamRefresh] = useState(0);
   const [setupOpen, setSetupOpen] = useState(false);
   // Set: run setup again on this server; null: set up a new one.
   const [setupServer, setSetupServer] = useState<ProxmoxNode | null>(null);
@@ -70,18 +80,22 @@ export default function ProxmoxNodesPage() {
     setLoading(true);
     setError(null);
     try {
-      setNodes((await api.listProxmoxNodes()) ?? []);
+      const [n, t, s] = await Promise.all([api.listProxmoxNodes(), api.listTeamServers(), api.listStaffServers()]);
+      setNodes(n ?? []);
+      setTeams(t);
+      setStaff(s);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load nodes");
+      setError(err instanceof Error ? err.message : "Could not load the servers");
     } finally {
       setLoading(false);
       setLoadedOnce(true);
     }
   }, [allowed]);
 
+  // Again when the backup server was connected: it is in the list too.
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, backup?.updated_at]);
 
   async function test(node: ProxmoxNode) {
     setTesting(node.id);
@@ -163,23 +177,22 @@ export default function ProxmoxNodesPage() {
   if (!allowed) {
     return (
       <div className="p-6 text-sm text-muted-foreground">
-        Only the platform administrator can manage Proxmox nodes.
+        Only the platform administrator can manage the Proxmox servers.
       </div>
     );
   }
 
   if (loading && !loadedOnce) {
-    return <div className="p-6 text-sm text-muted-foreground">Loading nodes…</div>;
+    return <div className="p-6 text-sm text-muted-foreground">Loading the servers…</div>;
   }
 
   return (
     <div className="p-6 space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">Proxmox nodes</h1>
+          <h1 className="text-2xl font-semibold">Proxmox servers</h1>
           <p className="text-sm text-muted-foreground">
-            Platform infrastructure shared by every organization. Session
-            capacity is the number of sessions a node runs at once.
+            Every server in the range, by what it is for.
           </p>
         </div>
         <div className="flex gap-2">
@@ -221,177 +234,73 @@ export default function ProxmoxNodesPage() {
         </div>
       )}
 
-      <div className="rounded-md border overflow-hidden">
-        <table className="w-full text-sm">
-          <thead className="bg-muted/40">
-            <tr>
-              <th className="px-3 py-2 text-left">Name</th>
-              <th className="px-3 py-2 text-left">Address</th>
-              <th className="px-3 py-2 text-left">User</th>
-              <th className="px-3 py-2 text-left">Status</th>
-              <th className="px-3 py-2 text-left">Certificate</th>
-              <th className="px-3 py-2 text-left">Last checked</th>
-              <th className="px-3 py-2 text-right">Capacity</th>
-              <th className="px-3 py-2 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {ROLE_ORDER.map((role) => {
-              const group = nodes.filter((n) => (n.role ?? (n.practice_labs ? "practice" : "infrastructure")) === role);
-              if (group.length === 0) return null;
-              return (
-                <Fragment key={role}>
-                  <tr className="border-t bg-muted/20">
-                    <td colSpan={8} className="px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                      {ROLE_LABEL[role]} <span className="font-normal">({group.length})</span>
-                    </td>
-                  </tr>
-                  {group.map((n) => (
-              <tr key={n.id} className="border-t">
-                <td className="px-3 py-2">{n.name ?? "—"}</td>
-                <td className="px-3 py-2 text-muted-foreground">
-                  <div>{n.ip_address}</div>
-                  <div className="text-xs">{n.api_url}</div>
-                </td>
-                <td className="px-3 py-2 text-muted-foreground">{n.username}</td>
-                <td className="px-3 py-2">
-                  {n.status ?? "unknown"}
-                  {isStale(n.last_checked) && (
-                    <span
-                      className="ml-1 text-xs text-muted-foreground"
-                      title="Not checked in the last 5 minutes. Click Test connection, or check that the node health service is running."
-                    >
-                      (stale)
-                    </span>
-                  )}
-                </td>
-                <td className="px-3 py-2 text-muted-foreground">
-                  {n.tls_fingerprint ? (
-                    <span title={n.tls_fingerprint} className="inline-flex items-center gap-1">
-                      <ShieldCheck className="w-4 h-4" /> pinned
-                    </span>
-                  ) : (
-                    <span
-                      title="Connections to this node are not verified. Test the connection to pin it."
-                      className="inline-flex items-center gap-1"
-                    >
-                      <ShieldOff className="w-4 h-4" /> not verified
-                    </span>
-                  )}
-                </td>
-                <td className="px-3 py-2 text-muted-foreground">
-                  {fmt(n.last_checked)}
-                </td>
-                <td className="px-3 py-2 text-right">
-                  {n.practice_labs ? (
-                    <span title={`Practice labs: vmbr${n.practice_bridge_first} +${n.practice_bridge_count - 1}, pool ${n.practice_pool}`}>
-                      {n.practice_max_labs} labs
-                    </span>
-                  ) : (
-                    n.max_concurrent_sessions
-                  )}
-                </td>
-                <td className="px-3 py-2 text-right">
-                  <div className="flex justify-end gap-2">
-                    {n.practice_labs && (
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        title="Run setup again (bridges, login, backup server, templates)"
-                        onClick={() => {
-                          setSetupServer(n);
-                          setSetupOpen(true);
-                        }}
-                      >
-                        <Wand2 className="w-4 h-4" />
-                      </Button>
-                    )}
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      title="Test connection"
-                      disabled={testing === n.id}
-                      onClick={() => test(n)}
-                    >
-                      <Plug className="w-4 h-4" />
-                    </Button>
-                    {n.tls_fingerprint && (
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        title="Stop verifying the certificate"
-                        onClick={() => void forget(n)}
-                      >
-                        <ShieldOff className="w-4 h-4" />
-                      </Button>
-                    )}
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      title="Edit"
-                      onClick={() => {
-                        setEditing(n);
-                        setDialogOpen(true);
-                      }}
-                    >
-                      <Edit2 className="w-4 h-4" />
-                    </Button>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      title="Delete"
-                      onClick={() => remove(n)}
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </Button>
-                  </div>
-                </td>
-              </tr>
-                  ))}
-                </Fragment>
-              );
-            })}
-            {nodes.length === 0 && (
-              <tr>
-                <td colSpan={8} className="px-3 py-4 text-center text-muted-foreground">
-                  No servers yet. Press Add server to get started.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
+      <Tabs value={tab} onValueChange={(t) => setTab(t as ServerTab)}>
+        <TabsList className="flex-wrap h-auto">
+          {SERVER_TABS.map((t) => {
+            const inTab = rows.filter((r) => r.tab === t.id);
+            const waiting = inTab.filter(needsYou).length;
+            return (
+              <TabsTrigger key={t.id} value={t.id} className="gap-2 data-[state=active]:bg-none data-[state=active]:bg-white/10 data-[state=active]:text-foreground">
+                <span aria-hidden className={`h-2.5 w-2.5 rounded-full ${t.dot}`} />
+                {t.label}
+                <span className="text-muted-foreground">{inTab.length}</span>
+                {waiting > 0 && <span className="text-amber-500">{waiting} to do</span>}
+              </TabsTrigger>
+            );
+          })}
+        </TabsList>
+      </Tabs>
+
+      <p className="text-sm text-muted-foreground">{SERVER_TABS.find((t) => t.id === tab)?.about}</p>
+
+      <ServersTable
+        tab={tab}
+        rows={rows.filter((r) => r.tab === tab)}
+        testing={testing}
+        onChanged={() => void load()}
+        onSetUp={setAdding}
+        onTest={(n) => void test(n)}
+        onForget={(n) => void forget(n)}
+        onRemove={(n) => void remove(n)}
+        onEdit={(n) => {
+          setEditing(n);
+          setDialogOpen(true);
+        }}
+        onPracticeSetup={(n) => {
+          setSetupServer(n);
+          setSetupOpen(true);
+        }}
+      />
+
+      {tab === "practice" && (
+        <>
+          <h2 className="text-xl font-semibold pt-4">Lab templates</h2>
+          <LabTemplatesPanel backupConfigured={!!backup?.configured} />
+        </>
+      )}
+      {tab === "grey" && (
+        <>
+          <h2 className="text-xl font-semibold pt-4">Build a grey</h2>
+          <GreyCoreBuildPanel />
+        </>
+      )}
+      {/* Kept loaded on every tab: the others need to know if a backup server is connected. */}
+      <div className={tab === "white" ? "space-y-3" : "hidden"}>
+        <h2 className="text-xl font-semibold pt-4">Backups</h2>
+        <BackupServerPanel onChange={setBackup} />
       </div>
 
       <p className="text-sm text-muted-foreground">
-        What the servers are doing now (labs, usage, stopping a lab) is on{" "}
-        <Link className="underline" href="/admin/running">Running now</Link>; lab failures and what admins did are on{" "}
+        What the servers are doing now is on{" "}
+        <Link className="underline" href="/admin/running">Running now</Link>. What failed and what admins did is on{" "}
         <Link className="underline" href="/admin/logs">Logs</Link>.
       </p>
-
-      <h2 className="text-xl font-semibold pt-4">Team servers</h2>
-      <TeamServersPanel refresh={teamRefresh} onSetUp={setAdding} />
-
-      <h2 className="text-xl font-semibold pt-4">Range servers</h2>
-      <StaffServersPanel nodes={nodes} backup={backup} />
-
-      <h2 id="grey-core" className="text-xl font-semibold pt-4">Grey core</h2>
-      <GreyCoreBuildPanel />
-
-      <h2 className="text-xl font-semibold pt-4">Lab templates</h2>
-      <LabTemplatesPanel backupConfigured={!!backup?.configured} />
-
-      <h2 className="text-xl font-semibold pt-4">Backup server</h2>
-      <BackupServerPanel onChange={setBackup} />
-
-      <h2 className="text-xl font-semibold pt-4">Host and network</h2>
-      <HostAndNetwork nodes={nodes} />
 
       {adding && (
         <AddServerDialog
           server={adding === "new" ? null : adding}
           onClose={() => setAdding(null)}
           onChanged={() => {
-            setTeamRefresh((n) => n + 1);
             void load();
           }}
           onPractice={() => {
@@ -407,7 +316,7 @@ export default function ProxmoxNodesPage() {
           }}
           onGreyCore={() => {
             setAdding(null);
-            document.getElementById("grey-core")?.scrollIntoView({ behavior: "smooth" });
+            setTab("grey");
           }}
         />
       )}
