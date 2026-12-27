@@ -23,6 +23,10 @@ class ObjectiveIn(BaseModel):
     points: float = Field(ge=0, le=1000)
     answers: list[Answer] = Field(default_factory=list, max_length=20)    # fixed only
     shown: bool = False
+    # Flags only: the box the team's flag helper writes it to. All three, or none (put there by hand).
+    asset_id: Optional[UUID] = None     # the Proxmox server
+    vmid: Optional[int] = None
+    place: Optional[Literal["user", "root"]] = None
 
 
 class ObjectiveUpdate(BaseModel):
@@ -49,6 +53,43 @@ class ObjectiveOut(BaseModel):
     flag: Optional[str] = None                      # the current one
     flag_made_at: Optional[datetime] = None
     captured_by: list[str] = Field(default_factory=list)    # team names, in order
+    # Where the flag helper writes it; None = by hand.
+    path: Optional[str] = None
+    server_name: str = ""
+    vmid: Optional[int] = None
+    # by_hand, new (nothing found yet), ok, off, gone, no_agent, failed, or silent (the helper is)
+    box_state: str = "by_hand"
+    box_detail: str = ""
+    box_checked_at: Optional[datetime] = None
+    next_flag_waiting: bool = False
+
+
+class FlagBox(BaseModel):
+    vmid: int
+    name: str
+    kind: str                           # lxc or qemu
+    running: bool
+    hidden: bool                        # in the pool students can't see
+
+
+class FlagServer(BaseModel):
+    """A Proxmox server flags can go to, with its boxes as its helper last saw them."""
+    asset_id: UUID
+    name: str
+    team_id: Optional[UUID] = None
+    helper: Literal["none", "silent", "old", "ok"]
+    boxes: list[FlagBox] = Field(default_factory=list)
+
+
+class FlagAlertOut(BaseModel):
+    id: UUID
+    kind: Literal["deleted", "changed", "old", "rights"]
+    team_name: str = ""
+    box: str = ""
+    question: str = ""
+    first_at: datetime
+    last_at: datetime
+    times: int
 
 
 class SubmissionOut(BaseModel):

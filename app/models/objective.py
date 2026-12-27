@@ -40,10 +40,22 @@ class EventObjective(Base):
     shown: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
     created_by: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
+    # Migration 045: the box the flag helper writes it to. All null = put there by hand.
+    asset_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("forgerange.range_assets.id", ondelete="SET NULL")
+    )
+    vmid: Mapped[Optional[int]] = mapped_column(Integer)
+    place: Mapped[Optional[str]] = mapped_column(Text)
+    rotate_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    # What the helper found last: '' (nothing yet), ok, off, gone, no_agent, failed.
+    box_state: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
+    box_detail: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
+    box_checked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
 
 
 class EventObjectiveFlag(Base):
-    """One value of a flag objective. good_until None = the current one."""
+    """One value of a flag objective. good_until None = the current one, or the
+    next one while it is waiting to be put on the box."""
 
     __tablename__ = "event_objective_flags"
     __table_args__ = {"schema": "forgerange"}
@@ -57,6 +69,46 @@ class EventObjectiveFlag(Base):
     value: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
     made_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
     good_until: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    placed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    waiting: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+
+
+class FlagHelper(Base):
+    """The program on a team's Proxmox server that writes the flags. Its key is only kept as a hash."""
+
+    __tablename__ = "flag_helpers"
+    __table_args__ = {"schema": "forgerange"}
+
+    asset_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("forgerange.range_assets.id", ondelete="CASCADE"), primary_key=True
+    )
+    token_hash: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    installed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()"))
+    last_seen: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    guests: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
+
+
+class EventFlagAlert(Base):
+    """A flag that was deleted or changed on its box. Repeats soon after are counted here too."""
+
+    __tablename__ = "event_flag_alerts"
+    __table_args__ = {"schema": "forgerange"}
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    event_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("forgerange.events.id", ondelete="CASCADE"), nullable=False
+    )
+    objective_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("forgerange.event_objectives.id", ondelete="CASCADE"), nullable=False
+    )
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    first_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
+    last_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
+    times: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("1"))
 
 
 class EventSubmission(Base):

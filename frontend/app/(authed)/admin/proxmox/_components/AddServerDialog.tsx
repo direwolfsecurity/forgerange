@@ -73,6 +73,8 @@ export function AddServerDialog({
   const [result, setResult] = useState<LockdownResult | null>(null);
   const [ubuntu, setUbuntu] = useState(true);
   const [kali, setKali] = useState(false);
+  // Why the flag helper could not be installed: "" when it was, null when it was not tried.
+  const [helperProblem, setHelperProblem] = useState<string | null>(null);
   const [downloads, setDownloads] = useState<TeamServerDownloads | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -104,7 +106,7 @@ export function AddServerDialog({
   const connect = () =>
     attempt(async () => {
       setFingerprint((await api.readFingerprint(where.ip)).fingerprint);
-      // Only for one login's certificate step. A server without SSH can still be set up.
+      // For one login's certificate step and the flag helper. A server without SSH can still be set up.
       setHostKey(await api.readHostKey(where.ip).catch(() => null));
       setStep("login");
     });
@@ -167,6 +169,15 @@ export function AddServerDialog({
       // Also with nothing left to change: ForgeRange then knows the server is locked down.
       setDoing("Locking the server down");
       setResult(await api.lockTeamServer(id, { ...login, plan: look.plan.key }));
+      if (https && hostKey) {
+        setDoing("Installing the flag helper");
+        // Like the downloads below: never stop here, the passwords above have to be shown.
+        const helper = await api
+          .installFlagHelper(id, { password, ssh_fingerprint: hostKey.fingerprint, site })
+          .catch((err: unknown) => ({ installed: false, error: err instanceof Error ? err.message : "It did not work" }));
+        setHelperProblem(helper.installed ? "" : helper.error);
+        if (helper.installed) did("The flag helper is running");
+      }
       if (ubuntu) {
         setDoing("Starting the downloads");
         // The server is set up by now, and the passwords above have to be shown: never stop here.
@@ -211,6 +222,7 @@ export function AddServerDialog({
     setFinished([]);
     setLoginProblem(null);
     setResult(null);
+    setHelperProblem(null);
     setDownloads(null);
     setError(null);
   }
@@ -336,7 +348,7 @@ export function AddServerDialog({
                 Compare it with the server&apos;s own page: the node, then System, then Certificates.
               </p>
             </div>
-            {https && hostKey && oneLogin && (
+            {https && hostKey && (
               <div className="space-y-1">
                 <p>And its SSH key:</p>
                 <code className="block break-all text-xs">{hostKey.fingerprint}</code>
@@ -443,6 +455,7 @@ export function AddServerDialog({
                     {look.plan.steps.map((s, i) => (
                       <li key={i}>{s}</li>
                     ))}
+                    {https && hostKey && <li>Install the flag helper, which puts event flags on the team&apos;s boxes</li>}
                     {ubuntu && <li>Start the downloads below</li>}
                   </ol>
                 </section>
@@ -532,6 +545,12 @@ export function AddServerDialog({
                       {hasTeam
                         ? "Turn on One login when you can, then lock the server down again."
                         : "When the team has players, turn on One login or run Lock down again to make their accounts."}
+                    </li>
+                  )}
+                  {helperProblem && (
+                    <li className="break-words">
+                      The flag helper is not installed: {helperProblem} You only need it for events. Install it later
+                      from the server&apos;s ⋯ menu.
                     </li>
                   )}
                   {downloads && downloads.started.length > 0 && (

@@ -1,0 +1,13 @@
+# ForgeRange's flag helper on a team's Proxmox server. Installed by ForgeRange.
+[Unit]
+Description=ForgeRange flag helper (event flags on VMs and containers)
+After=network-online.target pve-guests.service
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/sbin/dw-flag-helper
+Restart=always
+RestartSec=15
+
+[Install]
+WantedBy=multi-user.target

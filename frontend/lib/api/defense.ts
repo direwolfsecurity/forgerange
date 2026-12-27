@@ -288,9 +288,43 @@ export interface Objective {
   flag: string | null;
   flag_made_at: string | null;
   captured_by: string[];
+  /** Where the flag helper writes it; null = by hand. */
+  path: string | null;
+  server_name: string;
+  vmid: number | null;
+  /** What the helper found last. new: nothing yet. silent: the helper itself stopped calling. */
+  box_state: "by_hand" | "new" | "ok" | "off" | "gone" | "no_agent" | "failed" | "silent";
+  box_detail: string;
+  box_checked_at: string | null;
+  next_flag_waiting: boolean;
+}
+
+/** A Proxmox server flags can go to, with its boxes as its helper last saw them. */
+export interface FlagServer {
+  asset_id: string;
+  name: string;
+  team_id: string | null;
+  helper: "none" | "silent" | "old" | "ok";
+  boxes: { vmid: number; name: string; kind: string; running: boolean; hidden: boolean }[];
+}
+
+/** A flag someone deleted or changed on its box. It was put back. */
+export interface FlagAlert {
+  id: string;
+  kind: "deleted" | "changed" | "old" | "rights";
+  team_name: string;
+  box: string;
+  question: string;
+  first_at: string;
+  last_at: string;
+  times: number;
 }
 
 export interface ObjectiveBody {
+  /** Flags only: the box the flag helper writes it to. All three, or none. */
+  asset_id?: string;
+  vmid?: number;
+  place?: "user" | "root";
   kind: "flag" | "fixed";
   question: string;
   team_id: string | null;
@@ -438,9 +472,11 @@ export const defenseApi = {
   listObjectives: (eventId: string) => get<Objective[]>(`${base(eventId)}/objectives`),
   addObjective: (eventId: string, body: ObjectiveBody) =>
     post<ObjectiveBody, Objective>(`${base(eventId)}/objectives`, body),
-  updateObjective: (eventId: string, id: string, body: Partial<Omit<ObjectiveBody, "kind" | "team_id">>) =>
+  updateObjective: (eventId: string, id: string, body: Partial<Omit<ObjectiveBody, "kind" | "team_id" | "asset_id" | "vmid" | "place">>) =>
     put<typeof body, Objective>(`${base(eventId)}/objectives/${id}`, body),
   deleteObjective: (eventId: string, id: string) => del<{ deleted: boolean }>(`${base(eventId)}/objectives/${id}`),
+  listFlagServers: (eventId: string) => get<FlagServer[]>(`${base(eventId)}/flag-servers`),
+  listFlagAlerts: (eventId: string) => get<FlagAlert[]>(`${base(eventId)}/flag-alerts`),
   newObjectiveFlag: (eventId: string, id: string) =>
     post<Record<string, never>, Objective>(`${base(eventId)}/objectives/${id}/new-flag`, {}),
   listSubmissions: (eventId: string) => get<Submission[]>(`${base(eventId)}/submissions`),

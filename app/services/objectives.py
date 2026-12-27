@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from app.models.defense import EventDefense, EventRedFinding
 from app.models.objective import EventObjective, EventObjectiveFlag, EventSubmission
+from app.services import flag_files
 from app.services.practice.scoring import normalize_answer
 
 TRIES_PER_MINUTE = 10
@@ -45,21 +46,27 @@ def make_flag() -> str:
 
 def current_flag(db: Session, objective_id) -> Optional[EventObjectiveFlag]:
     return (db.query(EventObjectiveFlag)
-            .filter(EventObjectiveFlag.objective_id == objective_id, EventObjectiveFlag.good_until.is_(None)).first())
+            .filter(EventObjectiveFlag.objective_id == objective_id, EventObjectiveFlag.good_until.is_(None),
+                    EventObjectiveFlag.waiting.is_(False)).first())
 
 
 def new_flag(db: Session, defense: EventDefense, objective: EventObjective) -> EventObjectiveFlag:
     """Give the objective a new flag. The one before it stays good for one more round."""
     old = current_flag(db, objective.id)
     if old is not None:
-        # While paused nobody can submit, so the old flag's round starts at resume.
-        start = defense.paused_at if defense.state == "paused" and defense.paused_at else _now()
-        old.good_until = start + timedelta(minutes=defense.round_minutes)
+        old.good_until = one_more_round(defense)
         db.flush()
     flag = EventObjectiveFlag(objective_id=objective.id, value=make_flag(), made_at=_now())
     db.add(flag)
     db.flush()
     return flag
+
+
+def one_more_round(defense: EventDefense) -> datetime:
+    """Until when a flag that was just replaced still counts."""
+    # While paused nobody can submit, so the old flag's round starts at resume.
+    start = defense.paused_at if defense.state == "paused" and defense.paused_at else _now()
+    return start + timedelta(minutes=defense.round_minutes)
 
 
 def pause_flags(db: Session, defense: EventDefense) -> None:
@@ -68,7 +75,8 @@ def pause_flags(db: Session, defense: EventDefense) -> None:
 
 
 def resume_flags(db: Session, defense: EventDefense) -> None:
-    """The event goes on: old flags that were still good at the pause get that time back."""
+    """The event goes on: old flags that were still good at the pause get that
+    time back, and new ones come that much later."""
     if defense.paused_at is None:
         return
     paused_for = _now() - defense.paused_at
@@ -77,6 +85,9 @@ def resume_flags(db: Session, defense: EventDefense) -> None:
             .filter(EventObjective.event_id == defense.event_id, EventObjectiveFlag.good_until > defense.paused_at))
     for flag in rows:
         flag.good_until += paused_for
+    for objective in db.query(EventObjective).filter(EventObjective.event_id == defense.event_id,
+                                                     EventObjective.rotate_at.isnot(None)):
+        objective.rotate_at += paused_for
     defense.paused_at = None
 
 
@@ -170,6 +181,8 @@ def submit(db: Session, defense: EventDefense, *, team, user, typed: str, questi
             row.points = (objective.points * percent_for(defense, row.place) / 100).quantize(
                 Decimal("0.01"), rounding=ROUND_HALF_UP)
             row.outcome = "captured" if row.points > 0 else "logged"
+            if flag is not None and flag.good_until is None and not defense.repeat_pays:
+                flag_files.change_soon(objective)
     db.add(row)
     db.flush()
     if row.outcome == "captured":
