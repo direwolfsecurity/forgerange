@@ -282,12 +282,15 @@ def test_a_test_grey_leaves_the_live_greys_rows_alone(db):
     for n, (host, standalone, checks) in enumerate([("192.0.2.7", False, 0), ("192.0.2.8", True, 3),
                                                     ("192.0.2.8", True, 0)]):
         job = core_build_routes.BuildJob(id=f"t{n}", ip=host, go=True, follow_only=False, standalone=standalone)
-        job.state, job.progress.checks_failed, job.progress.assets = "done", checks, boxes
+        extra = [{"name": "checker", "ctid": "121", "ip": "192.0.2.161", "net": "white"}] if standalone else []
+        job.state, job.progress.checks_failed, job.progress.assets = "done", checks, boxes + extra
         core_build_routes._record_assets(job, lambda: contextlib.nullcontext(db))
         lines += job.progress.lines
     live = db.query(RangeAsset).filter(RangeAsset.mgmt_address == "192.0.2.160").one()
     assert (live.added_ref, live.status) == ("192.0.2.7/105", "verified")
-    assert sum("another device has their addresses" in line for line in lines) == 2
+    assert sum("this is a test build" in line for line in lines) == 2
+    # A box the live grey has no row for stays out too: its address belongs to the live range.
+    assert db.query(RangeAsset).filter(RangeAsset.mgmt_address == "192.0.2.161").count() == 0
 
 
 def test_a_first_grey_without_a_core_switch_is_recorded_and_updated(db):
