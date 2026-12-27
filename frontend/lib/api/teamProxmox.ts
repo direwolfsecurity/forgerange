@@ -13,6 +13,8 @@ export interface TeamServer {
   saved_login: string | null;
   /** Students sign in to it through ForgeRange. */
   one_login: boolean;
+  /** The program that puts event flags on its boxes. silent: it stopped calling. old: it needs an update. */
+  flag_helper: "none" | "silent" | "old" | "ok";
   /** What to do next with it. lock_again: One login changed after the last lockdown.
    *  back_up: locked down before the backup server was ready for it. */
   next: "set_up" | "lock_again" | "back_up" | "team" | "one_login" | "ready";
@@ -101,6 +103,14 @@ export interface OneLoginBody {
   ssh_fingerprint?: string;
 }
 
+export interface FlagHelperBody {
+  password: string;
+  /** Confirmed SSH host key. */
+  ssh_fingerprint: string;
+  /** This site's own https:// address, as the server reaches it. */
+  site: string;
+}
+
 /** A team server that Add server puts in the list. */
 export interface NewTeamServer {
   ip: string;
@@ -177,6 +187,8 @@ export const teamProxmoxApi = {
     post<NewTeamServerLogin & { bridge_card?: string }, TeamServerStarted>("/api/team-proxmox/setup/start", body),
   downloadToTeamServer: (body: NewTeamServerLogin & { kali: boolean }) =>
     post<NewTeamServerLogin & { kali: boolean }, TeamServerDownloads>("/api/team-proxmox/setup/downloads", body),
+  installFlagHelper: (assetId: string, body: FlagHelperBody) =>
+    post<FlagHelperBody, { installed: boolean; error: string }>(`/api/team-proxmox/servers/${assetId}/flag-helper`, body),
   turnOnOneLogin: (assetId: string, body: OneLoginBody) =>
     post<OneLoginBody, OneLoginResult>(`/api/team-proxmox/servers/${assetId}/one-login`, body),
   turnOffOneLogin: (assetId: string, body: OneLoginBody) =>

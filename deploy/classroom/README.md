@@ -280,6 +280,13 @@ that was off catches up when it is on again. Each server has a section of its ow
 the others'. Students don't see the backups. To restore one, open the server as instructor, pick the storage
 `range-backups`, the backup, then **Restore**. The backup server keeps 7 daily, 4 weekly and 12 monthly backups.
 
+**Event flags on the teams' boxes.** The flag helper is a small service on a team's Proxmox server. In a defense
+event it writes the flags into the team's VMs and containers, changes them, and puts back any that were deleted,
+without using the team's network. **Add server** installs it; on a server you already have, use **Install the flag
+helper…** in its **⋯** menu (root's password, used once, never saved). It needs ForgeRange on HTTPS. VMs need the QEMU
+guest agent, and Windows VMs still get their flags by hand. If an update of ForgeRange brings a newer helper, the row
+says so: install it again.
+
 **One login for the range's own servers.** On **Admin → Proxmox**, open the **⋯** menu of each
 practice, grey and red server and of the backup server, press **One login…** once, and type its root password (used once, never saved).
 After that a platform admin presses **Open as instructor** and types their ForgeRange password. On a Proxmox server

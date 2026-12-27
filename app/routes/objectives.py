@@ -9,21 +9,25 @@ from decimal import Decimal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.security import get_current_user
 from app.db import get_db
 from app.models.defense import EventDefense
 from app.models.event_team import EventTeam
-from app.models.objective import EventObjective, EventObjectiveFlag, EventSubmission
+from app.models.objective import EventFlagAlert, EventObjective, EventObjectiveFlag, EventSubmission, FlagHelper
+from app.models.range_asset import RangeAsset
 from app.models.team import Team
 from app.routes._event_guards import assert_can_read_event
 from app.routes.defense import _defense, _event_or_404, _manage
 from app.routes.defense_play import _member_of, _team_names, _who
 from app.schemas.objective import (
-    MyObjectivesOut, ObjectiveIn, ObjectiveOut, ObjectiveUpdate, PlayerObjectiveOut, SubmissionOut, SubmitIn, SubmitOut,
+    FlagAlertOut, FlagBox, FlagServer, MyObjectivesOut, ObjectiveIn, ObjectiveOut, ObjectiveUpdate, PlayerObjectiveOut,
+    SubmissionOut, SubmitIn, SubmitOut,
 )
-from app.services import objectives as svc
+from app.services import flag_files, objectives as svc
+from app.services.lockdown.target import RANGE_POOL
 from app.services.operations.admin_log import log_admin
 
 router = APIRouter(prefix="/api/events/{event_id}/defense", tags=["Defense events"])
@@ -61,7 +65,43 @@ def _out(db: Session, row: EventObjective, names: dict) -> ObjectiveOut:
         id=row.id, kind=row.kind, question=row.question, team_id=row.team_id, team_name=names.get(row.team_id, ""),
         box=row.box, points=float(row.points), answers=list(row.answers or []), shown=row.shown,
         flag=flag.value if flag else None, flag_made_at=flag.made_at if flag else None,
-        captured_by=list(dict.fromkeys(name for (name,) in captures)))
+        captured_by=list(dict.fromkeys(name for (name,) in captures)), **_on_box(db, row))
+
+
+def _on_box(db: Session, row: EventObjective) -> dict:
+    """How the flag stands on its box, for a flag the helper looks after."""
+    if row.vmid is None:
+        return {}
+    server = db.get(RangeAsset, row.asset_id) if row.asset_id else None
+    helper = db.get(FlagHelper, row.asset_id) if row.asset_id else None
+    silent = flag_files.helper_state(helper) in ("none", "silent")
+    return {"path": flag_files.PLACES[row.place][0], "server_name": server.name if server else "", "vmid": row.vmid,
+            "box_state": "silent" if silent else row.box_state or "new", "box_detail": row.box_detail,
+            "box_checked_at": row.box_checked_at,
+            "next_flag_waiting": flag_files.waiting_flag(db, row.id) is not None}
+
+
+def _check_place(db: Session, event, body: ObjectiveIn) -> None:
+    """The box a flag goes to must be one of that team's, and free."""
+    if body.vmid is None and body.asset_id is None and body.place is None:
+        return
+    if body.kind != "flag" or body.vmid is None or body.asset_id is None or body.place is None:
+        raise HTTPException(status_code=422, detail="Only a flag goes on a box, and it needs the server, the box "
+                                                    "and the place.")
+    teams = {body.team_id} if body.team_id else set()
+    found = next(((t, h) for a, t, h in flag_files.servers(db, teams) if a.id == body.asset_id), None)
+    if found is None or found[0] != body.team_id:
+        raise HTTPException(status_code=422, detail="That server isn't this team's.")
+    if found[1] is None:
+        raise HTTPException(status_code=409, detail="That server has no flag helper yet (Admin > Proxmox).")
+    if not any(g["vmid"] == body.vmid and flag_files.holds_flags(g) for g in found[1].guests):
+        raise HTTPException(status_code=422, detail="That box can't hold a flag, or isn't on the server any more.")
+    # One at a time per server, so two clicks can't both take the same place.
+    db.query(FlagHelper.asset_id).filter(FlagHelper.asset_id == body.asset_id).with_for_update().one()
+    other = flag_files.taken_by(db, body.asset_id, body.vmid, body.place)
+    if other is not None:
+        where = "this event" if other.event_id == event.id else f"the event {_event_or_404(db, other.event_id).name}"
+        raise HTTPException(status_code=409, detail=f"That box already has a {body.place} flag in {where}.")
 
 
 # ------------------------------------------------------------ the white cell
@@ -89,9 +129,10 @@ def add_objective(event_id: UUID, body: ObjectiveIn, db: Session = Depends(get_d
         raise HTTPException(status_code=422, detail="A question needs at least one right answer.")
     if body.kind == "flag" and body.answers:
         raise HTTPException(status_code=422, detail="ForgeRange makes the flag: leave the answers empty.")
+    _check_place(db, event, body)
     row = EventObjective(event_id=event.id, kind=body.kind, question=body.question, team_id=body.team_id,
                          box=body.box, points=Decimal(str(body.points)), answers=body.answers, shown=body.shown,
-                         created_by=_who(user))
+                         created_by=_who(user), asset_id=body.asset_id, vmid=body.vmid, place=body.place)
     db.add(row)
     db.flush()
     if row.kind == "flag":
@@ -139,7 +180,8 @@ def delete_objective(event_id: UUID, objective_id: UUID, db: Session = Depends(g
 
 @router.post("/objectives/{objective_id}/new-flag", response_model=ObjectiveOut)
 def replace_flag(event_id: UUID, objective_id: UUID, db: Session = Depends(get_db), user=Depends(get_current_user)):
-    """A new flag, to put on the box by hand. The one before stays good for one more round."""
+    """A new flag. The one before stays good for one more round after the change:
+    now when it is put on the box by hand, else once the helper has put it there."""
     event = _event_or_404(db, event_id)
     _manage(user, event)
     defense = _defense(db, event)
@@ -149,12 +191,42 @@ def replace_flag(event_id: UUID, objective_id: UUID, db: Session = Depends(get_d
         raise HTTPException(status_code=422, detail="A question with a fixed answer has no flag.")
     # Lock the objective: two clicks at once would both try to be the current flag.
     db.query(EventObjective.id).filter(EventObjective.id == row.id).with_for_update().one()
-    svc.new_flag(db, defense, row)
+    if row.vmid is None:
+        svc.new_flag(db, defense, row)
+    else:
+        flag_files.make_next(db, row)
     names = _team_names(db, event.id)
     log_admin(db, actor_id=_who(user), kind="defense.new_flag", target=event.name,
               detail=f"New flag: {names.get(row.team_id, 'no team')}, {row.box or row.question}")
     db.commit()
     return _out(db, row, names)
+
+
+@router.get("/flag-servers", response_model=list[FlagServer])
+def list_flag_servers(event_id: UUID, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Where flags can go: the teams' Proxmox servers and their boxes."""
+    event = _event_or_404(db, event_id)
+    _manage(user, event)
+    return [FlagServer(
+        asset_id=asset.id, name=asset.name, team_id=team_id, helper=flag_files.helper_state(helper),
+        boxes=[FlagBox(vmid=g["vmid"], name=g["name"] or str(g["vmid"]), kind=g["kind"],
+                       running=g["status"] == "running", hidden=g["pool"] == RANGE_POOL)
+               for g in sorted(helper.guests if helper else [], key=lambda g: g["vmid"])
+               if flag_files.holds_flags(g)])
+        for asset, team_id, helper in flag_files.servers(db, set(_team_names(db, event.id)))]
+
+
+@router.get("/flag-alerts", response_model=list[FlagAlertOut])
+def list_flag_alerts(event_id: UUID, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Flags that were deleted or changed on their box, newest first. Each was put back."""
+    event = _event_or_404(db, event_id)
+    _manage(user, event)
+    names = _team_names(db, event.id)
+    rows = (db.query(EventFlagAlert, EventObjective)
+            .join(EventObjective, EventObjective.id == EventFlagAlert.objective_id)
+            .filter(EventFlagAlert.event_id == event.id).order_by(EventFlagAlert.last_at.desc()).limit(LOG_MAX))
+    return [FlagAlertOut(id=a.id, kind=a.kind, team_name=names.get(o.team_id, ""), box=o.box, question=o.question,
+                         first_at=a.first_at, last_at=a.last_at, times=a.times) for a, o in rows]
 
 
 @router.get("/submissions", response_model=list[SubmissionOut])
@@ -168,16 +240,17 @@ def list_submissions(event_id: UUID, db: Session = Depends(get_db), user=Depends
             .outerjoin(EventObjectiveFlag, EventObjectiveFlag.id == EventSubmission.flag_id)
             .filter(EventSubmission.event_id == event.id)
             .order_by(EventSubmission.at.desc()).limit(LOG_MAX))
-    made: dict = {}         # objective -> when each of its flags was made
-    for objective_id, at in (db.query(EventObjectiveFlag.objective_id, EventObjectiveFlag.made_at)
+    made: dict = {}         # objective -> when each of its flags became the current one
+    since = func.coalesce(EventObjectiveFlag.placed_at, EventObjectiveFlag.made_at)
+    for objective_id, at in (db.query(EventObjectiveFlag.objective_id, since)
                              .join(EventObjective, EventObjective.id == EventObjectiveFlag.objective_id)
-                             .filter(EventObjective.event_id == event.id)):
+                             .filter(EventObjective.event_id == event.id, EventObjectiveFlag.waiting.is_(False))):
         made.setdefault(objective_id, []).append(at)
     return [SubmissionOut(
         id=s.id, at=s.at, team_name=s.team_name, username=s.username, address=s.address, typed=s.typed,
         outcome=s.outcome, question=o.question if o else "", box=o.box if o else "",
         owner_name=names.get(o.team_id, "") if o else "",
-        old_flag=bool(f and any(f.made_at < at <= s.at for at in made[f.objective_id])),
+        old_flag=bool(f and not f.waiting and any((f.placed_at or f.made_at) < at <= s.at for at in made[f.objective_id])),
         place=s.place, points=float(s.points)) for s, o, f in rows]
 
 

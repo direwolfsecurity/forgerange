@@ -1,0 +1,192 @@
+#!/usr/bin/env python3
+"""Puts event flags on this Proxmox server's VMs and containers.
+
+It asks ForgeRange which flags belong where, writes them from outside the box
+(pct exec for a container, the QEMU guest agent for a VM), reads them back and
+reports what it found. The box's own network is never used.
+
+ForgeRange makes every decision: when a flag changes, and what a missing one
+means. This program only runs what it is told on the boxes it is told, and only
+writes files that look like a flag.
+
+Installed by ForgeRange (Admin > Proxmox > Flag helper). Standard library only.
+    dw-flag-helper          run for ever (the systemd service)
+    dw-flag-helper --once   one pass, then exit (0 = ForgeRange answered)
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+VERSION = 1
+CONFIG = "/etc/dw-flag-helper.json"         # {"url": "https://...", "token": "..."}, readable by root only
+WAIT = 30                                   # seconds between passes, unless ForgeRange says otherwise
+BOX_TIMEOUT = 30
+
+PATH = re.compile(r"/[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*\.txt")
+FLAG = re.compile(r"DW\{[0-9a-f]{16}\}")
+MODES = ("600", "644")
+
+# Runs inside the box as root. The flags come in on stdin and not as arguments,
+# so nobody on the box can read them from the process list. Each one is written
+# next to its place and moved over it: a link there is replaced, not followed.
+# Answers one line for each: ID [found before] [there now] [rights before]
+IN_BOX = r"""
+PATH=/usr/sbin:/usr/bin:/sbin:/bin; export PATH; umask 077
+show() {
+  if [ -L "$1" ]; then echo link
+  elif [ ! -e "$1" ]; then echo missing
+  elif [ ! -f "$1" ]; then echo other
+  else head -c 100 "$1" 2>/dev/null | tr -cd 'A-Za-z0-9{}'; fi
+}
+while read -r id mode path flag; do
+  dir=${path%/*}
+  found=$(show "$path"); rights=$(stat -c '%a:%u' "$path" 2>/dev/null)
+  if [ "$found" != "$flag" ] || [ "$rights" != "$mode:0" ]; then
+    mkdir -p "$dir"
+    if [ "$mode" = 644 ]; then chown 0:0 "$dir"; chmod 755 "$dir"; fi
+    chattr -i "$path" 2>/dev/null
+    rm -f "$dir/.dw-flag.new"
+    printf '%s\n' "$flag" > "$dir/.dw-flag.new" && chmod "$mode" "$dir/.dw-flag.new" &&
+      chown 0:0 "$dir/.dw-flag.new" && mv -f "$dir/.dw-flag.new" "$path"
+  fi
+  echo "$id [$found] [$(show "$path")] [$rights]"
+done 2>/dev/null
+"""
+ANSWER = re.compile(r"^(\S+) \[([^\[\]]*)\] \[([^\[\]]*)\] \[([^\[\]]*)\]$")
+
+
+class BoxProblem(Exception):
+    """kind: what ForgeRange calls it (off, no_agent, failed)."""
+
+    def __init__(self, kind: str, detail: str = ""):
+        super().__init__(detail)
+        self.kind, self.detail = kind, detail[:200]
+
+
+def run(*command: str, stdin: str = "") -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run(command, input=stdin, capture_output=True, text=True, errors="replace",
+                              timeout=BOX_TIMEOUT + 15)
+    except subprocess.TimeoutExpired:
+        raise BoxProblem("failed", f"{command[0]} did not finish in time")
+
+
+def guests() -> list[dict]:
+    """Every VM and container on this server."""
+    done = run("pvesh", "get", "/cluster/resources", "--type", "vm", "--output-format", "json")
+    if done.returncode != 0:
+        raise RuntimeError(f"pvesh failed: {done.stderr.strip()[:200]}")
+    return [{"vmid": g["vmid"], "kind": g.get("type", ""), "name": g.get("name", ""), "status": g.get("status", ""),
+             "pool": g.get("pool", ""), "template": bool(g.get("template"))} for g in json.loads(done.stdout)]
+
+
+def in_container(vmid: int, stdin: str) -> str:
+    # The exit code is not used: pct exec has been seen to fail after the work
+    # was done. What was read back decides.
+    done = run("pct", "exec", str(vmid), "--", "/bin/sh", "-c", IN_BOX, stdin=stdin)
+    if not done.stdout.strip():
+        raise BoxProblem("failed", done.stderr.strip() or "the container gave no answer")
+    return done.stdout
+
+
+def in_vm(vmid: int, stdin: str) -> str:
+    if run("qm", "agent", str(vmid), "ping").returncode != 0:
+        raise BoxProblem("no_agent")
+    done = run("qm", "guest", "exec", str(vmid), "--timeout", str(BOX_TIMEOUT), "--pass-stdin", "1", "--",
+               "/bin/sh", "-c", IN_BOX, stdin=stdin)
+    if done.returncode != 0:
+        # Windows has no /bin/sh, and some systems don't let the agent run commands.
+        raise BoxProblem("failed", done.stderr.strip() or "the guest agent refused")
+    try:
+        output = str(json.loads(done.stdout).get("out-data") or "")
+    except ValueError:
+        output = ""
+    if not output.strip():
+        raise BoxProblem("failed", "the VM gave no answer")
+    return output
+
+
+def on_box(guest: dict | None, flags: list[dict]) -> list[dict]:
+    """Write one box's flags. Returns a report for each."""
+    def all_of_them(problem: str, detail: str = "") -> list[dict]:
+        return [{"id": f["id"], "flag_id": f["flag_id"], "problem": problem, "detail": detail} for f in flags]
+
+    if guest is None:
+        return all_of_them("gone")
+    if guest["status"] != "running":
+        return all_of_them("off")
+    good = [f for f in flags if PATH.fullmatch(f["path"]) and FLAG.fullmatch(f["value"]) and f["mode"] in MODES]
+    stdin = "".join(f"{f['id']} {f['mode']} {f['path']} {f['value']}\n" for f in good)
+    try:
+        output = (in_container if guest["kind"] == "lxc" else in_vm)(guest["vmid"], stdin) if good else ""
+    except BoxProblem as problem:
+        return all_of_them(problem.kind, problem.detail)
+    seen = {m[1]: m for m in map(ANSWER.match, output.splitlines()) if m}
+    reports = []
+    for f in flags:
+        answer = seen.get(f["id"])
+        if answer is None:
+            reports.append({"id": f["id"], "flag_id": f["flag_id"], "problem": "failed",
+                            "detail": "no answer for this flag"})
+            continue
+        reports.append({"id": f["id"], "flag_id": f["flag_id"], "problem": "", "found": answer[2],
+                        "written": answer[3] == f["value"], "rights_changed": answer[4] != f"{f['mode']}:0"})
+    return reports
+
+
+class ForgeRange:
+    def __init__(self, url: str, token: str):
+        self.url, self.token = url.rstrip("/"), token
+
+    def post(self, path: str, body: dict) -> dict:
+        request = urllib.request.Request(self.url + "/api/flag-helper/" + path, data=json.dumps(body).encode(),
+                                         headers={"Authorization": "Bearer " + self.token,
+                                                  "Content-Type": "application/json"})
+        with urllib.request.urlopen(request, timeout=20) as answer:
+            return json.load(answer)
+
+
+def one_pass(forgerange: ForgeRange) -> int:
+    """Returns how long to wait before the next one."""
+    here = guests()
+    work = forgerange.post("work", {"version": VERSION, "guests": here})
+    by_id = {g["vmid"]: g for g in here}
+    boxes: dict[int, list[dict]] = {}
+    for flag in work["flags"]:
+        boxes.setdefault(flag["vmid"], []).append(flag)
+    for vmid, flags in boxes.items():
+        # Box by box, so one that hangs doesn't hold back what is known of the others.
+        forgerange.post("report", {"flags": on_box(by_id.get(vmid), flags)})
+    return max(5, min(int(work.get("wait") or WAIT), 600))
+
+
+def main() -> int:
+    with open(CONFIG) as f:
+        config = json.load(f)
+    forgerange = ForgeRange(config["url"], config["token"])
+    once = "--once" in sys.argv[1:]
+    while True:
+        wait = WAIT
+        try:
+            wait = one_pass(forgerange)
+        except (OSError, ValueError, KeyError, RuntimeError, BoxProblem) as problem:
+            reason = str(problem)
+            if isinstance(problem, urllib.error.HTTPError) and problem.code == 401:
+                reason = "ForgeRange no longer accepts this helper's key. Install the helper again."
+            print(reason, file=sys.stderr, flush=True)
+            if once:
+                return 1
+        if once:
+            return 0
+        time.sleep(wait)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

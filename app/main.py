@@ -76,6 +76,7 @@ from app.routes.greyctl import router as greyctl_router
 from app.routes.defense_play import router as defense_play_router
 from app.routes.defense_timeline import router as defense_timeline_router
 from app.routes.objectives import router as objectives_router
+from app.routes.flag_helper import router as flag_helper_router
 from app.routes.proxmox_signin import router as proxmox_signin_router
 from app.routes.me import router as me_router
 from app.routes.phone_code import router as phone_code_router
@@ -187,6 +188,7 @@ app.include_router(greyctl_router)
 app.include_router(defense_play_router)
 app.include_router(defense_timeline_router)
 app.include_router(objectives_router)
+app.include_router(flag_helper_router)
 app.include_router(proxmox_signin_router)
 app.include_router(me_router)
 app.include_router(phone_code_router)

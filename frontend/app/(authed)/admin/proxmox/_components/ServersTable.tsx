@@ -7,7 +7,7 @@
 import { Fragment, useState } from "react";
 import Link from "next/link";
 import {
-  ChevronDown, ChevronRight, ClipboardCheck, Edit2, ExternalLink, KeyRound, MoreHorizontal, Plug, ShieldOff, Trash2, Wand2,
+  ChevronDown, ChevronRight, ClipboardCheck, Edit2, ExternalLink, Flag, KeyRound, MoreHorizontal, Plug, ShieldOff, Trash2, Wand2,
 } from "lucide-react";
 
 import { OpenAsInstructor } from "@/components/range/OpenAsInstructor";
@@ -19,6 +19,7 @@ import { api } from "@/lib/api";
 import type { StaffServer, TeamServer } from "@/lib/api/teamProxmox";
 import { TAB_OF, roleOf, type ServerTab } from "@/lib/proxmox/roles";
 import type { ProxmoxNode } from "@/lib/types";
+import { FlagHelperDialog } from "./FlagHelperDialog";
 import { HostAndNetwork } from "./HostAndNetwork";
 import { OneLoginDialog } from "./OneLoginDialog";
 import { PermissionsCheckDialog } from "./PermissionsCheckDialog";
@@ -65,6 +66,13 @@ const NEXT: Record<TeamServer["next"], string> = {
   team: "Locked down, no team",
   one_login: "Locked down, One login off",
   ready: "Ready",
+};
+
+const HELPER: Record<TeamServer["flag_helper"], string> = {
+  none: "",
+  silent: "Flag helper isn't answering",
+  old: "Flag helper needs an update",
+  ok: "Flag helper on",
 };
 
 const STATUS: Record<string, string> = {
@@ -128,6 +136,7 @@ export function ServersTable({
   const [open, setOpen] = useState<string | null>(null);
   const [opening, setOpening] = useState<ServerRow | null>(null);
   const [signin, setSignin] = useState<ServerRow | null>(null);
+  const [flagHelper, setFlagHelper] = useState<TeamServer | null>(null);
   const [checking, setChecking] = useState<TeamServer | null>(null);
   const useHead = USE_HEAD[tab];
 
@@ -200,6 +209,11 @@ export function ServersTable({
                     <div className={team ? "text-xs" : ""}>
                       {node ? <Status node={node} /> : team && <span className="text-muted-foreground">No saved login</span>}
                     </div>
+                    {team && HELPER[team.flag_helper] && (
+                      <div className={team.flag_helper === "ok" ? "text-xs" : "text-xs text-amber-500"}>
+                        {HELPER[team.flag_helper]}
+                      </div>
+                    )}
                     {node && !node.tls_fingerprint && (
                       <div className="text-xs text-amber-500">Certificate not checked: use Test connection</div>
                     )}
@@ -229,6 +243,11 @@ export function ServersTable({
                           {(team || r.staff) && (
                             <DropdownMenuItem disabled={!r.address} onSelect={() => setSignin(r)}>
                               <KeyRound /> One login…
+                            </DropdownMenuItem>
+                          )}
+                          {team && (
+                            <DropdownMenuItem disabled={!r.address} onSelect={() => setFlagHelper(team)}>
+                              <Flag /> {team.flag_helper === "none" ? "Install the flag helper…" : "Install the flag helper again…"}
                             </DropdownMenuItem>
                           )}
                           {node?.practice_labs && (
@@ -285,6 +304,15 @@ export function ServersTable({
           onClose={() => {
             setChecking(null);
             onChanged();
+          }}
+        />
+      )}
+      {flagHelper && (
+        <FlagHelperDialog
+          server={flagHelper}
+          onClose={(changed) => {
+            setFlagHelper(null);
+            if (changed) onChanged();
           }}
         />
       )}

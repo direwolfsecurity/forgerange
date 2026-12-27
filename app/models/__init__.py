@@ -86,7 +86,7 @@ from .defense import (  # noqa: F401
     EventAdjustment, EventBeaconPing, EventDefense, EventIncidentReport, EventInject, EventInjectAnswer,
     EventFinalMember, EventFinalTeam, EventRedAgent, EventRedFinding, EventRoundResult, EventSensorAlert,
 )
-from .objective import EventObjective, EventObjectiveFlag, EventSubmission  # noqa: F401
+from .objective import EventFlagAlert, EventObjective, EventObjectiveFlag, EventSubmission, FlagHelper  # noqa: F401
 from .proxmox_signin import ProxmoxSignin, ProxmoxSigninCode  # noqa: F401
 from .user_phone_code import UserPhoneCode  # noqa: F401
 from .practice import LearningStatement, PracticeBackupServer, PracticeRun  # noqa: F401

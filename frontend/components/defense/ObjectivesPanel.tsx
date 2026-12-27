@@ -1,13 +1,13 @@
 "use client";
 
-// White cell: the event's flags and questions. ForgeRange makes each flag; for
-// now someone puts it on the box by hand. "New flag" replaces it, and the old
-// one stays good for one more round.
+// White cell: the event's flags and questions. ForgeRange makes each flag. On a
+// box of a Proxmox server with the flag helper it also puts it there, changes it
+// and puts it back; on any other box someone does that by hand.
 
 import { useCallback, useEffect, useState } from "react";
 
 import { api } from "@/lib/api";
-import type { Defense, Objective, ObjectiveBody } from "@/lib/api/defense";
+import type { Defense, FlagAlert, FlagServer, Objective, ObjectiveBody } from "@/lib/api/defense";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -16,7 +16,42 @@ const SELECT = "w-full rounded border border-comp-line bg-comp-panel px-2 py-1.5
 const NOBODY = "none";
 
 type What = "pair" | "root" | "user" | "fixed";
+const BY_HAND = "hand";
+const REFRESH_MS = 20_000;
 const POINTS = { root: 50, user: 25, fixed: 5 };
+
+const STATE: Record<Objective["box_state"], string> = {
+  by_hand: "Put there by hand",
+  new: "Waiting for the helper, up to a minute",
+  ok: "On the box",
+  off: "The box is off",
+  gone: "The box is no longer on that server",
+  no_agent: "The VM's guest agent isn't answering",
+  failed: "Could not be written",
+  silent: "The server's flag helper isn't answering",
+};
+
+const TROUBLE: Record<FlagAlert["kind"], string> = {
+  deleted: "was deleted",
+  changed: "was changed",
+  old: "was an older one (was the box rolled back?)",
+  rights: "had its file permissions changed",
+};
+
+const clock = (at: string) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+function BoxState({ objective: o }: { objective: Objective }) {
+  const bad = !["by_hand", "new", "ok"].includes(o.box_state);
+  return (
+    <div className="text-xs">
+      <div className={bad ? "text-destructive" : ""}>{STATE[o.box_state]}</div>
+      {o.path && <div className="font-comp-mono text-comp-text-dim">{o.path}</div>}
+      {o.box_state === "failed" && o.box_detail && <div className="break-words text-comp-text-dim">{o.box_detail}</div>}
+      {bad && o.next_flag_waiting && <div className="text-comp-text-dim">The flag shown here still counts.</div>}
+      {o.box_checked_at && <div className="text-comp-text-faint">Checked {clock(o.box_checked_at)}</div>}
+    </div>
+  );
+}
 
 function said(err: unknown): string {
   return err instanceof Error ? err.message : "Something went wrong";
@@ -30,13 +65,24 @@ export function ObjectivesPanel({ defense }: { defense: Defense }) {
   const [what, setWhat] = useState<What>("pair");
   const [team, setTeam] = useState("");
   const [box, setBox] = useState("");
+  const [servers, setServers] = useState<FlagServer[]>([]);
+  const [alerts, setAlerts] = useState<FlagAlert[]>([]);
+  // "SERVER VMID", or BY_HAND
+  const [target, setTarget] = useState("");
   const [question, setQuestion] = useState("");
   const [answers, setAnswers] = useState("");
   const [points, setPoints] = useState("");
 
   const load = useCallback(async () => {
     try {
-      setItems(await api.listObjectives(eventId));
+      const [list, where, trouble] = await Promise.all([
+        api.listObjectives(eventId),
+        api.listFlagServers(eventId),
+        api.listFlagAlerts(eventId),
+      ]);
+      setItems(list);
+      setServers(where);
+      setAlerts(trouble);
     } catch (err) {
       setError(said(err));
     }
@@ -44,7 +90,16 @@ export function ObjectivesPanel({ defense }: { defense: Defense }) {
 
   useEffect(() => {
     void load();
+    const timer = setInterval(() => void load(), REFRESH_MS);
+    return () => clearInterval(timer);
   }, [load]);
+
+  const theirs = servers.filter((s) => s.team_id === (team === NOBODY ? null : team));
+  const choices = theirs.flatMap((s) => s.boxes.map((b) => ({ ...b, server: s, key: `${s.asset_id} ${b.vmid}` })));
+  const onServer = what !== "fixed" && choices.length > 0;
+  const chosen = onServer ? choices.find((c) => c.key === target) : undefined;
+  const byHand = !onServer || target === BY_HAND;
+  const noHelper = items !== null && what !== "fixed" && team !== "" && team !== NOBODY && choices.length === 0;
 
   async function run(work: () => Promise<unknown>) {
     setBusy(true);
@@ -60,7 +115,7 @@ export function ObjectivesPanel({ defense }: { defense: Defense }) {
   }
 
   function bodies(): ObjectiveBody[] {
-    const common = { team_id: team === NOBODY ? null : team, box: box.trim() };
+    const common = { team_id: team === NOBODY ? null : team, box: chosen && !byHand ? chosen.name : box.trim() };
     if (what === "fixed") {
       return [{
         ...common, kind: "fixed", question: question.trim(), shown: true,
@@ -71,6 +126,7 @@ export function ObjectivesPanel({ defense }: { defense: Defense }) {
     const levels = what === "pair" ? (["user", "root"] as const) : [what];
     return levels.map((level) => ({
       ...common, kind: "flag", question: level === "root" ? "Root flag" : "User flag", shown: false, answers: [],
+      ...(chosen ? { asset_id: chosen.server.asset_id, vmid: chosen.vmid, place: level } : {}),
       points: what === "pair" || points.trim() === "" ? POINTS[level] : Number(points),
     }));
   }
@@ -79,20 +135,22 @@ export function ObjectivesPanel({ defense }: { defense: Defense }) {
     await run(async () => {
       for (const body of bodies()) await api.addObjective(eventId, body);
       setBox("");
+      setTarget("");
       setQuestion("");
       setAnswers("");
       setPoints("");
     });
   }
 
-  const ready = team !== "" && (what === "fixed" ? question.trim().length >= 3 && answers.trim() !== "" : box.trim() !== "");
+  const ready = team !== "" && (what === "fixed" ? question.trim().length >= 3 && answers.trim() !== "" : chosen !== undefined || (byHand && box.trim() !== ""));
   const ended = defense.state === "ended";
 
   return (
     <div className="space-y-4">
       <p className="text-sm text-comp-text-dim">
-        ForgeRange makes each flag. For now you put it on the box yourself: only root should be able to read a root flag.
-        Players can submit any flag they find; questions appear in their list.
+        ForgeRange makes each flag. On a server with the flag helper it also puts the flag on the box, changes it every
+        round and within five minutes of a capture, and puts it back if someone deletes it. Players can submit any flag
+        they find; questions appear in their list.
       </p>
 
       {!ended && (
@@ -115,7 +173,10 @@ export function ObjectivesPanel({ defense }: { defense: Defense }) {
             </div>
             <div className="space-y-1">
               <Label htmlFor="ob-team">Whose box</Label>
-              <select id="ob-team" className={SELECT} value={team} onChange={(e) => setTeam(e.target.value)}>
+              <select id="ob-team" className={SELECT} value={team} onChange={(e) => {
+                setTeam(e.target.value);
+                setTarget("");
+              }}>
                 <option value="">Choose…</option>
                 {defense.teams.map((t) => (
                   <option key={t.team_id} value={t.team_id}>{t.name}</option>
@@ -124,8 +185,25 @@ export function ObjectivesPanel({ defense }: { defense: Defense }) {
               </select>
             </div>
             <div className="space-y-1">
-              <Label htmlFor="ob-box">Box</Label>
-              <Input id="ob-box" value={box} maxLength={120} placeholder="www" onChange={(e) => setBox(e.target.value)} />
+              <Label htmlFor={onServer ? "ob-target" : "ob-box"}>Box</Label>
+              {onServer && (
+                <select id="ob-target" className={SELECT} value={target} onChange={(e) => setTarget(e.target.value)}>
+                  <option value="">Choose…</option>
+                  {choices.map((c) => (
+                    <option key={c.key} value={c.key}>
+                      {c.name} ({c.kind === "lxc" ? "container" : "VM"} {c.vmid}
+                      {theirs.length > 1 && ` on ${c.server.name}`}
+                      {!c.running && ", off"}
+                      {c.hidden && ", hidden from students"})
+                    </option>
+                  ))}
+                  <option value={BY_HAND}>Another box, by hand</option>
+                </select>
+              )}
+              {byHand && (
+                <Input id="ob-box" aria-label="Name of the box" value={box} maxLength={120} placeholder="www"
+                       onChange={(e) => setBox(e.target.value)} />
+              )}
             </div>
             <div className="space-y-1">
               <Label htmlFor="ob-points">Points</Label>
@@ -135,6 +213,13 @@ export function ObjectivesPanel({ defense }: { defense: Defense }) {
                      onChange={(e) => setPoints(e.target.value)} />
             </div>
           </div>
+          {noHelper && (
+            <p className="text-xs text-comp-text-dim">
+              {theirs.some((s) => s.helper !== "none")
+                ? "This team's flag helper sees no VMs or containers yet."
+                : "This team's Proxmox server has no flag helper, so you put the flag on the box yourself. Only root should be able to read a root flag. A platform admin can install the helper under Admin > Proxmox."}
+            </p>
+          )}
           {what === "fixed" && (
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1">
@@ -158,6 +243,24 @@ export function ObjectivesPanel({ defense }: { defense: Defense }) {
 
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
 
+      {alerts.length > 0 && (
+        <section className="rounded border border-comp-line px-3 py-2 text-sm">
+          <h3 className="font-medium">Flags someone touched</h3>
+          <p className="text-xs text-comp-text-dim">
+            Each one was put back and nobody lost points. It doesn&apos;t say who did it: that is for you to find out.
+          </p>
+          <ul className="mt-1 max-h-48 space-y-1 overflow-y-auto">
+            {alerts.map((a) => (
+              <li key={a.id}>
+                <span className="font-comp-mono text-xs text-comp-text-dim">{clock(a.last_at)}</span>{" "}
+                {a.team_name || "Nobody"} · {a.box}: the {a.question.toLowerCase()} {TROUBLE[a.kind]}
+                {a.times > 1 && `, ${a.times} times since ${clock(a.first_at)}`}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {items && items.length > 0 && (
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
@@ -167,6 +270,7 @@ export function ObjectivesPanel({ defense }: { defense: Defense }) {
                 <th className="py-1 pr-4">What</th>
                 <th className="py-1 pr-4">Points</th>
                 <th className="py-1 pr-4">Flag or answer now</th>
+                <th className="py-1 pr-4">On the box</th>
                 <th className="py-1 pr-4">Captured by</th>
                 <th className="py-1" />
               </tr>
@@ -178,13 +282,14 @@ export function ObjectivesPanel({ defense }: { defense: Defense }) {
                   <td className="py-2 pr-4">{o.question}</td>
                   <td className="py-2 pr-4 font-comp-mono">{o.points}</td>
                   <td className="py-2 pr-4 font-comp-mono text-xs break-all">{o.flag ?? o.answers.join(" / ")}</td>
+                  <td className="py-2 pr-4">{o.kind === "flag" && <BoxState objective={o} />}</td>
                   <td className="py-2 pr-4">
                     {o.captured_by.length > 0 ? o.captured_by.join(", ") : <span className="text-comp-text-faint">no one yet</span>}
                   </td>
                   <td className="py-1 text-right whitespace-nowrap">
                     {o.kind === "flag" && !ended && (
                       <Button size="sm" variant="ghost" disabled={busy}
-                              title="Replace it. The old one stays good for one more round."
+                              title={o.path ? "Change it now. The old one stays good for one more round." : "Replace it. The old one stays good for one more round."}
                               onClick={() => void run(() => api.newObjectiveFlag(eventId, o.id))}>
                         New flag
                       </Button>

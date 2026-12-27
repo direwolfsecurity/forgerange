@@ -282,6 +282,12 @@ Team servers (`app/routes/team_proxmox.py`, checks in `app/services/lockdown/`).
 * POST `/api/team-proxmox/servers/{asset_id}/lock` — make the changes the plan listed. Body `{"username", "password", "fingerprint", "plan"}`: a staff login typed for this (never stored) and the plan's `key`; 409 when the server or team changed since. Stops at the first failure and is safe to run again. Answers `done`, `failed`, `error`, `not_run`, `passwords` (new accounts, shown once, never stored) and a fresh `report`. Never stops, moves or deletes a VM; turns accounts off, never deletes them. With a backup server that is `teams_ready`, the last changes connect it: a namespace `teams/<name>-<id>` and a token that can only use that one, the storage `range-backups` (staff only) and the nightly job `range-nightly`
 * POST `/api/team-proxmox/servers/{asset_id}/one-login` — let the team's students sign in to this server through ForgeRange. Body `{"username", "password", "fingerprint", "site", "ssh_fingerprint"}`: a staff login used once, and ForgeRange's own `https://` address. With the confirmed `ssh_fingerprint` and `root@pam`, a failed test makes ForgeRange put the range root certificate on the server over SSH and test again. Adds the OpenID Connect realm `forgerange` and has the server test it; when the test fails it is taken off again and the answer has `error` and the `command` that makes the server trust the range root. `/one-login/off` removes it. Run check and lock after either one: that gives the students their rights. When on, Proxmox (8.4 or newer) makes `name@forgerange` at the student's first sign-in, in the group `students-forgerange`, so a new team member needs no second lockdown; an older Proxmox gets its accounts from lockdown. When off, lockdown makes `name@pve` with a password
 
+Flag helper (`app/routes/flag_helper.py`, rules in `app/services/flag_files.py`, migration `045_flag_helper.sql`, the program itself in `deploy/flag-helper/`). A small service on a team's Proxmox server that writes event flags into its VMs and containers. It always calls ForgeRange, never the other way round.
+
+* POST `/api/team-proxmox/servers/{asset_id}/flag-helper` — install or update it over SSH. Body `{"password", "ssh_fingerprint", "site"}`: root's password, used once and never stored, the confirmed SSH host key, and ForgeRange's own `https://` address. Answers `installed`, `error`. Platform admin only
+* POST `/api/flag-helper/work` — the helper asks what to write, every 30 seconds, and sends the names of its boxes. `Authorization: Bearer` with the helper's own key; only its hash is stored
+* POST `/api/flag-helper/report` — what the helper found and wrote on one box. Same key
+
 One login (`app/routes/proxmox_signin.py`, migration `042_proxmox_signin.sql`). ForgeRange is a separate OpenID Connect provider for each server, with its own secret and signing key. Players on the server's team get in, and staff through Open as instructor; no password is passed on.
 
 * GET `/api/staff-servers` — the range's own servers for one login: practice, infrastructure (grey) and red Proxmox servers that belong to no team, and the backup server (`id` `backup`). Platform admin only, like the two below
@@ -626,6 +632,9 @@ Anchor awards represent **facts**, not scores.
 
 Flags and questions players answer during a defense event. White cell routes need `event:manage`; player routes need
 team membership. Every answer is logged, right or wrong. Rules live in `app/services/objectives.py`.
+A flag with `asset_id`, `vmid` and `place` (`user` or `root`) is written to that box by the flag helper and changes
+during the event; without them someone puts it there by hand. `flag-alerts` lists flags that were deleted or changed
+on a box and put back.
 
 ```http
 GET    /api/events/{event_id}/defense/objectives
@@ -633,6 +642,8 @@ POST   /api/events/{event_id}/defense/objectives
 PUT    /api/events/{event_id}/defense/objectives/{objective_id}
 DELETE /api/events/{event_id}/defense/objectives/{objective_id}
 POST   /api/events/{event_id}/defense/objectives/{objective_id}/new-flag
+GET    /api/events/{event_id}/defense/flag-servers
+GET    /api/events/{event_id}/defense/flag-alerts
 GET    /api/events/{event_id}/defense/submissions
 GET    /api/events/{event_id}/defense/my-objectives/{team_id}
 POST   /api/events/{event_id}/defense/submit

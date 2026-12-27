@@ -33,11 +33,12 @@ from app.db import get_db
 from app.models import ProxmoxNode, Team, TeamMember, User
 from app.models.admin_event import AdminEvent
 from app.models.enums import RoleType
+from app.models.objective import FlagHelper
 from app.models.proxmox_signin import ProxmoxSignin
 from app.models.range_asset import RangeAsset
 from app.models.team_asset import TeamAsset
 from app.routes.practice_servers import PROXMOX_PORT, TEAMS_READY, api_url_for, backup_server
-from app.services import proxmox_signin
+from app.services import flag_files, proxmox_signin
 from app.services.infra.core_build import SshShell
 from app.services.lockdown.backups import TeamBackups
 from app.services.lockdown.apply import Plan, make_plan, may_run, run_plan
@@ -144,6 +145,7 @@ def list_team_servers(db: Session = Depends(get_db)):
     rows = _team_servers(db).order_by(RangeAsset.name).all()
     one_login = {asset_id for (asset_id,) in db.query(ProxmoxSignin.asset_id)}
     locked_at, changed_at = _last_done(db, "server.lockdown"), _last_done(db, "server.one_login")
+    helpers = {h.asset_id: h for h in db.query(FlagHelper)}
     saved = backup_server(db)
     backups_ready_at = (_last_done(db, TEAMS_READY).get(saved.server)
                         if saved is not None and saved.teams_secret_encrypted else None)
@@ -153,6 +155,7 @@ def list_team_servers(db: Session = Depends(get_db)):
         out.append({"asset_id": str(asset.id), "name": asset.name, "address": host_of(asset.mgmt_address),
                     "team_name": team.name if team else None, "saved_login": node.username if node else None,
                     "one_login": asset.id in one_login,
+                    "flag_helper": flag_files.helper_state(helpers.get(asset.id)),
                     "next": _next_step(locked_at=locked_at.get(asset.name), one_login=asset.id in one_login,
                                        one_login_at=changed_at.get(asset.name), has_team=team is not None,
                                        backups_ready_at=backups_ready_at)})
