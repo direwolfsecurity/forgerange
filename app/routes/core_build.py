@@ -224,18 +224,22 @@ def _record_assets(job: BuildJob, session_factory) -> None:
     try:
         with session_factory() as db:
             record_core_host(db, job.ip)
-            added, live = 0, 0
-            for box in p.assets:
-                if job.standalone and belongs_to_another(db, box["ip"], f"{job.ip}/{box['ctid']}"):
-                    live += 1        # the live grey's row: a test build must not change it
-                    continue
+            added = 0
+            # A test grey next to a live one has the same addresses. Then none of its boxes go in
+            # the inventory: not the ones the live grey has rows for, and not the others either,
+            # because their addresses would point at the live range.
+            live = job.standalone and any(
+                belongs_to_another(db, box["ip"], f"{job.ip}/{box['ctid']}") for box in p.assets)
+            boxes = [] if live else p.assets
+            for box in boxes:
                 _, created = record_core_box(db, host=job.ip, box=box, status=status)
                 added += int(created)
             db.commit()
         with JOBS_LOCK:
-            p.lines.append(f"Range inventory: {len(p.assets) - live} box(es) recorded ({added} new), status {status}")
             if live:
-                p.lines.append(f"Range inventory: {live} box(es) left out, another device has their addresses")
+                p.lines.append("Range inventory: boxes left out. Another grey has these addresses, so this is a test build")
+            else:
+                p.lines.append(f"Range inventory: {len(boxes)} box(es) recorded ({added} new), status {status}")
         range_feed.send_soon("core-build")
     except Exception as e:  # noqa: BLE001
         with JOBS_LOCK:
