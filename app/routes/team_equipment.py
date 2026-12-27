@@ -211,16 +211,10 @@ def get_team_live(team_id: UUID, db: Session = Depends(get_db), user=Depends(get
     except checker_feed.CheckerError as err:
         entries = []
         out["checker_error"] = str(err)
-    by_id = {e["service"]: e for e in entries}
     mine = checker_live.registered(db, team)
     per_asset: dict[str, list[dict]] = {}
     for s in mine:
-        entry = by_id.get(s["id"])
-        if entry is None:
-            # The path's own service checks the same thing (website at .80).
-            entry = next((e for e in entries if e.get("address") == s["address"]
-                          and e["service"] == (s.get("check") or "")), None)
-        live = team_live.from_entry(entry)
+        live = team_live.from_entry(checker_live.entry_for(s, entries))
         out["services"][s["service_row"]] = live
         per_asset.setdefault(s["asset_id"], []).append(live)
     for a in assets:

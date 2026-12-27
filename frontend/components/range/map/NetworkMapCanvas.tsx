@@ -59,7 +59,7 @@ interface View {
   y: number;
 }
 
-export type Reach = "up" | "down" | "planned_down" | "not_checked" | "no_address" | "unknown";
+export type Reach = "up" | "degraded" | "down" | "planned_down" | "not_checked" | "no_address" | "unknown";
 
 export function reachOf(device: MapDeviceNode, live: AssetLive | undefined): Reach {
   if (!live) return "unknown";
@@ -71,6 +71,7 @@ export function reachOf(device: MapDeviceNode, live: AssetLive | undefined): Rea
 
 const RING: Record<Reach, { stroke: string; dash?: string }> = {
   up: { stroke: "var(--comp-telemetry)" },
+  degraded: { stroke: "var(--comp-signal)" },
   down: { stroke: "var(--destructive)" },
   planned_down: { stroke: "var(--comp-text-faint)", dash: "3 3" },
   not_checked: { stroke: "var(--comp-text-faint)", dash: "1 3" },

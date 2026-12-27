@@ -190,3 +190,46 @@ def test_no_checker_means_forgerange_connects_itself(client, db, monkeypatch):
     data = client.get(f"/api/teams/{team.id}/live").json()
     assert data["source"] == "forgerange"
     assert client.get("/api/checker/public").json()["configured"] is False
+
+
+def test_inventory_shows_the_checkers_result_for_team_servers(client, db, fake_checker, monkeypatch):
+    """A team server's 10.9.9.x address can't be reached from outside its
+    firewall, so the inventory never pings it: it says what the checker found."""
+    from app.services import range_status
+
+    org = make_org(db)
+    team = make_team(db, org)
+    _seat_firewall(db, team, 105)
+    res = _from("192.168.105.80").post("/api/enroll", json=_inside_box())
+    assert res.status_code in (200, 201), res.text
+    asset = db.query(RangeAsset).filter(RangeAsset.name == res.json()["asset_name"]).one()
+
+    probed = []
+
+    def fake_probe(address):
+        probed.append(address)
+        return {"reach": "down", "how": None, "ms": None}
+
+    monkeypatch.setattr(range_status, "probe", fake_probe)
+
+    def live():
+        range_status.clear_cache()
+        out = client.get("/api/range/status")
+        assert out.status_code == 200, out.text
+        return out.json()["assets"][str(asset.id)]
+
+    # Nothing found yet: not checked, never "down".
+    fake_checker["live"] = []
+    assert live()["reach"] == "not_checked"
+
+    services = checker_live.registered(db, team)
+    fake_checker["live"] = [{"team": team.name, "service": s["id"], "address": s["address"], "state": "up"}
+                            for s in services]
+    assert live()["reach"] == "up" and live()["how"] == "service checker"
+
+    # Another team's result for the same service id is not this server's.
+    for e in fake_checker["live"]:
+        e["team"] = "someone else"
+    assert live()["reach"] == "not_checked"
+    assert str(asset.mgmt_address) not in probed
+    range_status.clear_cache()

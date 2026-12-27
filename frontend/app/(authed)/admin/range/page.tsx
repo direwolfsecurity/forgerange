@@ -31,6 +31,7 @@ import { AssetFormDialog } from "./_components/AssetFormDialog";
 import { BackupSyncPanel } from "./_components/BackupSync";
 import { EnrollCodes } from "@/components/range/EnrollCodes";
 import { LiveCell, LiveSummary } from "./_components/LiveStatus";
+import { MarkBuilt } from "./_components/MarkBuilt";
 import { KIND_LABEL, STATUS_CLASS, STATUS_LABEL, ZONE_LABEL } from "./_components/labels";
 
 const SELECT_CLASS =
@@ -308,6 +309,7 @@ export default function RangeInventoryPage() {
           onRefresh={() => void loadLive(true)}
         />
       )}
+      <MarkBuilt assets={assets} live={live} onDone={load} />
       {assets.length > 0 && <BackupSyncPanel refreshKey={assets} />}
       <EnrollCodes canWrite />
       {assets.length > 0 && <SshLinksHelp />}

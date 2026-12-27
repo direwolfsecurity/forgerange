@@ -58,12 +58,18 @@ function ReachText({ reach, live }: { reach: Reach; live?: AssetLive }) {
           ● Answering{live?.how ? ` (${live.how}${live.ms != null ? `, ${Math.round(live.ms)} ms` : ""})` : ""}
         </span>
       );
+    case "degraded":
+      return <span className="text-comp-signal">● Partly up</span>;
     case "down":
       return <span className="text-destructive">● Not answering</span>;
     case "planned_down":
       return <span className="text-comp-text-faint">Not answering yet (planned)</span>;
     case "not_checked":
-      return <span className="text-comp-text-faint">Not checked (not deployed)</span>;
+      return (
+        <span className="text-comp-text-faint">
+          {live?.how === "service checker" ? "Not checked yet (behind the team's firewall)" : "Not checked (not deployed)"}
+        </span>
+      );
     case "no_address":
       return <span className="text-comp-text-faint">No address to check</span>;
     default:
@@ -380,7 +386,7 @@ function NetworkMembers({
           return (
             <li key={l.device} className="flex justify-between gap-2 text-xs">
               <button className="text-left hover:underline" onClick={() => onSelect(l.device)}>
-                <span className={r === "up" ? "text-comp-telemetry" : r === "down" ? "text-destructive" : "text-comp-text-faint"}>●</span>{" "}
+                <span className={r === "up" ? "text-comp-telemetry" : r === "degraded" ? "text-comp-signal" : r === "down" ? "text-destructive" : "text-comp-text-faint"}>●</span>{" "}
                 {d?.name ?? l.device}
               </button>
               <span className="font-mono text-comp-text-dim">
@@ -477,7 +483,7 @@ export function TeamMenu({
                 return (
                   <li key={id}>
                     <button className="text-xs hover:underline" onClick={() => onSelect(id)}>
-                      <span className={r === "up" ? "text-comp-telemetry" : r === "down" ? "text-destructive" : "text-comp-text-faint"}>●</span>{" "}
+                      <span className={r === "up" ? "text-comp-telemetry" : r === "degraded" ? "text-comp-signal" : r === "down" ? "text-destructive" : "text-comp-text-faint"}>●</span>{" "}
                       {d?.name ?? id}
                     </button>
                   </li>
