@@ -33,7 +33,7 @@ from app.models import Team
 from app.models.range_asset import RangeAsset
 from app.models.self_register import AssetService, TeamMarker
 from app.models.team_asset import TeamAsset
-from app.services import checker_feed
+from app.services import checker_feed, team_live
 
 # What the checker accepts (assets/white/checker/checker.py NAME_RE, ID_RE).
 TEAM_NAME_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$")
@@ -245,6 +245,32 @@ def history(team_name: Optional[str] = None, hours: Optional[float] = None) -> d
     if hours:
         query.append(f"hours={hours:g}")
     return checker_feed.call("GET", "/v1/history" + ("?" + "&".join(query) if query else ""))
+
+
+def entry_for(service: dict, entries: list[dict]) -> Optional[dict]:
+    """The checker's result for one of a team's registered services.
+    `entries` are that team's only."""
+    for e in entries:
+        if e["service"] == service["id"]:
+            return e
+    # The path's own service checks the same thing (website at .80).
+    return next((e for e in entries if e.get("address") == service["address"]
+                 and e["service"] == (service.get("check") or "")), None)
+
+
+def server_states(db: Session) -> dict[str, dict]:
+    """Every team server's state by asset id, from what the checker found
+    last. A server with no result yet is not in here. Raises
+    checker_feed.CheckerError when the checker can't be reached."""
+    per_team: dict[str, list[dict]] = {}
+    for e in live()["entries"]:
+        per_team.setdefault(e.get("team") or "", []).append(e)
+    per_asset: dict[str, list[dict]] = {}
+    for team in db.query(Team).filter(Team.name.in_(list(per_team))).all():
+        for s in registered(db, team):
+            found = team_live.from_entry(entry_for(s, per_team[team.name]))
+            per_asset.setdefault(s["asset_id"], []).append(found)
+    return {asset_id: team_live.worst(lives) for asset_id, lives in per_asset.items()}
 
 
 def _q(text: str) -> str:

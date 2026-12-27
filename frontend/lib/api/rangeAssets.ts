@@ -82,7 +82,7 @@ export const rangeAssetsApi = {
 
 // Live status (/api/range/status). Mirrors RangeStatusOut.
 export interface AssetLive {
-  reach: "up" | "down" | "not_checked" | "no_address";
+  reach: "up" | "degraded" | "down" | "not_checked" | "no_address";
   how: string | null;
   ms: number | null;
   backup: {

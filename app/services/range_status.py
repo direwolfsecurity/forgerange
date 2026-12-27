@@ -20,7 +20,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Callable, Optional
 
 import httpx
 
@@ -158,11 +158,16 @@ def oxidized_status() -> dict:
 
 # ------------------------------------------------------------ together
 
-def _check(assets: list[dict]) -> dict:
-    """assets: [{"id", "name", "status", "mgmt_address", "oxidized_name"}]"""
+def _check(assets: list[dict], server_states: Optional[Callable[[], dict]] = None) -> dict:
+    """assets: [{"id", "name", "status", "mgmt_address", "oxidized_name",
+    "by_checker"}]. Devices with by_checker are never pinged: their state
+    comes from server_states() ({asset id: {"reach", ...}})."""
+    checked = {}
+    if server_states is not None and any(a.get("by_checker") for a in assets):
+        checked = server_states()
     to_probe = [
         a for a in assets
-        if a["mgmt_address"] and a["status"] not in SKIP_STATUSES
+        if a["mgmt_address"] and a["status"] not in SKIP_STATUSES and not a.get("by_checker")
     ]
     results: dict[str, dict] = {}
     if to_probe:
@@ -186,6 +191,9 @@ def _check(assets: list[dict]) -> dict:
             reach = {"reach": "no_address", "how": None, "ms": None}
         elif a["status"] in SKIP_STATUSES:
             reach = {"reach": "not_checked", "how": None, "ms": None}
+        elif a.get("by_checker"):
+            found = checked.get(a["id"]) or {"reach": "not_checked"}
+            reach = {"reach": found["reach"], "how": "service checker", "ms": None}
         else:
             reach = results[a["id"]]
         backup = None
@@ -218,16 +226,18 @@ def _check(assets: list[dict]) -> dict:
     }
 
 
-def range_status(assets: list[dict], refresh: bool = False) -> dict:
+def range_status(assets: list[dict], refresh: bool = False,
+                 server_states: Optional[Callable[[], dict]] = None) -> dict:
     """The cached status, checked again when older than CACHE_SECONDS, when
     the device list changed, or when refresh is asked for. One check at a
     time: a second caller waits for the first and gets its answer."""
-    key = tuple(sorted((a["id"], a["status"], a["mgmt_address"] or "", a["oxidized_name"] or "") for a in assets))
+    key = tuple(sorted((a["id"], a["status"], a["mgmt_address"] or "", a["oxidized_name"] or "",
+                        bool(a.get("by_checker"))) for a in assets))
     with _lock:
         fresh = time.monotonic() - _cache["at"] < CACHE_SECONDS
         if not refresh and fresh and _cache["key"] == key and _cache["value"] is not None:
             return _cache["value"]
-        value = _check(assets)
+        value = _check(assets, server_states)
         _cache.update(at=time.monotonic(), key=key, value=value)
         return value
 

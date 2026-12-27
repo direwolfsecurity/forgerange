@@ -55,8 +55,25 @@ export function LiveCell({
         <span className="text-destructive">● Not answering</span>
       );
       break;
+    case "degraded":
+      reach = (
+        <span className="text-comp-signal" title="Some of its services answer, some don't">
+          ● Partly up
+        </span>
+      );
+      break;
     case "not_checked":
-      reach = <span className="text-comp-text-faint">Not checked</span>;
+      reach =
+        live.how === "service checker" ? (
+          <span
+            className="text-comp-text-faint"
+            title="This server is behind its team's firewall. The service checker has no result for it yet."
+          >
+            Not checked yet
+          </span>
+        ) : (
+          <span className="text-comp-text-faint">Not checked</span>
+        );
       break;
     default:
       reach = <span className="text-comp-text-faint">No address</span>;
@@ -95,6 +112,7 @@ export function LiveSummary({
 }) {
   const lives = status ? Object.values(status.assets) : [];
   const up = lives.filter((l) => l.reach === "up").length;
+  const partly = lives.filter((l) => l.reach === "degraded").length;
   const down = lives.filter((l) => l.reach === "down").length;
   const ox = status?.oxidized;
 
@@ -122,6 +140,7 @@ export function LiveSummary({
         <span>
           <span className="text-comp-telemetry">{up} answering</span>
           {", "}
+          {partly > 0 && <span className="text-comp-signal">{partly} partly up, </span>}
           <span className={down ? "text-destructive" : "text-comp-text-dim"}>{down} not answering</span>
           <span className="text-comp-text-faint"> · checked {clock(status.checked_at)}</span>
         </span>

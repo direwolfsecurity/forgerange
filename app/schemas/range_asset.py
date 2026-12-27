@@ -290,9 +290,10 @@ class AssetBackupOut(BaseModel):
 
 
 class AssetLiveOut(BaseModel):
-    # up | down | not_checked (not deployed, retired) | no_address
+    # up | degraded (team servers only) | down | no_address
+    # not_checked: not deployed, retired, or a team server the service checker has no result for
     reach: str
-    how: Optional[str]  # "ping" or "tcp/PORT"
+    how: Optional[str]  # "ping", "tcp/PORT" or "service checker"
     ms: Optional[float]
     backup: Optional[AssetBackupOut]
 
