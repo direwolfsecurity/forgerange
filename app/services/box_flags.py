@@ -79,14 +79,24 @@ def may_register(db: Session, box, team) -> bool:
     return asset is None or _team_of(db, asset.id) == (team.id if team else None) or _on(db, asset).first() is None
 
 
-def key_of(db: Session, objective: EventObjective) -> Optional[BoxKey]:
-    """The key of the box this flag is on, if it ever had one."""
+def box_of(db: Session, objective: EventObjective) -> Optional[RangeAsset]:
+    """The registered box this flag is on, or None: it never ran dw-register, or for another team."""
     if objective.vmid is None:
-        return db.get(BoxKey, objective.asset_id) if objective.asset_id else None
+        return db.get(RangeAsset, objective.asset_id) if objective.asset_id else None
     asset = registered(db, objective.box_ref)
-    if asset is None or _team_of(db, asset.id) != objective.team_id:
-        return None
-    return db.get(BoxKey, asset.id)
+    return asset if asset is not None and _team_of(db, asset.id) == objective.team_id else None
+
+
+def key_state(db: Session, objective: EventObjective) -> str:
+    """Can the box fetch this flag itself? unregistered, none (no key),
+    open (it may ask for one now) or yes."""
+    asset = box_of(db, objective)
+    if asset is None:
+        return "unregistered"
+    row = db.get(BoxKey, asset.id)
+    if row is not None and row.token_hash:
+        return "yes"
+    return "open" if row is not None and row.open_until and row.open_until > _now() else "none"
 
 
 # ------------------------------------------------------------------ the key
@@ -105,7 +115,8 @@ def new_key(db: Session, box, old_token: str) -> tuple[RangeAsset, str]:
     proven = bool(row and row.token_hash and old_token and secrets.compare_digest(row.token_hash, _hash(old_token)))
     opened = bool(row and row.open_until and row.open_until > _now())
     if not (proven or opened) and _on(db, asset).first() is not None:
-        raise KeyRefused("This box holds flags in an event, so only the white cell can let it have a new key.")
+        raise KeyRefused("This box holds flags in an event, so the white cell has to allow it: the button "
+                         "'Allow a box key' on Defense scoring. Then run dw-register again.")
     token = secrets.token_urlsafe(32)
     if row is None:
         row = BoxKey(asset_id=asset.id)
@@ -115,11 +126,15 @@ def new_key(db: Session, box, old_token: str) -> tuple[RangeAsset, str]:
     return asset, token
 
 
-def take_back(db: Session, objective: EventObjective) -> bool:
-    """The box's key stops working now, and for OPEN_FOR it may ask for a new one."""
-    row = key_of(db, objective)
-    if row is None:
+def open_for_key(db: Session, objective: EventObjective) -> bool:
+    """For OPEN_FOR the box may ask for a key, its first one too. One it has stops working now."""
+    asset = box_of(db, objective)
+    if asset is None:
         return False
+    row = db.get(BoxKey, asset.id)
+    if row is None:
+        row = BoxKey(asset_id=asset.id)
+        db.add(row)
     row.token_hash, row.open_until = None, _now() + OPEN_FOR
     db.flush()
     return True

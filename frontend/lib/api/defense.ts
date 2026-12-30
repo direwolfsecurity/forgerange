@@ -301,7 +301,7 @@ export interface Objective {
   box_via: "helper" | "box" | null;
   /** Why the helper didn't write it, when box_via is "box". */
   helper_state: "" | "off" | "gone" | "no_agent" | "failed" | "silent";
-  own_key: boolean;
+  box_key: "unregistered" | "none" | "open" | "yes" | null;
 }
 
 /** A Proxmox server flags can go to, with its boxes as its helper last saw them.

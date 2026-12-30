@@ -66,7 +66,7 @@ class ObjectiveOut(BaseModel):
     # helper or box (it fetched the flag itself); None = not on the box yet, or by hand
     box_via: Optional[Literal["helper", "box"]] = None
     helper_state: str = ""              # why the helper didn't write it, when box_via is box
-    own_key: bool = False               # the box has (had) a key to fetch its flags with
+    box_key: Optional[Literal["unregistered", "none", "open", "yes"]] = None   # can the box fetch the flag itself?
 
 
 class FlagBox(BaseModel):

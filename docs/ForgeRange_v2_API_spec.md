@@ -640,7 +640,7 @@ Flags and questions players answer during a defense event. White cell routes nee
 team membership. Every answer is logged, right or wrong. Rules live in `app/services/objectives.py`.
 A flag with `asset_id`, `vmid` and `place` (`user` or `root`) is written to that box by the flag helper and changes
 during the event. With `asset_id` of a registered box and no `vmid`, that box fetches it itself. Without them someone
-puts it there by hand. `box-key/reset` ends a box's own key and lets it ask for a new one for 30 minutes. `flag-alerts` lists flags that were deleted or changed
+puts it there by hand. `box-key/reset` lets a box ask for a key for 30 minutes (its first one too) and ends the one it has. `flag-alerts` lists flags that were deleted or changed
 on a box and put back. `sharing` lists the teams whose flags line up (`app/services/sharing.py`): clues only, no points change.
 
 ```http
