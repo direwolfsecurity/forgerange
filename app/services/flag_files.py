@@ -2,7 +2,8 @@
 #
 # Event flags on the teams' own boxes. The flag helper on each team's Proxmox
 # server (deploy/flag-helper/) asks for its work and reports what it found;
-# every decision is made here.
+# every decision is made here. When the helper can't write, the box fetches its
+# flags itself (app/services/box_flags.py).
 #
 # - A new flag waits until the helper has read it back from the box. Until then
 #   the one before stays current, so a box that is off never costs red a capture.
@@ -26,6 +27,7 @@ from app.models.defense import EventDefense
 from app.models.objective import EventFlagAlert, EventObjective, EventObjectiveFlag, FlagHelper
 from app.models.range_asset import RangeAsset
 from app.models.team_asset import TeamAsset
+from app.services.self_register import box_ref
 
 # place -> where the file goes, and who may read it. Only root can change either folder.
 PLACES = {"user": ("/var/flags/user.txt", "644"), "root": ("/root/root.txt", "600")}
@@ -36,7 +38,7 @@ SILENT_AFTER = timedelta(minutes=3)
 CHANGE_AFTER_CAPTURE_S = (30, 270)       # with the wait above, within five minutes
 SAME_ALERT_FOR = timedelta(minutes=15)   # repeats within this count on one alert
 
-HELPER_VERSION = 1                       # VERSION in deploy/flag-helper/dw-flag-helper
+HELPER_VERSION = 2                       # VERSION in deploy/flag-helper/dw-flag-helper
 FILES = Path(__file__).resolve().parents[2] / "deploy" / "flag-helper"
 PROGRAM, UNIT, CONFIG = ("/usr/local/sbin/dw-flag-helper", "/etc/systemd/system/dw-flag-helper.service",
                          "/etc/dw-flag-helper.json")
@@ -116,7 +118,7 @@ def make_next(db: Session, objective: EventObjective) -> None:
 def change_soon(objective: EventObjective) -> None:
     """After a capture: change the flag at a random moment within five minutes.
     An instant change would tell a blue team that watches the file."""
-    if objective.vmid is None:
+    if objective.place is None:
         return
     soon = _now() + timedelta(seconds=random.uniform(*CHANGE_AFTER_CAPTURE_S))
     objective.rotate_at = min(objective.rotate_at or soon, soon)
@@ -137,19 +139,24 @@ def _mine(db: Session, helper: FlagHelper):
                     EventDefense.state.in_(LIVE)))
 
 
+def flag_to_place(db: Session, objective: EventObjective, defense: EventDefense) -> Optional[EventObjectiveFlag]:
+    """What belongs on the box now. A flag whose time has come gets its next one here."""
+    from app.services.objectives import current_flag
+    flag = current_flag(db, objective.id)
+    if defense.state == "running" and flag is not None and flag.placed_at is not None:
+        if objective.rotate_at is None and waiting_flag(db, objective.id) is None:
+            objective.rotate_at = _next_change(defense)       # it was put there before the start
+        elif objective.rotate_at is not None and objective.rotate_at <= _now():
+            make_next(db, objective)
+    return waiting_flag(db, objective.id) or flag
+
+
 def work(db: Session, helper: FlagHelper, version: int, guests: list[dict]) -> list[dict]:
     """What this server's helper should have on its boxes now. The caller commits."""
-    from app.services.objectives import current_flag
     helper.last_seen, helper.version, helper.guests = _now(), version, guests
     out = []
     for objective, defense in _mine(db, helper).with_for_update(of=EventObjective):
-        flag = current_flag(db, objective.id)
-        if defense.state == "running" and flag is not None and flag.placed_at is not None:
-            if objective.rotate_at is None and waiting_flag(db, objective.id) is None:
-                objective.rotate_at = _next_change(defense)       # it was put there before the start
-            elif objective.rotate_at is not None and objective.rotate_at <= _now():
-                make_next(db, objective)
-        flag = waiting_flag(db, objective.id) or flag
+        flag = flag_to_place(db, objective, defense)
         if flag is None:
             continue
         path, mode = PLACES[objective.place]
@@ -169,21 +176,29 @@ def report(db: Session, helper: FlagHelper, found: list) -> None:
 
 
 def _one_report(db: Session, objective: EventObjective, defense: EventDefense, item) -> None:
-    from app.services.objectives import current_flag, one_more_round
     objective.box_checked_at = _now()
     if item.problem:
         objective.box_state, objective.box_detail = item.problem, item.detail
         return
+    if item.machine_id and item.hostname:
+        objective.box_ref = box_ref(item)
+    problem = found_on_box(db, objective, defense, item)
+    if problem is not None:
+        objective.box_state, objective.box_detail = "failed" if problem else "ok", problem
+
+
+def found_on_box(db: Session, objective: EventObjective, defense: EventDefense, item) -> Optional[str]:
+    """The box was looked at, by the helper or by itself. Returns what is wrong
+    ('' = the flag is there), or None if the flag was replaced meanwhile."""
+    from app.services.objectives import current_flag, one_more_round
     flag = db.get(EventObjectiveFlag, item.flag_id)
     current = current_flag(db, objective.id)
     if flag is None or flag.objective_id != objective.id or not (flag.waiting or flag is current):
-        return                           # replaced by hand while the helper was at work
+        return None                      # replaced by hand while the helper was at work
     if current is not None and current.placed_at is not None:
         _look_for_trouble(db, objective, item, {current.value, flag.value})
     if not item.written:
-        objective.box_state, objective.box_detail = "failed", "The flag did not stay on the box."
-        return
-    objective.box_state, objective.box_detail = "ok", ""
+        return "The flag did not stay on the box."
     if flag.placed_at is None:
         flag.placed_at = _now()
         if flag.waiting:
@@ -193,6 +208,7 @@ def _one_report(db: Session, objective: EventObjective, defense: EventDefense, i
             flag.waiting = False
         # Not running: it is set at the first visit after the start.
         objective.rotate_at = _next_change(defense) if defense.state == "running" else None
+    return ""
 
 
 def _look_for_trouble(db: Session, objective: EventObjective, item, right: set[str]) -> None:

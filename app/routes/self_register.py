@@ -42,7 +42,7 @@ from app.schemas.self_register import (
     RedCodeIn,
     TeamServiceOut,
 )
-from app.services import range_feed, red
+from app.services import box_flags, range_feed, red
 from app.services.operations.admin_log import log_admin
 from app.services.self_register import (
     EnrollError, NoTeamError, make_code, register_box, team_for_address, use_code,
@@ -99,6 +99,12 @@ def _team_or_404(db: Session, team_id: UUID) -> Team:
 
 # ------------------------------------------------------------ the box
 
+def _stays_with_its_team(db: Session, body: EnrollIn, team: Team | None) -> None:
+    if not box_flags.may_register(db, body, team):
+        raise HTTPException(status_code=403, detail="This server holds another team's flags in an event, so it can't "
+                                                    "change teams now. Ask your teacher.")
+
+
 @router.post("/api/enroll", response_model=EnrollOut)
 def enroll(body: EnrollIn, request: Request, db: Session = Depends(get_db)):
     ip = _client_ip(request)
@@ -108,6 +114,7 @@ def enroll(body: EnrollIn, request: Request, db: Session = Depends(get_db)):
             team = team_for_address(db, ip)
         except NoTeamError as err:
             raise HTTPException(status_code=403, detail=str(err))
+        _stays_with_its_team(db, body, team)
         result = register_box(db, "blue", team, body, ip)
     else:
         if _too_many_fails(ip):
@@ -119,6 +126,7 @@ def enroll(body: EnrollIn, request: Request, db: Session = Depends(get_db)):
             _count_fail(ip)
             raise HTTPException(status_code=403, detail=str(err))
         team = db.get(Team, code.team_id) if code.team_id else None
+        _stays_with_its_team(db, body, team)
         result = register_box(db, code.side, team, body, ip)
     log_admin(
         db,

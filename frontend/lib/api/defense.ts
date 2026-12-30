@@ -288,7 +288,7 @@ export interface Objective {
   flag: string | null;
   flag_made_at: string | null;
   captured_by: string[];
-  /** Where the flag helper writes it; null = by hand. */
+  /** Where it goes on the box; null = by hand. */
   path: string | null;
   server_name: string;
   vmid: number | null;
@@ -297,15 +297,21 @@ export interface Objective {
   box_detail: string;
   box_checked_at: string | null;
   next_flag_waiting: boolean;
+  /** "box": it fetched the flag itself. null = not there yet, or by hand. */
+  box_via: "helper" | "box" | null;
+  /** Why the helper didn't write it, when box_via is "box". */
+  helper_state: "" | "off" | "gone" | "no_agent" | "failed" | "silent";
+  own_key: boolean;
 }
 
-/** A Proxmox server flags can go to, with its boxes as its helper last saw them. */
+/** A Proxmox server flags can go to, with its boxes as its helper last saw them.
+ *  helper "box": a registered box that fetches its own flags; it has no vmid. */
 export interface FlagServer {
   asset_id: string;
   name: string;
   team_id: string | null;
-  helper: "none" | "silent" | "old" | "ok";
-  boxes: { vmid: number; name: string; kind: string; running: boolean; hidden: boolean }[];
+  helper: "none" | "silent" | "old" | "ok" | "box";
+  boxes: { vmid: number | null; name: string; kind: string; running: boolean; hidden: boolean }[];
 }
 
 /** A flag someone deleted or changed on its box. It was put back. */
@@ -321,7 +327,7 @@ export interface FlagAlert {
 }
 
 export interface ObjectiveBody {
-  /** Flags only: the box the flag helper writes it to. All three, or none. */
+  /** Flags only: the box it goes to. A registered box has no vmid. */
   asset_id?: string;
   vmid?: number;
   place?: "user" | "root";
@@ -479,6 +485,8 @@ export const defenseApi = {
   listFlagAlerts: (eventId: string) => get<FlagAlert[]>(`${base(eventId)}/flag-alerts`),
   newObjectiveFlag: (eventId: string, id: string) =>
     post<Record<string, never>, Objective>(`${base(eventId)}/objectives/${id}/new-flag`, {}),
+  resetBoxKey: (eventId: string, id: string) =>
+    post<Record<string, never>, Objective>(`${base(eventId)}/objectives/${id}/box-key/reset`, {}),
   listSubmissions: (eventId: string) => get<Submission[]>(`${base(eventId)}/submissions`),
   getMyObjectives: (eventId: string, teamId: string) =>
     get<MyObjectives>(`${base(eventId)}/my-objectives/${teamId}`),

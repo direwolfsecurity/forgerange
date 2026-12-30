@@ -16,7 +16,7 @@ from app.core.security import get_current_user
 from app.db import get_db
 from app.models.defense import EventDefense
 from app.models.event_team import EventTeam
-from app.models.objective import EventFlagAlert, EventObjective, EventObjectiveFlag, EventSubmission, FlagHelper
+from app.models.objective import BoxKey, EventFlagAlert, EventObjective, EventObjectiveFlag, EventSubmission, FlagHelper
 from app.models.range_asset import RangeAsset
 from app.models.team import Team
 from app.routes._event_guards import assert_can_read_event
@@ -26,7 +26,7 @@ from app.schemas.objective import (
     FlagAlertOut, FlagBox, FlagServer, MyObjectivesOut, ObjectiveIn, ObjectiveOut, ObjectiveUpdate, PlayerObjectiveOut,
     SubmissionOut, SubmitIn, SubmitOut,
 )
-from app.services import flag_files, objectives as svc
+from app.services import box_flags, flag_files, objectives as svc
 from app.services.lockdown.target import RANGE_POOL
 from app.services.operations.admin_log import log_admin
 
@@ -69,22 +69,36 @@ def _out(db: Session, row: EventObjective, names: dict) -> ObjectiveOut:
 
 
 def _on_box(db: Session, row: EventObjective) -> dict:
-    """How the flag stands on its box, for a flag the helper looks after."""
-    if row.vmid is None:
+    """How the flag stands on its box, for a flag that isn't put there by hand."""
+    if row.place is None:
         return {}
+    by_itself = box_flags.fresh(row)
+    common = {"path": flag_files.PLACES[row.place][0], "vmid": row.vmid,
+              "next_flag_waiting": flag_files.waiting_flag(db, row.id) is not None,
+              "own_key": box_flags.key_of(db, row) is not None}
+    if row.vmid is None:
+        state = ("gone" if row.asset_id is None else "new" if row.self_checked_at is None
+                 else "silent" if not by_itself else "failed" if row.self_detail else "ok")
+        return {**common, "box_state": state, "box_detail": row.self_detail, "box_checked_at": row.self_checked_at,
+                "box_via": "box" if state == "ok" else None}
     server = db.get(RangeAsset, row.asset_id) if row.asset_id else None
     helper = db.get(FlagHelper, row.asset_id) if row.asset_id else None
     silent = flag_files.helper_state(helper) in ("none", "silent")
-    return {"path": flag_files.PLACES[row.place][0], "server_name": server.name if server else "", "vmid": row.vmid,
-            "box_state": "silent" if silent else row.box_state or "new", "box_detail": row.box_detail,
-            "box_checked_at": row.box_checked_at,
-            "next_flag_waiting": flag_files.waiting_flag(db, row.id) is not None}
+    state = "silent" if silent else row.box_state or "new"
+    common["server_name"] = server.name if server else ""
+    if state not in ("ok", "new") and by_itself and not row.self_detail:
+        return {**common, "box_state": "ok", "box_checked_at": row.self_checked_at, "box_via": "box",
+                "helper_state": state}
+    return {**common, "box_state": state, "box_detail": row.box_detail, "box_checked_at": row.box_checked_at,
+            "box_via": "helper" if state == "ok" else None}
 
 
 def _check_place(db: Session, event, body: ObjectiveIn) -> None:
     """The box a flag goes to must be one of that team's, and free."""
     if body.vmid is None and body.asset_id is None and body.place is None:
         return
+    if body.kind == "flag" and body.vmid is None and body.asset_id and body.place:
+        return _check_registered(db, event, body)
     if body.kind != "flag" or body.vmid is None or body.asset_id is None or body.place is None:
         raise HTTPException(status_code=422, detail="Only a flag goes on a box, and it needs the server, the box "
                                                     "and the place.")
@@ -98,6 +112,24 @@ def _check_place(db: Session, event, body: ObjectiveIn) -> None:
         raise HTTPException(status_code=422, detail="That box can't hold a flag, or isn't on the server any more.")
     # One at a time per server, so two clicks can't both take the same place.
     db.query(FlagHelper.asset_id).filter(FlagHelper.asset_id == body.asset_id).with_for_update().one()
+    _check_free(db, event, body)
+
+
+def _check_registered(db: Session, event, body: ObjectiveIn) -> None:
+    """A registered box that fetches its own flags."""
+    if not any(a.id == body.asset_id for a, _, _ in _registered(db, {body.team_id} if body.team_id else set())):
+        raise HTTPException(status_code=422, detail="That box isn't this team's, has no key yet (run dw-register on "
+                                                    "it), or gets its flags from its server's flag helper.")
+    db.query(BoxKey.asset_id).filter(BoxKey.asset_id == body.asset_id).with_for_update().one()
+    _check_free(db, event, body)
+
+
+def _registered(db: Session, team_ids: set) -> list:
+    with_helper = {t for _, t, h in flag_files.servers(db, team_ids) if h is not None}
+    return box_flags.boxes(db, team_ids, with_helper)
+
+
+def _check_free(db: Session, event, body: ObjectiveIn) -> None:
     other = flag_files.taken_by(db, body.asset_id, body.vmid, body.place)
     if other is not None:
         where = "this event" if other.event_id == event.id else f"the event {_event_or_404(db, other.event_id).name}"
@@ -191,7 +223,7 @@ def replace_flag(event_id: UUID, objective_id: UUID, db: Session = Depends(get_d
         raise HTTPException(status_code=422, detail="A question with a fixed answer has no flag.")
     # Lock the objective: two clicks at once would both try to be the current flag.
     db.query(EventObjective.id).filter(EventObjective.id == row.id).with_for_update().one()
-    if row.vmid is None:
+    if row.place is None:
         svc.new_flag(db, defense, row)
     else:
         flag_files.make_next(db, row)
@@ -202,18 +234,41 @@ def replace_flag(event_id: UUID, objective_id: UUID, db: Session = Depends(get_d
     return _out(db, row, names)
 
 
-@router.get("/flag-servers", response_model=list[FlagServer])
-def list_flag_servers(event_id: UUID, db: Session = Depends(get_db), user=Depends(get_current_user)):
-    """Where flags can go: the teams' Proxmox servers and their boxes."""
+@router.post("/objectives/{objective_id}/box-key/reset", response_model=ObjectiveOut)
+def reset_box_key(event_id: UUID, objective_id: UUID, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """The box's own key stops working. For 30 minutes, dw-register on the box may get a new one."""
     event = _event_or_404(db, event_id)
     _manage(user, event)
+    _not_ended(_defense(db, event))
+    row = _objective(db, event, objective_id)
+    if not box_flags.take_back(db, row):
+        raise HTTPException(status_code=409, detail="That box has no key of its own.")
+    names = _team_names(db, event.id)
+    log_admin(db, actor_id=_who(user), kind="defense.box_key", target=event.name,
+              detail=f"Reset the flag key: {names.get(row.team_id, 'no team')}, {row.box}")
+    db.commit()
+    return _out(db, row, names)
+
+
+@router.get("/flag-servers", response_model=list[FlagServer])
+def list_flag_servers(event_id: UUID, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Where flags can go: the teams' Proxmox servers and their boxes, then the
+    registered boxes that fetch their own."""
+    event = _event_or_404(db, event_id)
+    _manage(user, event)
+    teams = set(_team_names(db, event.id))
+    seen = flag_files._now() - flag_files.SILENT_AFTER
     return [FlagServer(
         asset_id=asset.id, name=asset.name, team_id=team_id, helper=flag_files.helper_state(helper),
         boxes=[FlagBox(vmid=g["vmid"], name=g["name"] or str(g["vmid"]), kind=g["kind"],
                        running=g["status"] == "running", hidden=g["pool"] == RANGE_POOL)
                for g in sorted(helper.guests if helper else [], key=lambda g: g["vmid"])
                if flag_files.holds_flags(g)])
-        for asset, team_id, helper in flag_files.servers(db, set(_team_names(db, event.id)))]
+        for asset, team_id, helper in flag_files.servers(db, teams)] + [FlagServer(
+            asset_id=asset.id, name=asset.name, team_id=team_id, helper="box",
+            boxes=[FlagBox(name=asset.name, kind=asset.kind, hidden=False,
+                           running=key.last_seen is not None and key.last_seen > seen)])
+            for asset, team_id, key in _registered(db, teams)]
 
 
 @router.get("/flag-alerts", response_model=list[FlagAlertOut])

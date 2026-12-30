@@ -47,10 +47,16 @@ class EventObjective(Base):
     vmid: Mapped[Optional[int]] = mapped_column(Integer)
     place: Mapped[Optional[str]] = mapped_column(Text)
     rotate_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    # Migration 046: a flag on a registered box has that box as asset_id and no vmid.
+    # box_ref: which registered box this one is, as the helper read it (added_ref in the inventory).
+    box_ref: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
     # What the helper found last: '' (nothing yet), ok, off, gone, no_agent, failed.
     box_state: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
     box_detail: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
     box_checked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    # The box's own last report, when it fetched the flag itself ('' = all well).
+    self_checked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    self_detail: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
 
 
 class EventObjectiveFlag(Base):
@@ -88,6 +94,23 @@ class FlagHelper(Base):
         DateTime(timezone=True), nullable=False, server_default=text("now()"))
     last_seen: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     guests: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
+
+
+class BoxKey(Base):
+    """A registered box's own key, for fetching its flags (dw-flags). Only kept as a hash."""
+
+    __tablename__ = "box_keys"
+    __table_args__ = {"schema": "forgerange"}
+
+    asset_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("forgerange.range_assets.id", ondelete="CASCADE"), primary_key=True
+    )
+    # None: the white cell took it back.
+    token_hash: Mapped[Optional[str]] = mapped_column(Text, unique=True)
+    made_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
+    last_seen: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    # Until then the box may get a new key without showing the old one.
+    open_until: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
 
 
 class EventFlagAlert(Base):
