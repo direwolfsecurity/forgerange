@@ -22,10 +22,11 @@ from app.routes._event_guards import assert_can_read_event
 from app.routes.defense import _defense, _event_or_404, _manage
 from app.routes.defense_play import _member_of, _team_names, _who
 from app.schemas.objective import (
+    BlueQuestionOut, SuggestedQuestion,
     FlagAlertOut, FlagBox, FlagServer, MyObjectivesOut, ObjectiveIn, ObjectiveOut, ObjectiveUpdate, PlayerObjectiveOut,
     SharingClueOut, SharingOut, SharingPairOut, StaleFlagOut, SubmissionOut, SubmitIn, SubmitOut,
 )
-from app.services import box_flags, flag_files, objectives as svc, sharing
+from app.services import blue_questions as blue, box_flags, flag_files, objectives as svc, sharing
 from app.services.lockdown.target import RANGE_POOL
 from app.services.operations.admin_log import log_admin
 
@@ -64,7 +65,18 @@ def _out(db: Session, row: EventObjective, names: dict) -> ObjectiveOut:
         id=row.id, kind=row.kind, question=row.question, team_id=row.team_id, team_name=names.get(row.team_id, ""),
         box=row.box, points=float(row.points), answers=list(row.answers or []), shown=row.shown,
         flag=flag.value if flag else None, flag_made_at=flag.made_at if flag else None,
-        captured_by=list(dict.fromkeys(name for (name,) in captures)), **_on_box(db, row))
+        captured_by=list(dict.fromkeys(name for (name,) in captures)), **_on_box(db, row), **_for_blue(db, row, names))
+
+
+def _for_blue(db: Session, row: EventObjective, names: dict) -> dict:
+    """How a blue question stands for each blue team."""
+    if row.kind != blue.KIND:
+        return {}
+    teams = sorted(blue.blue_teams(db, row.event_id), key=lambda t: names.get(t, ""))
+    return {"team_answers": {t: a for t, a in (row.team_answers or {}).items()},
+            "unanswerable": [names.get(t, "") for t in teams if not blue.answers_for(row, t)],
+            "out_of_tries": [names.get(t, "") for t in teams
+                             if blue.tries_left(db, row, t) == 0 and blue.answered(db, row.id, t) is None]}
 
 
 def _on_box(db: Session, row: EventObjective) -> dict:
@@ -135,6 +147,16 @@ def _check_free(db: Session, event, body: ObjectiveIn) -> None:
         raise HTTPException(status_code=409, detail=f"That box already has a {body.place} flag in {where}.")
 
 
+def _check_blue(row_answers: list, team_answers: dict, names: dict) -> dict:
+    """The team answers to keep: only teams of this event, only ones with an answer."""
+    if any(t not in names for t in team_answers):
+        raise HTTPException(status_code=422, detail="A team with an answer is not in this event.")
+    kept = {str(t): list(a) for t, a in team_answers.items() if a}
+    if not row_answers and not kept:
+        raise HTTPException(status_code=422, detail="A question needs at least one right answer.")
+    return kept
+
+
 # ------------------------------------------------------------ the white cell
 
 @router.get("/objectives", response_model=list[ObjectiveOut])
@@ -156,13 +178,20 @@ def add_objective(event_id: UUID, body: ObjectiveIn, db: Session = Depends(get_d
     names = _team_names(db, event.id)
     if body.team_id is not None and body.team_id not in names:
         raise HTTPException(status_code=422, detail="That team is not in this event.")
+    team_answers: dict = {}
+    if body.kind == blue.KIND:
+        if body.team_id is not None or body.box:
+            raise HTTPException(status_code=422, detail="A blue question is for every blue team, not one team's box.")
+        team_answers = _check_blue(body.answers, body.team_answers, names)
+    elif body.team_answers:
+        raise HTTPException(status_code=422, detail="Only a blue question has answers per team.")
     if body.kind == "fixed" and not body.answers:
         raise HTTPException(status_code=422, detail="A question needs at least one right answer.")
     if body.kind == "flag" and body.answers:
         raise HTTPException(status_code=422, detail="ForgeRange makes the flag: leave the answers empty.")
     _check_place(db, event, body)
     row = EventObjective(event_id=event.id, kind=body.kind, question=body.question, team_id=body.team_id,
-                         box=body.box, points=Decimal(str(body.points)), answers=body.answers, shown=body.shown,
+                         box=body.box, points=Decimal(str(body.points)), answers=body.answers, shown=body.shown, team_answers=team_answers,
                          created_by=_who(user), asset_id=body.asset_id, vmid=body.vmid, place=body.place)
     db.add(row)
     db.flush()
@@ -179,10 +208,9 @@ def update_objective(event_id: UUID, objective_id: UUID, body: ObjectiveUpdate, 
     event = _event_or_404(db, event_id)
     _manage(user, event)
     row = _objective(db, event, objective_id)
-    if body.answers is not None:
-        if row.kind != "fixed":
-            raise HTTPException(status_code=422, detail="Only a question has answers to change.")
-        row.answers = body.answers
+    names = _team_names(db, event.id)
+    if body.answers is not None or body.team_answers is not None:
+        _new_answers(row, body, names)
     if body.question is not None:
         row.question = body.question
     if body.box is not None:
@@ -192,7 +220,33 @@ def update_objective(event_id: UUID, objective_id: UUID, body: ObjectiveUpdate, 
     if body.shown is not None:
         row.shown = body.shown
     db.commit()
-    return _out(db, row, _team_names(db, event.id))
+    return _out(db, row, names)
+
+
+def _new_answers(row: EventObjective, body: ObjectiveUpdate, names: dict) -> None:
+    if row.kind == "flag" or (body.team_answers is not None and row.kind != blue.KIND):
+        raise HTTPException(status_code=422, detail="Only a question has answers to change.")
+    answers = row.answers if body.answers is None else body.answers
+    if row.kind == blue.KIND:
+        sent = body.team_answers
+        if sent is None:
+            sent = {t: a for t, a in ((UUID(k), v) for k, v in (row.team_answers or {}).items()) if t in names}
+        kept = _check_blue(answers, sent, names)
+        if (answers, kept) != (row.answers, row.team_answers):
+            row.answers_at = flag_files._now()      # everyone gets their tries back
+        row.team_answers = kept
+    elif not answers:
+        raise HTTPException(status_code=422, detail="A question needs at least one right answer.")
+    row.answers = answers
+
+
+@router.get("/suggested-questions", response_model=list[SuggestedQuestion])
+def suggested_questions(event_id: UUID, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Blue questions whose answers the inventory knows, for the white cell to read and use."""
+    event = _event_or_404(db, event_id)
+    _manage(user, event)
+    return [SuggestedQuestion(question=q, team_answers=a)
+            for q, a in blue.suggestions(db, blue.blue_teams(db, event.id))]
 
 
 @router.delete("/objectives/{objective_id}")
@@ -335,6 +389,23 @@ def _may_submit(db: Session, defense: EventDefense, team_id) -> bool:
     return side == "red"
 
 
+def _questions(db: Session, event, team_id) -> list[BlueQuestionOut]:
+    """The questions this team answers about its own network; none for a red team."""
+    if team_id not in blue.blue_teams(db, event.id):
+        return []
+    out = []
+    for q in (db.query(EventObjective).filter(EventObjective.event_id == event.id, EventObjective.kind == blue.KIND)
+              .order_by(EventObjective.created_at)):
+        right = blue.answered(db, q.id, team_id)
+        if right is None and not (q.shown and blue.answers_for(q, team_id)):
+            continue
+        out.append(BlueQuestionOut(id=q.id, question=q.question, points=float(q.points),
+                                   earned=float(right.points) if right else None,
+                                   answered_by=right.username if right else "",
+                                   tries_left=blue.tries_left(db, q, team_id)))
+    return out
+
+
 @router.get("/my-objectives/{team_id}", response_model=MyObjectivesOut)
 def my_objectives(event_id: UUID, team_id: UUID, db: Session = Depends(get_db), user=Depends(get_current_user)):
     event = _event_or_404(db, event_id)
@@ -344,7 +415,8 @@ def my_objectives(event_id: UUID, team_id: UUID, db: Session = Depends(get_db), 
     can_submit = _may_submit(db, defense, team_id)
     out = MyObjectivesOut(can_submit=can_submit, tier_percents=[float(p) for p in defense.tier_percents],
                           tier_after_percent=float(defense.tier_after_percent), capture_by=defense.capture_by,
-                          objectives=[])
+                          objectives=[], questions=_questions(db, event, team_id),
+                          questions_open=defense.state in blue.OPEN_IN)
     if not can_submit or defense.state == "setup":
         return out
     query = db.query(EventSubmission).filter(
@@ -356,7 +428,7 @@ def my_objectives(event_id: UUID, team_id: UUID, db: Session = Depends(get_db), 
     for s in query:
         earned[s.objective_id] = earned.get(s.objective_id, 0.0) + float(s.points)
     names = _team_names(db, event.id)
-    for o in (db.query(EventObjective).filter(EventObjective.event_id == event.id)
+    for o in (db.query(EventObjective).filter(EventObjective.event_id == event.id, EventObjective.kind != blue.KIND)
               .order_by(EventObjective.created_at)):
         # A team isn't told what is on its own boxes.
         if o.team_id == team_id or not (o.shown or o.id in earned):
@@ -375,12 +447,15 @@ def submit(event_id: UUID, body: SubmitIn, request: Request, db: Session = Depen
     assert_can_read_event(user=user, org_id=event.org_id)
     defense = _defense(db, event)
     _member_of(db, event.id, body.team_id, user)
+    question = _objective(db, event, body.objective_id) if body.objective_id else None
+    if question is not None and question.kind == blue.KIND:
+        return _answer_blue(db, defense, question, body, request, user)
     if defense.state != "running":
         raise HTTPException(status_code=409, detail="The event is paused." if defense.state == "paused"
                             else "The event is not running.")
     if not _may_submit(db, defense, body.team_id):
         raise HTTPException(status_code=403, detail="Only red teams submit in this event.")
-    if body.objective_id is not None and not _objective(db, event, body.objective_id).shown:
+    if question is not None and not question.shown:
         raise HTTPException(status_code=404, detail="No such objective")
     try:
         row = svc.submit(db, defense, team=db.get(Team, body.team_id), user=user, typed=body.answer,
@@ -389,3 +464,32 @@ def submit(event_id: UUID, body: SubmitIn, request: Request, db: Session = Depen
         raise HTTPException(status_code=429, detail=f"At most {svc.TRIES_PER_MINUTE} tries a minute. Wait a little.")
     db.commit()
     return SubmitOut(outcome=row.outcome, message=MESSAGES[row.outcome], points=float(row.points), place=row.place)
+
+
+def _answer_blue(db: Session, defense: EventDefense, question: EventObjective, body: SubmitIn, request: Request,
+                 user) -> SubmitOut:
+    if (body.team_id not in blue.blue_teams(db, defense.event_id) or not question.shown
+            or not blue.answers_for(question, body.team_id)):
+        raise HTTPException(status_code=404, detail="No such objective")
+    if defense.state not in blue.OPEN_IN:
+        raise HTTPException(status_code=409, detail="The event is paused." if defense.state == "paused"
+                            else "The event has ended.")
+    before = blue.tries_left(db, question, body.team_id)
+    try:
+        row = blue.submit(db, defense, question, team=db.get(Team, body.team_id), user=user, typed=body.answer,
+                          address=request.client.host if request.client else "")
+    except svc.TooFast:
+        raise HTTPException(status_code=429, detail=f"At most {svc.TRIES_PER_MINUTE} tries a minute. Wait a little.")
+    except blue.NoTriesLeft:
+        raise HTTPException(status_code=409, detail=f"Your team has used its {blue.TRIES} tries at this question.")
+    left = blue.tries_left(db, question, body.team_id)
+    db.commit()
+    if row.outcome == "captured":
+        message = "Right!"
+    elif row.outcome == "again":
+        message = "Your team has already answered this one."
+    elif left == before:
+        message = "Your team already tried that one. It didn't cost a try."
+    else:
+        message = f"Not right. {left or 'No'} {'try' if left == 1 else 'tries'} left."
+    return SubmitOut(outcome=row.outcome, message=message, points=float(row.points), tries_left=left)

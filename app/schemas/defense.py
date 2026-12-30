@@ -138,11 +138,12 @@ class BoardTeamOut(BaseModel):
     team_id: Optional[UUID] = None      # not on the public board
     name: str
     side: str = "blue"
-    score: float                        # services + injects + incidents + adjustments - red
+    score: float                        # services + injects + incidents + questions + adjustments - red
     service_points: float
     adjustments: float
     injects: float = 0
     incidents: float = 0
+    questions: float = 0                # blue questions about its own network
     red: float = 0                      # red hits against this blue team
     red_earned: float = 0               # what this team earned by attacking
     red_spared: float = 0               # kept off this team by the per-round limit (not on the public board)

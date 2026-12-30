@@ -16,12 +16,15 @@ Outcome = Literal["captured", "logged", "again", "expired", "own", "wrong"]
 
 class ObjectiveIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    kind: Literal["flag", "fixed"]
+    kind: Literal["flag", "fixed", "blue"]
     question: Question
     team_id: Optional[UUID] = None      # whose box; none = nobody's
     box: Box = ""
     points: float = Field(ge=0, le=1000)
-    answers: list[Answer] = Field(default_factory=list, max_length=20)    # fixed only
+    answers: list[Answer] = Field(default_factory=list, max_length=20)    # fixed and blue
+    # Blue only: the right answers of teams that have their own. The rest use `answers`.
+    team_answers: dict[UUID, Annotated[list[Answer], Field(max_length=20)]] = Field(default_factory=dict,
+                                                                                    max_length=50)
     shown: bool = False
     # Flags only: the box it goes to. A VM or container has all three. A registered box that
     # fetches its own flags has no vmid. None of them = put there by hand.
@@ -36,7 +39,9 @@ class ObjectiveUpdate(BaseModel):
     question: Optional[Question] = None
     box: Optional[Box] = None
     points: Optional[float] = Field(default=None, ge=0, le=1000)
-    answers: Optional[list[Answer]] = Field(default=None, min_length=1, max_length=20)
+    answers: Optional[list[Answer]] = Field(default=None, max_length=20)
+    team_answers: Optional[dict[UUID, Annotated[list[Answer], Field(max_length=20)]]] = Field(default=None,
+                                                                                              max_length=50)
     shown: Optional[bool] = None
 
 
@@ -51,6 +56,11 @@ class ObjectiveOut(BaseModel):
     points: float
     answers: list[str]
     shown: bool
+    # Blue questions: answers that differ per team (by team id), and which teams have
+    # no right answer yet (they don't see the question) or no tries left.
+    team_answers: dict[str, list[str]] = Field(default_factory=dict)
+    unanswerable: list[str] = Field(default_factory=list)
+    out_of_tries: list[str] = Field(default_factory=list)
     flag: Optional[str] = None                      # the current one
     flag_made_at: Optional[datetime] = None
     captured_by: list[str] = Field(default_factory=list)    # team names, in order
@@ -162,12 +172,30 @@ class PlayerObjectiveOut(BaseModel):
     earned: float
 
 
+class BlueQuestionOut(BaseModel):
+    """A question a blue team answers about its own network."""
+    id: UUID
+    question: str
+    points: float
+    earned: Optional[float] = None      # None = not answered yet
+    answered_by: str = ""
+    tries_left: int
+
+
+class SuggestedQuestion(BaseModel):
+    """A blue question whose right answers the inventory knows."""
+    question: str
+    team_answers: dict[str, list[str]]  # by team id
+
+
 class MyObjectivesOut(BaseModel):
     can_submit: bool                    # may this team submit in this event?
     tier_percents: list[float]
     tier_after_percent: float
     capture_by: str
     objectives: list[PlayerObjectiveOut]
+    questions: list[BlueQuestionOut] = Field(default_factory=list)    # blue teams only
+    questions_open: bool = False
 
 
 class SubmitIn(BaseModel):
@@ -182,3 +210,4 @@ class SubmitOut(BaseModel):
     message: str
     points: float
     place: Optional[int] = None
+    tries_left: Optional[int] = None    # blue questions only

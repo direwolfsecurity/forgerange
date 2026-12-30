@@ -1,6 +1,7 @@
 "use client";
 
-// My team: the team's score in each defense event it is in (not set-up ones).
+// My team: the team's score in each defense event it is in (one in set-up only when
+// a blue team has questions to answer).
 // Opens the team's own detail: every service, what failed last, and the
 // white cell's score changes with their reasons. Scores are evidence, not grades.
 
@@ -88,29 +89,29 @@ export function MyDefenseCard() {
               <div className="flex flex-wrap items-baseline justify-between gap-3">
                 <div>
                   <p className="text-xs uppercase tracking-wide text-comp-text-dim">
-                    Defense event · {e.state === "ended" ? "final" : e.state}
+                    Defense event · {e.state === "ended" ? "final" : e.state === "setup" ? "not started yet" : e.state}
                   </p>
                   <h3 className="text-lg font-semibold">{e.event_name}</h3>
                   <p className="text-sm text-comp-text-dim">{e.team_name}</p>
                 </div>
-                <div className="text-right">
+                {e.state !== "setup" && <div className="text-right">
                   <p className="font-comp-mono text-3xl text-comp-text">{e.score}</p>
                   <p className="text-xs text-comp-text-dim">
                     {Math.round(e.percent)}% of service points
                     {e.rank ? ` · place ${e.rank} of ${e.teams_in_event}` : ""}
                   </p>
-                </div>
+                </div>}
               </div>
               <div className="flex gap-3 text-sm">
-                <button
+                {e.state !== "setup" && <button
                   type="button"
                   className="underline text-comp-text-dim hover:text-comp-text"
                   onClick={() => setOpen(open === key ? null : key)}
                 >
                   {open === key ? "Hide details" : "Show details"}
-                </button>
+                </button>}
                 <Link className="underline text-comp-text-dim hover:text-comp-text" href={`/events/${e.event_id}/team`}>
-                  Injects and incident reports
+                  {e.state === "setup" ? "Questions about your network" : "Questions, injects and incident reports"}
                 </Link>
                 <Link className="underline text-comp-text-dim hover:text-comp-text" href={`/events/${e.event_id}/board`}>
                   Scoreboard

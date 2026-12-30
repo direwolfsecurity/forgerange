@@ -643,6 +643,10 @@ during the event. With `asset_id` of a registered box and no `vmid`, that box fe
 puts it there by hand. `box-key/reset` lets a box ask for a key for 30 minutes (its first one too) and ends the one it has. `flag-alerts` lists flags that were deleted or changed
 on a box and put back. `sharing` lists the teams whose flags line up (`app/services/sharing.py`): clues only, no points change.
 
+Kind `blue` (`app/services/blue_questions.py`, migration `047_blue_questions.sql`) is a question every blue team answers
+about its own network: open from set-up, full points for every team, three different wrong tries, no cost to anyone.
+`team_answers` holds the teams whose right answer differs. `suggested-questions` offers ones the inventory can answer.
+
 ```http
 GET    /api/events/{event_id}/defense/objectives
 POST   /api/events/{event_id}/defense/objectives
@@ -654,6 +658,7 @@ GET    /api/events/{event_id}/defense/flag-servers
 GET    /api/events/{event_id}/defense/flag-alerts
 GET    /api/events/{event_id}/defense/submissions
 GET    /api/events/{event_id}/defense/sharing
+GET    /api/events/{event_id}/defense/suggested-questions
 GET    /api/events/{event_id}/defense/my-objectives/{team_id}
 POST   /api/events/{event_id}/defense/submit
 ```

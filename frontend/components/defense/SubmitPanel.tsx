@@ -16,9 +16,10 @@ function inWords(r: SubmitResult): string {
   return r.outcome === "captured" ? `${r.message} +${r.points} points (place ${r.place}).` : r.message;
 }
 
-function AnswerForm({ label, placeholder, button, running, onSend }: {
+export function AnswerForm({ label, placeholder, button, running, onSend, words = inWords }: {
   label: string; placeholder: string; button: string; running: boolean;
   onSend: (text: string) => Promise<SubmitResult>;
+  words?: (r: SubmitResult) => string;
 }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -29,7 +30,7 @@ function AnswerForm({ label, placeholder, button, running, onSend }: {
     setResult(null);
     try {
       const r = await onSend(text);
-      setResult({ good: r.outcome === "captured", text: inWords(r) });
+      setResult({ good: r.outcome === "captured", text: words(r) });
       if (r.outcome !== "wrong") setText("");
     } catch (err) {
       setResult({ good: false, text: err instanceof Error ? err.message : "Could not send it" });

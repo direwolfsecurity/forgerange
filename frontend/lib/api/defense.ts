@@ -77,6 +77,7 @@ export interface BoardTeam {
   adjustments: number;
   injects: number;
   incidents: number;
+  questions: number;
   red: number;
   red_earned: number;
   red_spared: number;
@@ -277,13 +278,19 @@ export type SubmitOutcome = "captured" | "logged" | "again" | "expired" | "own" 
 /** The white cell's view of a flag or question. */
 export interface Objective {
   id: string;
-  kind: "flag" | "fixed";
+  /** blue: a question for every blue team about its own network. */
+  kind: "flag" | "fixed" | "blue";
   question: string;
   team_id: string | null;
   team_name: string;
   box: string;
   points: number;
   answers: string[];
+  /** Blue questions: answers of the teams that have their own, by team id. */
+  team_answers: Record<string, string[]>;
+  /** Blue questions: teams with no right answer yet; they don't see it. */
+  unanswerable: string[];
+  out_of_tries: string[];
   shown: boolean;
   flag: string | null;
   flag_made_at: string | null;
@@ -331,7 +338,8 @@ export interface ObjectiveBody {
   asset_id?: string;
   vmid?: number;
   place?: "user" | "root";
-  kind: "flag" | "fixed";
+  kind: "flag" | "fixed" | "blue";
+  team_answers?: Record<string, string[]>;
   question: string;
   team_id: string | null;
   box: string;
@@ -376,7 +384,26 @@ export interface Sharing {
   stale: { question: string; box: string; owner_name: string; team: string; username: string; at: string }[];
 }
 
+/** A blue question whose right answers the inventory knows. */
+export interface SuggestedQuestion {
+  question: string;
+  team_answers: Record<string, string[]>;
+}
+
+export interface BlueQuestion {
+  id: string;
+  question: string;
+  points: number;
+  /** null = not answered yet. */
+  earned: number | null;
+  answered_by: string;
+  tries_left: number;
+}
+
 export interface MyObjectives {
+  /** Blue teams only. */
+  questions: BlueQuestion[];
+  questions_open: boolean;
   can_submit: boolean;
   tier_percents: number[];
   tier_after_percent: number;
@@ -398,6 +425,7 @@ export interface SubmitResult {
   message: string;
   points: number;
   place: number | null;
+  tries_left: number | null;
 }
 
 const base = (eventId: string) => `/api/events/${eventId}/defense`;
@@ -500,6 +528,8 @@ export const defenseApi = {
     post<ObjectiveBody, Objective>(`${base(eventId)}/objectives`, body),
   updateObjective: (eventId: string, id: string, body: Partial<Omit<ObjectiveBody, "kind" | "team_id" | "asset_id" | "vmid" | "place">>) =>
     put<typeof body, Objective>(`${base(eventId)}/objectives/${id}`, body),
+  listSuggestedQuestions: (eventId: string) =>
+    get<SuggestedQuestion[]>(`${base(eventId)}/suggested-questions`),
   deleteObjective: (eventId: string, id: string) => del<{ deleted: boolean }>(`${base(eventId)}/objectives/${id}`),
   listFlagServers: (eventId: string) => get<FlagServer[]>(`${base(eventId)}/flag-servers`),
   listFlagAlerts: (eventId: string) => get<FlagAlert[]>(`${base(eventId)}/flag-alerts`),

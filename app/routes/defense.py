@@ -18,7 +18,7 @@ from typing import Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from sqlalchemy import func
+from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 
 from app.core.policies import assert_has_capability
@@ -28,6 +28,7 @@ from app.models.defense import EventAdjustment, EventDefense, EventRoundResult
 from app.models.enums import EventPhase
 from app.models.event import Event
 from app.models.event_team import EventTeam
+from app.models.objective import EventObjective
 from app.models.school_class import ClassMember, SchoolClass
 from app.models.team import Team
 from app.models.team_member import TeamMember
@@ -197,7 +198,8 @@ def _board_team(rank: int, line: score.TeamLine, public: bool) -> BoardTeamOut:
     return BoardTeamOut(
         rank=rank, team_id=None if public else line.team_id, name=line.name, side=line.side,
         score=float(line.total), service_points=float(line.service_points), adjustments=float(line.adjustments),
-        injects=float(line.injects), incidents=float(line.incidents), red=float(line.red),
+        injects=float(line.injects), incidents=float(line.incidents),
+        questions=float(line.questions), red=float(line.red),
         red_earned=float(line.red_earned), red_spared=0 if public else float(line.red_spared),
         possible=float(line.possible), percent=round(line.percent, 1), services=services,
     )
@@ -565,14 +567,19 @@ def team_score(event_id: UUID, team_id: UUID, db: Session = Depends(get_db), use
 
 @public_router.get("/api/me/defense", response_model=list[MyDefenseOut])
 def my_defense(db: Session = Depends(get_db), user=Depends(get_current_user)):
-    """Defense events my teams are in (running, paused or ended), for the My team page."""
+    """Defense events my teams are in, for the My team page. One in set-up only
+    shows to a blue team that has questions to answer."""
     team_ids = [m.team_id for m in db.query(TeamMember).filter(TeamMember.user_id == _who(user))]
     if not team_ids:
         return []
     rows = (db.query(EventDefense, Event, EventTeam)
             .join(Event, Event.id == EventDefense.event_id)
             .join(EventTeam, EventTeam.event_id == Event.id)
-            .filter(EventTeam.team_id.in_(team_ids), EventDefense.state != "setup")
+            .filter(EventTeam.team_id.in_(team_ids), or_(
+                EventDefense.state != "setup",
+                and_(EventTeam.side == "blue", db.query(EventObjective.id).filter(
+                    EventObjective.event_id == Event.id, EventObjective.kind == "blue",
+                    EventObjective.shown.is_(True)).exists())))
             .order_by(EventDefense.started_at.desc()).limit(10).all())
     out = []
     for defense, event, link in rows:

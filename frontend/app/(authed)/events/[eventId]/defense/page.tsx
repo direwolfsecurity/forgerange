@@ -20,6 +20,7 @@ import { Label } from "@/components/ui/label";
 import { Scoreboard } from "@/components/defense/Scoreboard";
 import { NamesSettings } from "@/components/defense/NamesSettings";
 import { CaptureRules } from "@/components/defense/CaptureRules";
+import { BlueQuestionsPanel } from "@/components/defense/BlueQuestionsPanel";
 import { ObjectivesPanel } from "@/components/defense/ObjectivesPanel";
 import { SharingMap } from "@/components/defense/SharingMap";
 import { SubmissionLog } from "@/components/defense/SubmissionLog";
@@ -643,9 +644,19 @@ export default function DefenseControlPage() {
         </Panel>
       </div>
 
-      {/* 7. Red */}
+      {/* 7. Blue questions */}
+      <div id="questions" className="space-y-3">
+        <SectionHead label="7. Questions for blue" />
+        <Panel>
+          <PanelBody>
+            <BlueQuestionsPanel defense={defense} />
+          </PanelBody>
+        </Panel>
+      </div>
+
+      {/* 8. Red */}
       <div className="space-y-3">
-        <SectionHead label="7. Red team hits" />
+        <SectionHead label="8. Red team hits" />
         <Panel>
           <PanelBody>
             <RedPanel defense={defense} />
@@ -653,9 +664,9 @@ export default function DefenseControlPage() {
         </Panel>
       </div>
 
-      {/* 8. Injects */}
+      {/* 9. Injects */}
       <div className="space-y-3">
-        <SectionHead label="8. Injects" />
+        <SectionHead label="9. Injects" />
         <Panel>
           <PanelBody>
             <InjectsPanel defense={defense} />
@@ -663,9 +674,9 @@ export default function DefenseControlPage() {
         </Panel>
       </div>
 
-      {/* 9. Incident reports */}
+      {/* 10. Incident reports */}
       <div className="space-y-3">
-        <SectionHead label="9. Incident reports" />
+        <SectionHead label="10. Incident reports" />
         <Panel>
           <PanelBody>
             <IncidentsPanel defense={defense} />
@@ -673,10 +684,10 @@ export default function DefenseControlPage() {
         </Panel>
       </div>
 
-      {/* 10. Timeline */}
+      {/* 11. Timeline */}
       {defense.state !== "setup" && (
         <div className="space-y-3">
-          <SectionHead label="10. Timeline" />
+          <SectionHead label="11. Timeline" />
           <Panel>
             <PanelBody>
               <TimelinePanel eventId={defense.event_id} live={defense.state === "running"} />

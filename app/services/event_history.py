@@ -43,7 +43,7 @@ def freeze(db: Session, defense: EventDefense) -> int:
             event_id=defense.event_id, team_id=line.team_id, team_name=line.name, side=line.side,
             rank=rank, teams_in_event=len(lines), total=line.total, service_points=line.service_points,
             possible=line.possible, injects=line.injects, incidents=line.incidents, red=line.red,
-            red_earned=line.red_earned, adjustments=line.adjustments, rounds=rounds, frozen_at=now))
+            red_earned=line.red_earned, adjustments=line.adjustments, questions=line.questions, rounds=rounds, frozen_at=now))
     if first_time:
         team_ids = [line.team_id for line in lines]
         members = (db.query(TeamMember.team_id, User.id, User.username)

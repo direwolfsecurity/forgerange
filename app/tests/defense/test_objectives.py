@@ -234,6 +234,8 @@ def test_a_question_with_a_fixed_answer(game):
     assert game.result("eve", "Zeta", "apache  2.4.58", made["id"]) == ("captured", 5)
     seen = game.mine("eve", "Zeta")["objectives"][0]
     assert seen["captured"] is True and seen["earned"] == 5
+    # Reading a banner earns red its points and costs blue nothing.
+    assert (game.lines()["Zeta"].total, game.lines()["Acme"].red) == (Decimal("5"), Decimal("0"))
 
 
 def test_players_never_see_hidden_flags_or_their_own_boxes(game):
