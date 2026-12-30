@@ -641,7 +641,7 @@ team membership. Every answer is logged, right or wrong. Rules live in `app/serv
 A flag with `asset_id`, `vmid` and `place` (`user` or `root`) is written to that box by the flag helper and changes
 during the event. With `asset_id` of a registered box and no `vmid`, that box fetches it itself. Without them someone
 puts it there by hand. `box-key/reset` ends a box's own key and lets it ask for a new one for 30 minutes. `flag-alerts` lists flags that were deleted or changed
-on a box and put back.
+on a box and put back. `sharing` lists the teams whose flags line up (`app/services/sharing.py`): clues only, no points change.
 
 ```http
 GET    /api/events/{event_id}/defense/objectives
@@ -653,6 +653,7 @@ POST   /api/events/{event_id}/defense/objectives/{objective_id}/box-key/reset
 GET    /api/events/{event_id}/defense/flag-servers
 GET    /api/events/{event_id}/defense/flag-alerts
 GET    /api/events/{event_id}/defense/submissions
+GET    /api/events/{event_id}/defense/sharing
 GET    /api/events/{event_id}/defense/my-objectives/{team_id}
 POST   /api/events/{event_id}/defense/submit
 ```
