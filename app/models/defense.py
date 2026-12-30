@@ -352,6 +352,8 @@ class EventFinalTeam(Base):
     red: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     red_earned: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     adjustments: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    # Migration 047: what a blue team earned with questions about its own network.
+    questions: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False, server_default=text("0"))
     rounds: Mapped[int] = mapped_column(Integer, nullable=False)
     frozen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
 

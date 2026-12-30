@@ -146,19 +146,23 @@ def _has_it(db: Session, defense: EventDefense, match: Match, team_id, user_id) 
     return query.first() is not None
 
 
+def take_turn(db: Session, defense: EventDefense, user) -> None:
+    """One answer at a time per event, so two can't both be first, and not too
+    many a minute per player (TooFast)."""
+    db.query(EventDefense.event_id).filter(EventDefense.event_id == defense.event_id).with_for_update().one()
+    recent = (db.query(EventSubmission.id)
+              .filter(EventSubmission.event_id == defense.event_id, EventSubmission.user_id == user.id,
+                      EventSubmission.at > _now() - timedelta(minutes=1)).count())
+    if recent >= TRIES_PER_MINUTE:
+        raise TooFast()
+
+
 def submit(db: Session, defense: EventDefense, *, team, user, typed: str, question_id=None,
            address: str = "") -> EventSubmission:
     """Check, score and log one answer. The caller has checked that the user may
     answer for this team, and commits. Raises TooFast (nothing is kept then)."""
-    # One at a time per event, so two teams can't both be first.
-    db.query(EventDefense.event_id).filter(EventDefense.event_id == defense.event_id).with_for_update().one()
+    take_turn(db, defense, user)
     now = _now()
-    recent = (db.query(EventSubmission.id)
-              .filter(EventSubmission.event_id == defense.event_id, EventSubmission.user_id == user.id,
-                      EventSubmission.at > now - timedelta(minutes=1)).count())
-    if recent >= TRIES_PER_MINUTE:
-        raise TooFast()
-
     typed = typed.strip()[:TYPED_MAX]
     match = _match(db, defense.event_id, typed, question_id)
     row = EventSubmission(
@@ -193,13 +197,15 @@ def submit(db: Session, defense: EventDefense, *, team, user, typed: str, questi
 
 def _finding(db: Session, objective: EventObjective, row: EventSubmission) -> EventRedFinding:
     """A capture on the list of red hits. blue_points is the full value; the
-    tally takes it off blue only once per objective."""
+    tally takes it off blue only once per objective. A question costs blue
+    nothing: reading a banner isn't a break-in (Tim 2026-12-30)."""
     from app.models.team import Team
     owner = db.get(Team, objective.team_id) if objective.team_id else None
     return EventRedFinding(
         event_id=row.event_id, team_id=objective.team_id, team_name=owner.name if owner else "",
         happened_at=row.at, technique_name="Flag captured" if objective.kind == "flag" else "Question answered",
-        target=objective.box, source="capture", status="counted", points=row.points, blue_points=objective.points,
+        target=objective.box, source="capture", status="counted", points=row.points,
+        blue_points=objective.points if objective.kind == "flag" else Decimal("0"),
         objective_id=objective.id, red_team_id=row.team_id, red_user_id=row.user_id, key=f"capture:{row.id}",
         note=f"{row.username}: {objective.question} (place {row.place})"[:500],
     )

@@ -186,6 +186,7 @@ class TeamLine:
     adjustments: Decimal = Decimal("0")
     injects: Decimal = Decimal("0")        # scored inject answers
     incidents: Decimal = Decimal("0")      # scored incident reports
+    questions: Decimal = Decimal("0")      # blue questions about its own network
     red: Decimal = Decimal("0")            # red hits against this blue team (taken off)
     red_spared: Decimal = Decimal("0")     # red hits the per-round limit kept off this team
     red_earned: Decimal = Decimal("0")     # what this team earned by attacking (added)
@@ -205,7 +206,7 @@ class TeamLine:
             # A red team scores what it earned, plus any white-cell adjustment.
             return self.red_earned + self.adjustments
         # A blue team earns by attacking only when the event lets any team submit.
-        total = (self.service_points + self.injects + self.incidents + self.red_earned + self.adjustments
+        total = (self.service_points + self.injects + self.incidents + self.questions + self.red_earned + self.adjustments
                  - self.red)
         return max(total, Decimal("0")) if self.floor else total
 
@@ -288,6 +289,10 @@ def tally(db: Session, event_id) -> tuple[list[TeamLine], int]:
                                                     EventIncidentReport.score.isnot(None)):
         if rep.team_id in lines:
             lines[rep.team_id].incidents += rep.score
+    from app.services import blue_questions
+    for team_id, points in blue_questions.earned(db, event_id).items():
+        if team_id in lines:
+            lines[team_id].questions = points
     hits = (db.query(EventRedFinding).filter(EventRedFinding.event_id == event_id,
                                              EventRedFinding.status == "counted")
             .order_by(EventRedFinding.happened_at.asc(), EventRedFinding.created_at.asc()).all())

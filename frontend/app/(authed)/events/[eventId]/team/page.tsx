@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { BlueQuestions } from "@/components/defense/BlueQuestions";
 import { SubmitPanel } from "@/components/defense/SubmitPanel";
 import { RedTeamView } from "@/components/defense/RedTeamView";
 import { TimelinePanel } from "@/components/defense/TimelinePanel";
@@ -253,6 +254,9 @@ export default function EventTeamPage() {
                 <li>Services <span className="font-comp-mono">+{Math.round(t.service_points)}</span></li>
                 <li>Injects <span className="font-comp-mono">+{Math.round(t.injects)}</span></li>
                 <li>Incident reports <span className="font-comp-mono">+{Math.round(t.incidents)}</span></li>
+                {t.questions > 0 && (
+                  <li>Questions <span className="font-comp-mono">+{Math.round(t.questions)}</span></li>
+                )}
                 {t.red_earned > 0 && (
                   <li>Captures <span className="font-comp-mono">+{Math.round(t.red_earned)}</span></li>
                 )}
@@ -264,6 +268,10 @@ export default function EventTeamPage() {
             )}
           </PanelBody>
         </Panel>
+      )}
+
+      {teamId && score && !isRed && (
+        <BlueQuestions key={`q${teamId}${score.state}`} eventId={eventId} teamId={teamId} onScored={() => void load()} />
       )}
 
       {teamId && score && score.state !== "setup" && (

@@ -16,7 +16,8 @@ from .base import Base
 
 
 class EventObjective(Base):
-    """kind 'flag': its value is in event_objective_flags. kind 'fixed': any of `answers`."""
+    """kind 'flag': its value is in event_objective_flags. kind 'fixed': any of `answers`.
+    kind 'blue': a question for every blue team (app/services/blue_questions.py)."""
 
     __tablename__ = "event_objectives"
     __table_args__ = {"schema": "forgerange"}
@@ -36,6 +37,10 @@ class EventObjective(Base):
     box: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
     points: Mapped[Decimal] = mapped_column(Numeric(8, 2), nullable=False)
     answers: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
+    # Migration 047, kind 'blue': {team id: [answers]} where they differ per team, and
+    # when the right answers last changed (only wrong tries after it count).
+    team_answers: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    answers_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     # May players see it in their list? They can always submit a flag they found.
     shown: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
     created_by: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True))

@@ -70,6 +70,7 @@ export function Scoreboard({ board, fill = false }: { board: Board; fill?: boole
                 {team.side === "red" ? "red team" : `${Math.round(team.percent)}% of service points`}
                 {team.injects > 0 && ` · +${Math.round(team.injects)} injects`}
                 {team.incidents > 0 && ` · +${Math.round(team.incidents)} incident reports`}
+                {team.questions > 0 && ` · +${Math.round(team.questions)} questions`}
                 {team.side === "blue" && team.red_earned > 0 && ` · +${Math.round(team.red_earned)} captures`}
                 {team.red > 0 && ` · −${Math.round(team.red)} red`}
                 {team.adjustments !== 0 && ` · ${team.adjustments > 0 ? "+" : ""}${Math.round(team.adjustments)} white cell`}

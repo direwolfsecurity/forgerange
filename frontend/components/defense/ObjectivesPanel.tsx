@@ -108,7 +108,7 @@ export function ObjectivesPanel({ defense }: { defense: Defense }) {
         api.listFlagServers(eventId),
         api.listFlagAlerts(eventId),
       ]);
-      setItems(list);
+      setItems(list.filter((o) => o.kind !== "blue"));
       setServers(where);
       setAlerts(trouble);
     } catch (err) {
@@ -180,7 +180,8 @@ export function ObjectivesPanel({ defense }: { defense: Defense }) {
         ForgeRange makes each flag. On a server with the flag helper it also puts the flag on the box, changes it every
         round and within about five minutes of a capture, and puts it back if someone deletes it. When the helper
         can&apos;t, a box that ran dw-register does the same itself. Players can submit any flag
-        they find; questions appear in their list.
+        they find. Questions for red, such as &ldquo;Which version is the web app?&rdquo;, appear in the red teams&apos;
+        list, and answering one costs the blue team nothing.
       </p>
 
       {!ended && (
@@ -198,7 +199,7 @@ export function ObjectivesPanel({ defense }: { defense: Defense }) {
                 <option value="pair">A user flag and a root flag</option>
                 <option value="user">A user flag</option>
                 <option value="root">A root flag</option>
-                <option value="fixed">A question</option>
+                <option value="fixed">A question for red</option>
               </select>
             </div>
             <div className="space-y-1">
