@@ -21,6 +21,7 @@ import { Scoreboard } from "@/components/defense/Scoreboard";
 import { NamesSettings } from "@/components/defense/NamesSettings";
 import { CaptureRules } from "@/components/defense/CaptureRules";
 import { ObjectivesPanel } from "@/components/defense/ObjectivesPanel";
+import { SharingMap } from "@/components/defense/SharingMap";
 import { SubmissionLog } from "@/components/defense/SubmissionLog";
 import { RedPanel } from "@/components/defense/RedPanel";
 import { SidesPanel } from "@/components/defense/SidesPanel";
@@ -636,6 +637,7 @@ export default function DefenseControlPage() {
               void loadBoard();
             }} />
             <ObjectivesPanel defense={defense} />
+            <SharingMap eventId={defense.event_id} live={defense.state === "running"} />
             <SubmissionLog eventId={defense.event_id} live={defense.state === "running"} />
           </PanelBody>
         </Panel>

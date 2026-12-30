@@ -114,6 +114,42 @@ class SubmissionOut(BaseModel):
     points: float
 
 
+class SharingClueOut(BaseModel):
+    """One flag two teams typed. The first team may have passed it on, or both read it."""
+    question: str
+    box: str
+    owner_name: str = ""
+    first_team: str
+    first_user: str
+    first_at: datetime
+    later_team: str
+    later_user: str
+    later_at: datetime
+    old_flag: bool                      # it had already been replaced when the later team typed it
+    same_address: bool
+
+
+class SharingPairOut(BaseModel):
+    teams: list[str]
+    clues: list[SharingClueOut]
+
+
+class StaleFlagOut(BaseModel):
+    """An expired flag that no other team had typed before."""
+    question: str
+    box: str
+    owner_name: str = ""
+    team: str
+    username: str
+    at: datetime
+
+
+class SharingOut(BaseModel):
+    close_minutes: int
+    pairs: list[SharingPairOut]
+    stale: list[StaleFlagOut]
+
+
 class PlayerObjectiveOut(BaseModel):
     """What a player sees: shown objectives, and any their team has captured."""
     id: UUID

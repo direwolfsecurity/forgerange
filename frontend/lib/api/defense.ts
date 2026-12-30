@@ -356,6 +356,26 @@ export interface Submission {
   points: number;
 }
 
+export interface SharingClue {
+  question: string;
+  box: string;
+  owner_name: string;
+  first_team: string;
+  first_user: string;
+  first_at: string;
+  later_team: string;
+  later_user: string;
+  later_at: string;
+  old_flag: boolean;
+  same_address: boolean;
+}
+
+export interface Sharing {
+  close_minutes: number;
+  pairs: { teams: string[]; clues: SharingClue[] }[];
+  stale: { question: string; box: string; owner_name: string; team: string; username: string; at: string }[];
+}
+
 export interface MyObjectives {
   can_submit: boolean;
   tier_percents: number[];
@@ -487,6 +507,7 @@ export const defenseApi = {
     post<Record<string, never>, Objective>(`${base(eventId)}/objectives/${id}/new-flag`, {}),
   resetBoxKey: (eventId: string, id: string) =>
     post<Record<string, never>, Objective>(`${base(eventId)}/objectives/${id}/box-key/reset`, {}),
+  getSharing: (eventId: string) => get<Sharing>(`${base(eventId)}/sharing`),
   listSubmissions: (eventId: string) => get<Submission[]>(`${base(eventId)}/submissions`),
   getMyObjectives: (eventId: string, teamId: string) =>
     get<MyObjectives>(`${base(eventId)}/my-objectives/${teamId}`),

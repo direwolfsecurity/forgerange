@@ -9,7 +9,6 @@ from decimal import Decimal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.security import get_current_user
@@ -24,9 +23,9 @@ from app.routes.defense import _defense, _event_or_404, _manage
 from app.routes.defense_play import _member_of, _team_names, _who
 from app.schemas.objective import (
     FlagAlertOut, FlagBox, FlagServer, MyObjectivesOut, ObjectiveIn, ObjectiveOut, ObjectiveUpdate, PlayerObjectiveOut,
-    SubmissionOut, SubmitIn, SubmitOut,
+    SharingClueOut, SharingOut, SharingPairOut, StaleFlagOut, SubmissionOut, SubmitIn, SubmitOut,
 )
-from app.services import box_flags, flag_files, objectives as svc
+from app.services import box_flags, flag_files, objectives as svc, sharing
 from app.services.lockdown.target import RANGE_POOL
 from app.services.operations.admin_log import log_admin
 
@@ -295,18 +294,35 @@ def list_submissions(event_id: UUID, db: Session = Depends(get_db), user=Depends
             .outerjoin(EventObjectiveFlag, EventObjectiveFlag.id == EventSubmission.flag_id)
             .filter(EventSubmission.event_id == event.id)
             .order_by(EventSubmission.at.desc()).limit(LOG_MAX))
-    made: dict = {}         # objective -> when each of its flags became the current one
-    since = func.coalesce(EventObjectiveFlag.placed_at, EventObjectiveFlag.made_at)
-    for objective_id, at in (db.query(EventObjectiveFlag.objective_id, since)
-                             .join(EventObjective, EventObjective.id == EventObjectiveFlag.objective_id)
-                             .filter(EventObjective.event_id == event.id, EventObjectiveFlag.waiting.is_(False))):
-        made.setdefault(objective_id, []).append(at)
+    starts = sharing.flag_starts(db, event.id)
     return [SubmissionOut(
         id=s.id, at=s.at, team_name=s.team_name, username=s.username, address=s.address, typed=s.typed,
         outcome=s.outcome, question=o.question if o else "", box=o.box if o else "",
         owner_name=names.get(o.team_id, "") if o else "",
-        old_flag=bool(f and not f.waiting and any((f.placed_at or f.made_at) < at <= s.at for at in made[f.objective_id])),
+        old_flag=sharing.was_old(f, s.at, starts),
         place=s.place, points=float(s.points)) for s, o, f in rows]
+
+
+@router.get("/sharing", response_model=SharingOut)
+def sharing_map(event_id: UUID, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """White cell: which teams' flags line up. Clues, not proof; no points change."""
+    event = _event_or_404(db, event_id)
+    _manage(user, event)
+    names = _team_names(db, event.id)
+    objectives = {o.id: o for o in db.query(EventObjective).filter(EventObjective.event_id == event.id)}
+
+    def what(typed: sharing.Typed) -> dict:
+        o = objectives[typed.objective]
+        return {"question": o.question, "box": o.box, "owner_name": names.get(o.team_id, "")}
+
+    pairs, alone = sharing.for_event(db, event.id)
+    return SharingOut(
+        close_minutes=int(sharing.CLOSE.total_seconds() // 60),
+        pairs=[SharingPairOut(teams=list(p.teams), clues=[SharingClueOut(
+            **what(c.later), first_team=c.first.team, first_user=c.first.username, first_at=c.first.at,
+            later_team=c.later.team, later_user=c.later.username, later_at=c.later.at,
+            old_flag=c.later.old, same_address=c.same_address) for c in p.clues]) for p in pairs],
+        stale=[StaleFlagOut(**what(t), team=t.team, username=t.username, at=t.at) for t in alone])
 
 
 # ------------------------------------------------------------ players
