@@ -98,6 +98,15 @@ def _defense(db: Session, event: Event, create: bool = False) -> EventDefense:
     return row
 
 
+def _defense_to_read(db: Session, event: Event, manager: bool) -> EventDefense:
+    """For pages the white cell opens before anything is saved: a blank one, not
+    stored. Everyone else gets a 404 until the event has defense scoring."""
+    if manager and db.get(EventDefense, event.id) is None:
+        return EventDefense(event_id=event.id, weights={}, round_minutes=15, board_visible=True, state="setup",
+                            last_round=0)
+    return _defense(db, event)
+
+
 def _checker_fail(err: checker_feed.CheckerError):
     raise HTTPException(status_code=err.status if err.status in (409, 422, 429) else 502, detail=str(err))
 
@@ -222,14 +231,7 @@ def get_defense(event_id: UUID, db: Session = Depends(get_db), user=Depends(get_
     event = _event_or_404(db, event_id)
     assert_can_read_event(user=user, org_id=event.org_id)
     manager = _can_manage(user, event)
-    row = db.get(EventDefense, event.id)
-    if row is None:
-        if not manager:
-            raise HTTPException(status_code=404, detail="This event has no defense scoring yet.")
-        row = EventDefense(event_id=event.id, weights={}, round_minutes=15, board_visible=True, state="setup",
-                           last_round=0)
-        return _out(db, event, row, manager)   # not saved until the first change
-    return _out(db, event, row, manager)
+    return _out(db, event, _defense_to_read(db, event, manager), manager)
 
 
 @router.put("", response_model=DefenseOut)

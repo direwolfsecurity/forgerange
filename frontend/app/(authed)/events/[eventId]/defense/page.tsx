@@ -107,6 +107,14 @@ export default function DefenseControlPage() {
     return () => clearInterval(timer);
   }, [loadBoard]);
 
+  // The event page links to a section (#setup, #run, #flags), which exists only once this has loaded.
+  const loaded = defense !== null;
+  useEffect(() => {
+    if (loaded && window.location.hash) {
+      document.getElementById(window.location.hash.slice(1))?.scrollIntoView();
+    }
+  }, [loaded]);
+
   async function act(name: string, run: () => Promise<Defense | void>) {
     setBusy(name);
     setError(null);
@@ -235,7 +243,7 @@ export default function DefenseControlPage() {
       )}
 
       {/* 1. Setup */}
-      <div className="space-y-3">
+      <div id="setup" className="space-y-3">
         <SectionHead label="1. Setup" />
         <Panel>
           <PanelBody className="space-y-4">
@@ -320,7 +328,7 @@ export default function DefenseControlPage() {
       </div>
 
       {/* 2. Clock */}
-      <div className="space-y-3">
+      <div id="run" className="space-y-3">
         <SectionHead label="2. Run it" />
         <Panel>
           <PanelBody className="space-y-4">
@@ -619,7 +627,7 @@ export default function DefenseControlPage() {
       </div>
 
       {/* 6. Flags and questions */}
-      <div className="space-y-3">
+      <div id="flags" className="space-y-3">
         <SectionHead label="6. Flags and questions" />
         <Panel>
           <PanelBody className="space-y-6">

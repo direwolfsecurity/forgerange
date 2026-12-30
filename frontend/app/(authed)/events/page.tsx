@@ -14,7 +14,7 @@ import {
   PanelBody,
   SectionHead,
   StatusPill,
-  ActRail,
+  PhaseStepper,
 } from "@/components/competition";
 import { Button } from "@/components/ui/button";
 import {
@@ -163,7 +163,7 @@ export default function EventsListPage() {
                   </div>
                 </PanelHeader>
                 <PanelBody>
-                  <ActRail phase={event.phase} />
+                  <PhaseStepper phase={event.phase} />
                 </PanelBody>
               </Panel>
             </Link>
