@@ -24,7 +24,7 @@ import time
 import urllib.error
 import urllib.request
 
-VERSION = 1
+VERSION = 2
 CONFIG = "/etc/dw-flag-helper.json"         # {"url": "https://...", "token": "..."}, readable by root only
 WAIT = 30                                   # seconds between passes, unless ForgeRange says otherwise
 BOX_TIMEOUT = 30
@@ -36,7 +36,8 @@ MODES = ("600", "644")
 # Runs inside the box as root. The flags come in on stdin and not as arguments,
 # so nobody on the box can read them from the process list. Each one is written
 # next to its place and moved over it: a link there is replaced, not followed.
-# Answers one line for each: ID [found before] [there now] [rights before]
+# Answers "box MACHINE-ID NAME", the way dw-register tells which box it is, then
+# one line for each flag: ID [found before] [there now] [rights before]
 IN_BOX = r"""
 PATH=/usr/sbin:/usr/bin:/sbin:/bin; export PATH; umask 077
 show() {
@@ -45,6 +46,7 @@ show() {
   elif [ ! -f "$1" ]; then echo other
   else head -c 100 "$1" 2>/dev/null | tr -cd 'A-Za-z0-9{}'; fi
 }
+echo "box $(head -n 1 /etc/machine-id | tr -cd 'A-Za-z0-9') $(tr -cd 'A-Za-z0-9._-' < /proc/sys/kernel/hostname)"
 while read -r id mode path flag; do
   dir=${path%/*}
   found=$(show "$path"); rights=$(stat -c '%a:%u' "$path" 2>/dev/null)
@@ -59,6 +61,7 @@ while read -r id mode path flag; do
   echo "$id [$found] [$(show "$path")] [$rights]"
 done 2>/dev/null
 """
+WHICH = re.compile(r"^box (\S+) ([^.\s]+)", re.M)
 ANSWER = re.compile(r"^(\S+) \[([^\[\]]*)\] \[([^\[\]]*)\] \[([^\[\]]*)\]$")
 
 
@@ -129,6 +132,8 @@ def on_box(guest: dict | None, flags: list[dict]) -> list[dict]:
     except BoxProblem as problem:
         return all_of_them(problem.kind, problem.detail)
     seen = {m[1]: m for m in map(ANSWER.match, output.splitlines()) if m}
+    which = WHICH.search(output)
+    box = {"machine_id": which[1][:64], "hostname": which[2][:63]} if which else {}
     reports = []
     for f in flags:
         answer = seen.get(f["id"])
@@ -137,7 +142,7 @@ def on_box(guest: dict | None, flags: list[dict]) -> list[dict]:
                             "detail": "no answer for this flag"})
             continue
         reports.append({"id": f["id"], "flag_id": f["flag_id"], "problem": "", "found": answer[2],
-                        "written": answer[3] == f["value"], "rights_changed": answer[4] != f"{f['mode']}:0"})
+                        "written": answer[3] == f["value"], "rights_changed": answer[4] != f"{f['mode']}:0", **box})
     return reports
 
 

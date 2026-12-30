@@ -23,8 +23,9 @@ class ObjectiveIn(BaseModel):
     points: float = Field(ge=0, le=1000)
     answers: list[Answer] = Field(default_factory=list, max_length=20)    # fixed only
     shown: bool = False
-    # Flags only: the box the team's flag helper writes it to. All three, or none (put there by hand).
-    asset_id: Optional[UUID] = None     # the Proxmox server
+    # Flags only: the box it goes to. A VM or container has all three. A registered box that
+    # fetches its own flags has no vmid. None of them = put there by hand.
+    asset_id: Optional[UUID] = None     # the Proxmox server, or the registered box
     vmid: Optional[int] = None
     place: Optional[Literal["user", "root"]] = None
 
@@ -53,31 +54,36 @@ class ObjectiveOut(BaseModel):
     flag: Optional[str] = None                      # the current one
     flag_made_at: Optional[datetime] = None
     captured_by: list[str] = Field(default_factory=list)    # team names, in order
-    # Where the flag helper writes it; None = by hand.
+    # Where it goes on the box; None = by hand.
     path: Optional[str] = None
     server_name: str = ""
     vmid: Optional[int] = None
-    # by_hand, new (nothing found yet), ok, off, gone, no_agent, failed, or silent (the helper is)
+    # by_hand, new (nothing found yet), ok, off, gone, no_agent, failed, or silent (the helper is, or the box itself)
     box_state: str = "by_hand"
     box_detail: str = ""
     box_checked_at: Optional[datetime] = None
     next_flag_waiting: bool = False
+    # helper or box (it fetched the flag itself); None = not on the box yet, or by hand
+    box_via: Optional[Literal["helper", "box"]] = None
+    helper_state: str = ""              # why the helper didn't write it, when box_via is box
+    own_key: bool = False               # the box has (had) a key to fetch its flags with
 
 
 class FlagBox(BaseModel):
-    vmid: int
+    vmid: Optional[int] = None          # None: a registered box
     name: str
-    kind: str                           # lxc or qemu
+    kind: str                           # lxc or qemu; a registered box: pi, vm, container or other
     running: bool
     hidden: bool                        # in the pool students can't see
 
 
 class FlagServer(BaseModel):
-    """A Proxmox server flags can go to, with its boxes as its helper last saw them."""
+    """A Proxmox server flags can go to, with its boxes as its helper last saw them.
+    helper 'box': a registered box that fetches its own flags."""
     asset_id: UUID
     name: str
     team_id: Optional[UUID] = None
-    helper: Literal["none", "silent", "old", "ok"]
+    helper: Literal["none", "silent", "old", "ok", "box"]
     boxes: list[FlagBox] = Field(default_factory=list)
 
 

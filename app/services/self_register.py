@@ -17,8 +17,9 @@
 #   - saves the services it runs, for the service checker,
 #   - answers with the team's marker, which range packages plant.
 #
-# Nothing secret goes back to the box and nothing is kept there: to update
-# the record, run dw-register again.
+# Nothing secret goes back to the box here. A team's box then asks for a key of
+# its own over HTTPS (app/services/box_flags.py). To update the record, run
+# dw-register again.
 
 from __future__ import annotations
 
@@ -191,7 +192,7 @@ def _addresses(box) -> list[dict]:
     return out
 
 
-def _box_ref(box) -> str:
+def box_ref(box) -> str:
     """Which box this is, the same every time it registers: a hash of its
     machine-id and host name (a cloned VM keeps the machine-id but gets a new
     name)."""
@@ -227,7 +228,7 @@ def register_box(db: Session, side: str, team: Optional[Team], box, source_ip: O
 
     how = "a code" if getattr(box, "code", "") else "its address"
     notes = f"Registered by dw-register from {source_ip or 'unknown'} (team by {how})"
-    ref = _box_ref(box)
+    ref = box_ref(box)
     # Found only by its own registration, never by name or address: a box
     # must not be able to take over a device someone else added.
     asset = (

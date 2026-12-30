@@ -288,6 +288,12 @@ Flag helper (`app/routes/flag_helper.py`, rules in `app/services/flag_files.py`,
 * POST `/api/flag-helper/work` — the helper asks what to write, every 30 seconds, and sends the names of its boxes. `Authorization: Bearer` with the helper's own key; only its hash is stored
 * POST `/api/flag-helper/report` — what the helper found and wrote on one box. Same key
 
+The backup way (`app/services/box_flags.py`, migration `046_box_flags.sql`): a box that ran `dw-register` fetches its own flags when the helper can't write them, or when it isn't on Proxmox. The program on the box is `dw-flags` in the range package `direwolf-register`. HTTPS only.
+
+* POST `/api/box-key` — `dw-register` asks for the box's own key. Body `{"machine_id", "hostname"}`, plus the old key as `Authorization: Bearer` if there is one. While the box holds flags in an event it needs the old key, or a reset by the white cell. Only the key's hash is stored
+* POST `/api/box-flags/work` — which flags this box has to look after itself right now, usually none. `Authorization: Bearer` with the box's key
+* POST `/api/box-flags/report` — what the box found and wrote. Same key
+
 One login (`app/routes/proxmox_signin.py`, migration `042_proxmox_signin.sql`). ForgeRange is a separate OpenID Connect provider for each server, with its own secret and signing key. Players on the server's team get in, and staff through Open as instructor; no password is passed on.
 
 * GET `/api/staff-servers` — the range's own servers for one login: practice, infrastructure (grey) and red Proxmox servers that belong to no team, and the backup server (`id` `backup`). Platform admin only, like the two below
@@ -633,7 +639,8 @@ Anchor awards represent **facts**, not scores.
 Flags and questions players answer during a defense event. White cell routes need `event:manage`; player routes need
 team membership. Every answer is logged, right or wrong. Rules live in `app/services/objectives.py`.
 A flag with `asset_id`, `vmid` and `place` (`user` or `root`) is written to that box by the flag helper and changes
-during the event; without them someone puts it there by hand. `flag-alerts` lists flags that were deleted or changed
+during the event. With `asset_id` of a registered box and no `vmid`, that box fetches it itself. Without them someone
+puts it there by hand. `box-key/reset` ends a box's own key and lets it ask for a new one for 30 minutes. `flag-alerts` lists flags that were deleted or changed
 on a box and put back.
 
 ```http
@@ -642,6 +649,7 @@ POST   /api/events/{event_id}/defense/objectives
 PUT    /api/events/{event_id}/defense/objectives/{objective_id}
 DELETE /api/events/{event_id}/defense/objectives/{objective_id}
 POST   /api/events/{event_id}/defense/objectives/{objective_id}/new-flag
+POST   /api/events/{event_id}/defense/objectives/{objective_id}/box-key/reset
 GET    /api/events/{event_id}/defense/flag-servers
 GET    /api/events/{event_id}/defense/flag-alerts
 GET    /api/events/{event_id}/defense/submissions

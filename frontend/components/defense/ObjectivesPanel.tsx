@@ -2,7 +2,8 @@
 
 // White cell: the event's flags and questions. ForgeRange makes each flag. On a
 // box of a Proxmox server with the flag helper it also puts it there, changes it
-// and puts it back; on any other box someone does that by hand.
+// and puts it back. A box that ran dw-register does that itself when the helper
+// can't. On any other box someone does it by hand.
 
 import { useCallback, useEffect, useState } from "react";
 
@@ -31,6 +32,15 @@ const STATE: Record<Objective["box_state"], string> = {
   silent: "The server's flag helper isn't answering",
 };
 
+// For a registered box, which has no helper.
+const ITSELF: Partial<typeof STATE> = {
+  new: "Waiting for the box to call, up to two minutes",
+  gone: "The box is no longer in the inventory",
+  silent: "The box has stopped calling",
+};
+
+const KINDS: Record<string, string> = { lxc: "container", qemu: "VM", vm: "VM", container: "container", pi: "Pi" };
+
 const TROUBLE: Record<FlagAlert["kind"], string> = {
   deleted: "was deleted",
   changed: "was changed",
@@ -42,9 +52,15 @@ const clock = (at: string) => new Date(at).toLocaleTimeString([], { hour: "2-dig
 
 function BoxState({ objective: o }: { objective: Objective }) {
   const bad = !["by_hand", "new", "ok"].includes(o.box_state);
+  const itself = o.path !== null && o.vmid === null;
   return (
     <div className="text-xs">
-      <div className={bad ? "text-destructive" : ""}>{STATE[o.box_state]}</div>
+      <div className={bad ? "text-destructive" : ""}>{(itself && ITSELF[o.box_state]) || STATE[o.box_state]}</div>
+      {o.box_via === "box" && (
+        <div className="text-comp-text-dim">
+          The box says so itself{o.helper_state && `. ${STATE[o.helper_state]}`}
+        </div>
+      )}
       {o.path && <div className="font-comp-mono text-comp-text-dim">{o.path}</div>}
       {o.box_state === "failed" && o.box_detail && <div className="break-words text-comp-text-dim">{o.box_detail}</div>}
       {bad && o.next_flag_waiting && <div className="text-comp-text-dim">The flag shown here still counts.</div>}
@@ -95,11 +111,12 @@ export function ObjectivesPanel({ defense }: { defense: Defense }) {
   }, [load]);
 
   const theirs = servers.filter((s) => s.team_id === (team === NOBODY ? null : team));
-  const choices = theirs.flatMap((s) => s.boxes.map((b) => ({ ...b, server: s, key: `${s.asset_id} ${b.vmid}` })));
+  const choices = theirs.flatMap((s) => s.boxes.map((b) => ({ ...b, server: s, key: `${s.asset_id} ${b.vmid ?? ""}` })));
+  const proxmox = theirs.filter((s) => s.helper !== "box");
   const onServer = what !== "fixed" && choices.length > 0;
   const chosen = onServer ? choices.find((c) => c.key === target) : undefined;
   const byHand = !onServer || target === BY_HAND;
-  const noHelper = items !== null && what !== "fixed" && team !== "" && team !== NOBODY && choices.length === 0;
+  const noHelper = items !== null && what !== "fixed" && team !== "" && team !== NOBODY && !choices.some((c) => c.vmid !== null);
 
   async function run(work: () => Promise<unknown>) {
     setBusy(true);
@@ -126,7 +143,7 @@ export function ObjectivesPanel({ defense }: { defense: Defense }) {
     const levels = what === "pair" ? (["user", "root"] as const) : [what];
     return levels.map((level) => ({
       ...common, kind: "flag", question: level === "root" ? "Root flag" : "User flag", shown: false, answers: [],
-      ...(chosen ? { asset_id: chosen.server.asset_id, vmid: chosen.vmid, place: level } : {}),
+      ...(chosen ? { asset_id: chosen.server.asset_id, vmid: chosen.vmid ?? undefined, place: level } : {}),
       points: what === "pair" || points.trim() === "" ? POINTS[level] : Number(points),
     }));
   }
@@ -149,7 +166,8 @@ export function ObjectivesPanel({ defense }: { defense: Defense }) {
     <div className="space-y-4">
       <p className="text-sm text-comp-text-dim">
         ForgeRange makes each flag. On a server with the flag helper it also puts the flag on the box, changes it every
-        round and within five minutes of a capture, and puts it back if someone deletes it. Players can submit any flag
+        round and within about five minutes of a capture, and puts it back if someone deletes it. When the helper
+        can&apos;t, a box that ran dw-register does the same itself. Players can submit any flag
         they find; questions appear in their list.
       </p>
 
@@ -191,9 +209,9 @@ export function ObjectivesPanel({ defense }: { defense: Defense }) {
                   <option value="">Choose…</option>
                   {choices.map((c) => (
                     <option key={c.key} value={c.key}>
-                      {c.name} ({c.kind === "lxc" ? "container" : "VM"} {c.vmid}
-                      {theirs.length > 1 && ` on ${c.server.name}`}
-                      {!c.running && ", off"}
+                      {c.name} ({KINDS[c.kind] ?? "server"} {c.vmid ?? "that fetches its own flags"}
+                      {c.vmid !== null && proxmox.length > 1 && ` on ${c.server.name}`}
+                      {!c.running && (c.vmid !== null ? ", off" : ", not calling now")}
                       {c.hidden && ", hidden from students"})
                     </option>
                   ))}
@@ -215,9 +233,9 @@ export function ObjectivesPanel({ defense }: { defense: Defense }) {
           </div>
           {noHelper && (
             <p className="text-xs text-comp-text-dim">
-              {theirs.some((s) => s.helper !== "none")
+              {proxmox.some((s) => s.helper !== "none")
                 ? "This team's flag helper sees no VMs or containers yet."
-                : "This team's Proxmox server has no flag helper, so you put the flag on the box yourself. Only root should be able to read a root flag. A platform admin can install the helper under Admin > Proxmox."}
+                : "This team's Proxmox server has no flag helper, so only boxes that ran dw-register get their flags by themselves. On any other box you put the flag there, and only root should be able to read a root flag. A platform admin can install the helper under Admin > Proxmox."}
             </p>
           )}
           {what === "fixed" && (
@@ -286,7 +304,7 @@ export function ObjectivesPanel({ defense }: { defense: Defense }) {
                   <td className="py-2 pr-4">
                     {o.captured_by.length > 0 ? o.captured_by.join(", ") : <span className="text-comp-text-faint">no one yet</span>}
                   </td>
-                  <td className="py-1 text-right whitespace-nowrap">
+                  <td className="py-1 text-right">
                     {o.kind === "flag" && !ended && (
                       <Button size="sm" variant="ghost" disabled={busy}
                               title={o.path ? "Change it now. The old one stays good for one more round." : "Replace it. The old one stays good for one more round."}
@@ -299,6 +317,13 @@ export function ObjectivesPanel({ defense }: { defense: Defense }) {
                               title={o.shown ? "Players see this in their list" : "Players don't see this in their list"}
                               onClick={() => void run(() => api.updateObjective(eventId, o.id, { shown: !o.shown }))}>
                         {o.shown ? "Hide" : "Show to players"}
+                      </Button>
+                    )}
+                    {o.own_key && !ended && (o.box_via !== "helper") && (
+                      <Button size="sm" variant="ghost" disabled={busy}
+                              title="Its key stops working now. Then run dw-register on the box within 30 minutes."
+                              onClick={() => void run(() => api.resetBoxKey(eventId, o.id))}>
+                        Reset box key
                       </Button>
                     )}
                     {o.captured_by.length === 0 && !ended && (

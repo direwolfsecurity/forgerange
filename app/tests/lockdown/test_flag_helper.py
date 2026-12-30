@@ -58,7 +58,7 @@ def test_installs_it_tries_it_and_starts_it(client, db, server, shell):  # noqa:
     assert config["token"] not in db.get(FlagHelper, server.id).token_hash
     assert "--once" in shell.ran[1] and "restart dw-flag-helper" in shell.ran[2] and shell.closed
     assert state(client, server) == "silent"            # until its first call
-    call = client.post("/api/flag-helper/work", json={"version": 1, "guests": []},
+    call = client.post("/api/flag-helper/work", json={"version": flag_files.HELPER_VERSION, "guests": []},
                        headers={"Authorization": "Bearer " + config["token"]})
     assert call.json() == {"wait": flag_files.WAIT_S, "flags": []}
     assert state(client, server) == "ok"

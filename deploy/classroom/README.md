@@ -77,7 +77,7 @@ ip route get 192.168.105.1     # also "dev ens19"
 On the CA server (`range` repo, `assets/grey/ca/`):
 
 ```bash
-sudo bash install.sh --issue forgerange --san 10.10.35.8 --san 172.16.12.20 --days 365 --go
+sudo bash install.sh --issue forgerange --san 10.10.35.8 --san 172.16.12.20 --san register.lab --days 365 --go
 ```
 
 Copy `/root/direwolf-ca-issued/forgerange/forgerange.crt` and `forgerange.key` to the ForgeRange server (for example
@@ -286,6 +286,12 @@ without using the team's network. **Add server** installs it; on a server you al
 helper…** in its **⋯** menu (root's password, used once, never saved). It needs ForgeRange on HTTPS. VMs need the QEMU
 guest agent, and Windows VMs still get their flags by hand. If an update of ForgeRange brings a newer helper, the row
 says so: install it again.
+
+When the helper can't write (the guest agent was stopped, or the Proxmox server is unreachable), a box that ran
+`dw-register` fetches the same flags itself over HTTPS. It is also the way for boxes that aren't on Proxmox, such as
+Pis: pick them from the same list. `dw-register` gives the box a key only root can read, and running it again changes
+the key. ForgeRange's certificate must cover the name the boxes use (`register.lab`). During an event the white cell
+can reset a box's key on the Defense scoring page.
 
 **One login for the range's own servers.** On **Admin → Proxmox**, open the **⋯** menu of each
 practice, grey and red server and of the backup server, press **One login…** once, and type its root password (used once, never saved).
