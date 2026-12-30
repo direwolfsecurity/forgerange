@@ -36,7 +36,7 @@ from app.models.event_team import EventTeam
 from app.models.team_member import TeamMember
 from app.models.user import User
 from app.routes._event_guards import assert_can_read_event
-from app.routes.defense import _can_manage, _defense, _event_or_404, _manage
+from app.routes.defense import _can_manage, _defense, _defense_to_read, _event_or_404, _manage
 from app.schemas.defense import (
     AnswerIn,
     IncidentIn,
@@ -114,9 +114,10 @@ def list_red(event_id: UUID, db: Session = Depends(get_db), user=Depends(get_cur
     """The white cell: every hit. A team, after the event ends: the hits on it."""
     event = _event_or_404(db, event_id)
     assert_can_read_event(user=user, org_id=event.org_id)
-    row = _defense(db, event)
+    manager = _can_manage(user, event)
+    row = _defense_to_read(db, event, manager)
     query = db.query(EventRedFinding).filter(EventRedFinding.event_id == event.id)
-    if not _can_manage(user, event):
+    if not manager:
         if row.state != "ended":
             raise HTTPException(status_code=403, detail="Red's actions are shown to teams after the event ends.")
         query = query.filter(EventRedFinding.team_id.in_(_my_event_teams(db, event.id, user)))
@@ -186,7 +187,7 @@ def update_red(event_id: UUID, finding_id: UUID, body: RedFindingUpdate, db: Ses
 def list_sides(event_id: UUID, db: Session = Depends(get_db), user=Depends(get_current_user)):
     event = _event_or_404(db, event_id)
     assert_can_read_event(user=user, org_id=event.org_id)
-    _defense(db, event)
+    _defense_to_read(db, event, _can_manage(user, event))
     names = _team_names(db, event.id)
     rows = db.query(EventTeam).filter(EventTeam.event_id == event.id)
     return [SideOut(team_id=et.team_id, name=names.get(et.team_id, ""), side=et.side)
@@ -230,7 +231,6 @@ def list_red_agents(event_id: UUID, db: Session = Depends(get_db), user=Depends(
     """The white cell: every red token in this event."""
     event = _event_or_404(db, event_id)
     _manage(user, event)
-    _defense(db, event)
     names = _team_names(db, event.id)
     rows = db.query(EventRedAgent).filter(EventRedAgent.event_id == event.id).order_by(EventRedAgent.handle)
     return [_agent_out(db, a, names) for a in rows]
@@ -241,7 +241,7 @@ def add_red_agent(event_id: UUID, body: RedAgentIn, db: Session = Depends(get_db
                   user=Depends(get_current_user)):
     event = _event_or_404(db, event_id)
     _manage(user, event)
-    _defense(db, event)
+    _defense(db, event, create=True)
     et = (db.query(EventTeam)
           .filter(EventTeam.event_id == event.id, EventTeam.team_id == body.red_team_id).first())
     if et is None:
@@ -347,9 +347,9 @@ def list_injects(event_id: UUID, db: Session = Depends(get_db), user=Depends(get
     """The white cell: every inject with every answer. A team: released injects and its own answers."""
     event = _event_or_404(db, event_id)
     assert_can_read_event(user=user, org_id=event.org_id)
-    _defense(db, event)
-    names = _team_names(db, event.id)
     manager = _can_manage(user, event)
+    _defense_to_read(db, event, manager)
+    names = _team_names(db, event.id)
     query = db.query(EventInject).filter(EventInject.event_id == event.id)
     if not manager:
         query = query.filter(EventInject.released_at.isnot(None))
@@ -474,8 +474,8 @@ def _incident_out(r: EventIncidentReport, names: dict, defense: EventDefense, ma
 def list_incidents(event_id: UUID, db: Session = Depends(get_db), user=Depends(get_current_user)):
     event = _event_or_404(db, event_id)
     assert_can_read_event(user=user, org_id=event.org_id)
-    row = _defense(db, event)
     manager = _can_manage(user, event)
+    row = _defense_to_read(db, event, manager)
     query = db.query(EventIncidentReport).filter(EventIncidentReport.event_id == event.id)
     if not manager:
         mine = _my_event_teams(db, event.id, user)

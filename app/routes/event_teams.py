@@ -18,9 +18,11 @@ from sqlalchemy.orm import Session
 from app.db import get_db
 from app.core.security import get_current_user
 from app.routes._event_guards import assert_can_read_event, assert_can_manage_event
+from app.models.defense import EventDefense
 from app.models.event import Event
 from app.models.team import Team
 from app.models.event_team import EventTeam
+from app.models.objective import EventObjective
 from app.schemas.event_team import (
     EventTeamCreate,
     EventTeamUpdate,
@@ -157,6 +159,14 @@ def remove_event_team(
     )
     if not et:
         raise HTTPException(status_code=404, detail="Enrollment not found")
+
+    defense = db.get(EventDefense, event.id)
+    if defense is not None and defense.state != "setup":
+        raise HTTPException(status_code=409, detail="The event has started: its teams can't be removed.")
+    if db.query(EventObjective.id).filter(EventObjective.event_id == event_id,
+                                          EventObjective.team_id == team_id).first():
+        raise HTTPException(status_code=409, detail="This team still has flags or questions in the event. "
+                                                    "Remove those first, under Defense scoring.")
 
     db.delete(et)
     db.commit()

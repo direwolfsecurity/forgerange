@@ -111,14 +111,14 @@ All backend calls go through `frontend/lib/api/client.ts` (`apiFetch` + `get/pos
 
 ### Frontend design system
 
-Two themes coexist until the restart: the older admin theme (shadcn + `--fr-*` neon tokens in `globals.css`) and the competition theme (`comp-*` tokens, `frontend/components/competition/`: `Panel`, `HexBadge`, `ActRail`, `StatusPill`, `SectionHead`, `DimensionStrip`, `CompletionTimeline`), used by `/events` and `/sessions`. The competition theme is the direction; do not add new neon/`fr-*` usage.
+Two themes coexist until the restart: the older admin theme (shadcn + `--fr-*` neon tokens in `globals.css`) and the competition theme (`comp-*` tokens, `frontend/components/competition/`: `Panel`, `HexBadge`, `PhaseStepper`, `StatusPill`, `SectionHead`, `CompletionTimeline`), used by `/events` and `/sessions`. The competition theme is the direction; do not add new neon/`fr-*` usage.
 
 Locked design rules (2026-11-16). Where `docs/design/event_surface.html` disagrees, the mockup is wrong:
 
 - **Green means territory held, nothing else.** Not success, done, running, connected, or awarded.
 - **The hex shape is for teams and territory only.** Not buttons, avatars, tabs, or decoration.
 - **Team colours are never green, chartreuse, or amber** (amber is the signal colour).
-- **`ActRail` is the five narrative acts** of an incident. It needs a backend model that does not exist yet — a known gap; do not build it against event phases. **Event lifecycle phases get a plain stepper**, a separate component.
+- **The five narrative acts of an incident have no component.** They need a backend model that does not exist yet; do not build them against event phases. **Event phases use `PhaseStepper`** (Set up, Live, Debrief), moved only by the defense clock.
 
 Existing code still breaks these in places (listed in the audit); fix on contact or in the restart, do not copy.
 

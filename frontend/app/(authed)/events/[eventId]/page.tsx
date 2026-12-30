@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 
@@ -9,14 +9,15 @@ import { useAppShell } from "@/components/shell/AppShellContext";
 import type { Event } from "@/lib/api/events";
 import type { EventTeam } from "@/lib/api/eventTeams";
 import type { Team } from "@/lib/types";
+import type { Defense, TeamSide } from "@/lib/api/defense";
+import { EventNextStep } from "@/components/defense/EventNextStep";
 import {
   Panel,
   PanelBody,
   SectionHead,
   StatusPill,
-  ActRail,
+  PhaseStepper,
   HexBadge,
-  DimensionStrip,
 } from "@/components/competition";
 import { Button } from "@/components/ui/button";
 import {
@@ -83,23 +84,44 @@ export default function EventDetailPage() {
     void load();
   }, [eventId]);
 
-  // The backend says whether this person runs the defense scoring here.
-  const [defenseManage, setDefenseManage] = useState(false);
-  useEffect(() => {
+  // The backend says whether this person runs the defense scoring here. Null for everyone else.
+  const [defense, setDefense] = useState<Defense | null>(null);
+  const [sides, setSides] = useState<TeamSide[]>([]);
+  const [flags, setFlags] = useState(0);
+  const [teamBusy, setTeamBusy] = useState(false);
+  const [teamError, setTeamError] = useState<string | null>(null);
+
+  const loadDefense = useCallback(async () => {
     if (!eventId) return;
-    let stop = false;
-    api
-      .getDefense(eventId)
-      .then((d) => {
-        if (!stop) setDefenseManage(d.can_manage);
-      })
-      .catch(() => {
-        if (!stop) setDefenseManage(false);
-      });
-    return () => {
-      stop = true;
-    };
+    try {
+      const d = await api.getDefense(eventId);
+      if (!d.can_manage) return;
+      const [s, objectives] = await Promise.all([api.listSides(eventId), api.listObjectives(eventId)]);
+      setSides(s);
+      setFlags(objectives.length);
+      setDefense(d);
+    } catch {
+      setDefense(null); // players: no defense scoring here yet
+    }
   }, [eventId]);
+
+  useEffect(() => {
+    void loadDefense();
+  }, [loadDefense]);
+
+  async function changeTeam(run: () => Promise<unknown>) {
+    setTeamBusy(true);
+    setTeamError(null);
+    try {
+      await run();
+      if (eventId) setEventTeams((await api.listEventTeams(eventId)) ?? []);
+      await loadDefense();
+    } catch (err) {
+      setTeamError(err instanceof Error ? err.message : "That did not work");
+    } finally {
+      setTeamBusy(false);
+    }
+  }
 
   const canManage = canManageEvent(event, me.org_id, capabilities);
 
@@ -121,7 +143,7 @@ export default function EventDetailPage() {
       await api.enrollTeam(eventId, { team_id: selectedTeamId });
       setEnrollOpen(false);
       setSelectedTeamId("");
-      await load();
+      await Promise.all([load(), loadDefense()]);
     } catch (err) {
       setEnrollError(
         err instanceof Error ? err.message : "Failed to enroll team"
@@ -179,7 +201,7 @@ export default function EventDetailPage() {
           >
             Scoreboard
           </Link>
-          {defenseManage && (
+          {defense && (
             <Link
               href={`/events/${event.id}/defense`}
               className="font-comp-mono text-xs uppercase tracking-wide text-comp-text-dim hover:text-comp-text border border-comp-line rounded px-2 py-1"
@@ -192,9 +214,11 @@ export default function EventDetailPage() {
 
       <Panel>
         <PanelBody>
-          <ActRail phase={event.phase} />
+          <PhaseStepper phase={event.phase} />
         </PanelBody>
       </Panel>
+
+      {defense && <EventNextStep defense={defense} sides={sides} flags={flags} />}
 
       <div className="space-y-3">
         <div className="flex items-center justify-between">
@@ -215,6 +239,11 @@ export default function EventDetailPage() {
             </Button>
           )}
         </div>
+        {teamError && (
+          <p role="alert" className="font-comp-body text-sm text-destructive">
+            {teamError}
+          </p>
+        )}
         <Panel>
           <PanelBody>
             {eventTeams.length === 0 ? (
@@ -225,6 +254,8 @@ export default function EventDetailPage() {
               <div className="flex flex-wrap gap-3">
                 {eventTeams.map((et) => {
                   const team = teamsById[et.team_id];
+                  const name = team?.name ?? et.team_id.slice(0, 8);
+                  const side = sides.find((s) => s.team_id === et.team_id)?.side;
                   return (
                     <div
                       key={et.id}
@@ -236,22 +267,43 @@ export default function EventDetailPage() {
                         color={team?.color}
                       />
                       <span className="font-comp-mono text-[11px] text-comp-text-dim">
-                        {team?.name ?? et.team_id.slice(0, 8)}
+                        {name}
                       </span>
+                      {defense && side && defense.state === "setup" && (
+                        <>
+                          <select
+                            aria-label={`Side of ${name}`}
+                            className="rounded border border-comp-line bg-comp-panel px-1.5 py-1 text-xs text-comp-text"
+                            value={side}
+                            disabled={teamBusy}
+                            onChange={(e) =>
+                              void changeTeam(() =>
+                                api.setSide(defense.event_id, et.team_id, e.target.value as TeamSide["side"]),
+                              )
+                            }
+                          >
+                            <option value="blue">Blue side</option>
+                            <option value="red">Red side</option>
+                          </select>
+                          <button
+                            type="button"
+                            className="text-xs text-comp-text-dim underline underline-offset-2 hover:text-comp-text"
+                            aria-label={`Remove ${name} from the event`}
+                            disabled={teamBusy}
+                            onClick={() => void changeTeam(() => api.removeEventTeam(defense.event_id, et.team_id))}
+                          >
+                            Remove
+                          </button>
+                        </>
+                      )}
+                      {defense && side && defense.state !== "setup" && (
+                        <span className="text-xs text-comp-text-dim">{side === "red" ? "Red side" : "Blue side"}</span>
+                      )}
                     </div>
                   );
                 })}
               </div>
             )}
-          </PanelBody>
-        </Panel>
-      </div>
-
-      <div className="space-y-3">
-        <SectionHead label="Dimensions" />
-        <Panel alt>
-          <PanelBody>
-            <DimensionStrip />
           </PanelBody>
         </Panel>
       </div>
