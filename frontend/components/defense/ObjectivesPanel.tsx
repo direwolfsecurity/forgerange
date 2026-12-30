@@ -39,6 +39,14 @@ const ITSELF: Partial<typeof STATE> = {
   silent: "The box has stopped calling",
 };
 
+// Why the box itself isn't filling in for the helper.
+const BACKUP: Record<NonNullable<Objective["box_key"]>, string> = {
+  unregistered: "No backup: the box hasn't run dw-register",
+  none: "No backup: the box has no flag key",
+  open: "Now run dw-register on the box, within 30 minutes",
+  yes: "The box has a key and should take over within two minutes",
+};
+
 const KINDS: Record<string, string> = { lxc: "container", qemu: "VM", vm: "VM", container: "container", pi: "Pi" };
 
 const TROUBLE: Record<FlagAlert["kind"], string> = {
@@ -60,6 +68,10 @@ function BoxState({ objective: o }: { objective: Objective }) {
         <div className="text-comp-text-dim">
           The box says so itself{o.helper_state && `. ${STATE[o.helper_state]}`}
         </div>
+      )}
+      {o.box_key === "open" && <div className="text-comp-signal">{BACKUP.open}</div>}
+      {bad && o.vmid !== null && o.box_key !== null && o.box_key !== "open" && (
+        <div className="text-comp-text-dim">{BACKUP[o.box_key]}</div>
       )}
       {o.path && <div className="font-comp-mono text-comp-text-dim">{o.path}</div>}
       {o.box_state === "failed" && o.box_detail && <div className="break-words text-comp-text-dim">{o.box_detail}</div>}
@@ -319,11 +331,11 @@ export function ObjectivesPanel({ defense }: { defense: Defense }) {
                         {o.shown ? "Hide" : "Show to players"}
                       </Button>
                     )}
-                    {o.own_key && !ended && (o.box_via !== "helper") && (
+                    {!ended && (o.box_key === "none" || (o.box_key === "yes" && o.box_via !== "helper")) && (
                       <Button size="sm" variant="ghost" disabled={busy}
-                              title="Its key stops working now. Then run dw-register on the box within 30 minutes."
+                              title={(o.box_key === "yes" ? "Its key stops working now. " : "") + "Then run dw-register on the box within 30 minutes."}
                               onClick={() => void run(() => api.resetBoxKey(eventId, o.id))}>
-                        Reset box key
+                        {o.box_key === "yes" ? "Reset box key" : "Allow a box key"}
                       </Button>
                     )}
                     {o.captured_by.length === 0 && !ended && (

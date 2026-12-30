@@ -195,8 +195,8 @@ def _addresses(box) -> list[dict]:
 def box_ref(box) -> str:
     """Which box this is, the same every time it registers: a hash of its
     machine-id and host name (a cloned VM keeps the machine-id but gets a new
-    name)."""
-    raw = f"{box.machine_id.strip().lower()}/{box.hostname.strip().lower()}"
+    name). Only the short name: dw-register sends that, the flag helper sends all of it."""
+    raw = f"{box.machine_id.strip().lower()}/{box.hostname.strip().lower().split('.')[0]}"
     return hashlib.sha256(raw.encode()).hexdigest()[:32]
 
 

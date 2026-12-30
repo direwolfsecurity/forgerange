@@ -74,7 +74,7 @@ def _on_box(db: Session, row: EventObjective) -> dict:
     by_itself = box_flags.fresh(row)
     common = {"path": flag_files.PLACES[row.place][0], "vmid": row.vmid,
               "next_flag_waiting": flag_files.waiting_flag(db, row.id) is not None,
-              "own_key": box_flags.key_of(db, row) is not None}
+              "box_key": box_flags.key_state(db, row)}
     if row.vmid is None:
         state = ("gone" if row.asset_id is None else "new" if row.self_checked_at is None
                  else "silent" if not by_itself else "failed" if row.self_detail else "ok")
@@ -235,16 +235,16 @@ def replace_flag(event_id: UUID, objective_id: UUID, db: Session = Depends(get_d
 
 @router.post("/objectives/{objective_id}/box-key/reset", response_model=ObjectiveOut)
 def reset_box_key(event_id: UUID, objective_id: UUID, db: Session = Depends(get_db), user=Depends(get_current_user)):
-    """The box's own key stops working. For 30 minutes, dw-register on the box may get a new one."""
+    """For 30 minutes, dw-register on the box may get a key. One it has stops working now."""
     event = _event_or_404(db, event_id)
     _manage(user, event)
     _not_ended(_defense(db, event))
     row = _objective(db, event, objective_id)
-    if not box_flags.take_back(db, row):
-        raise HTTPException(status_code=409, detail="That box has no key of its own.")
+    if not box_flags.open_for_key(db, row):
+        raise HTTPException(status_code=409, detail="That box hasn't run dw-register for this team.")
     names = _team_names(db, event.id)
     log_admin(db, actor_id=_who(user), kind="defense.box_key", target=event.name,
-              detail=f"Reset the flag key: {names.get(row.team_id, 'no team')}, {row.box}")
+              detail=f"Allowed a new flag key: {names.get(row.team_id, 'no team')}, {row.box}")
     db.commit()
     return _out(db, row, names)
 

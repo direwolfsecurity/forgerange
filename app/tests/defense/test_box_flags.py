@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.models.objective import BoxKey, EventObjective, FlagHelper
+from app.models.objective import EventObjective, FlagHelper
 from app.models.range_asset import RangeAsset
 from app.services.self_register import make_code
 
@@ -91,7 +91,7 @@ def test_a_box_gets_nothing_while_the_helper_copes(server, www):  # noqa: F811
     server.visit()
     assert www.visit() == []
     now = objective(server)
-    assert (now["box_state"], now["box_via"], now["own_key"]) == ("ok", "helper", True)
+    assert (now["box_state"], now["box_via"], now["box_key"]) == ("ok", "helper", "yes")
 
 
 @pytest.mark.parametrize("trouble", ["silent", "no_agent"])
@@ -204,14 +204,14 @@ def test_a_player_without_root_can_not_get_the_boxs_key(server, www, db):  # noq
     server.game.start()
     made = server.flag()
     server.visit()
-    assert www.ask().status_code == 403                 # no key yet: not even the first
-    assert server.game.white("post", f"/objectives/{made['id']}/box-key/reset").status_code == 409
-
-    db.add(BoxKey(asset_id=asset_id_of(db, www), token_hash=None))
-    db.flush()
-    assert www.ask().status_code == 403
-    assert server.game.white("post", f"/objectives/{made['id']}/box-key/reset").status_code == 200
+    assert www.ask().status_code == 403                 # not even the first key
+    assert "Allow a box key" in www.ask().json()["detail"]
+    row, = server.game.white("get", "/objectives").json()
+    assert row["box_key"] == "none"
+    opened = server.game.white("post", f"/objectives/{made['id']}/box-key/reset")
+    assert (opened.status_code, opened.json()["box_key"]) == (200, "open")
     www.with_key()                                      # the white cell let it, once
+    assert server.game.white("get", "/objectives").json()[0]["box_key"] == "yes"
     assert www.ask().status_code == 403
     assert www.ask("wrong").status_code == 403
     assert www.ask(www.token).status_code == 200
@@ -242,3 +242,29 @@ def test_keys_and_flags_only_over_https(pi, client):
     assert client.post("/api/box-flags/work", json={}, headers={"Authorization": "Bearer " + pi.token}).status_code == 403
     assert pi.web.post("/api/box-key", json=body).status_code == 403       # never registered
     assert pi.call("work", {}, "nope").status_code == 401
+
+
+def test_a_box_that_never_registered_can_not_be_let_in(server):  # noqa: F811
+    server.game.start()
+    made = server.flag()
+    server.visit()
+    assert server.game.white("get", "/objectives").json()[0]["box_key"] == "unregistered"
+    assert server.game.white("post", f"/objectives/{made['id']}/box-key/reset").status_code == 409
+
+
+def test_a_first_key_in_the_event_lets_the_box_take_over(server, www, db):  # noqa: F811
+    """dw-register came after the flags, and then the helper stopped."""
+    server.game.start()
+    made = server.flag()
+    server.visit()
+    assert server.game.white("post", f"/objectives/{made['id']}/box-key/reset").status_code == 200
+    www.with_key()
+    helper_gone(db, server)
+    assert len(www.visit()) == 1
+    assert server.game.white("get", "/objectives").json()[0]["box_via"] == "box"
+
+
+def test_a_box_with_a_full_name_is_the_same_box():
+    from types import SimpleNamespace as Seen
+    from app.services.self_register import box_ref
+    assert box_ref(Seen(machine_id="ab12", hostname="www.acme.lab")) == box_ref(Seen(machine_id="ab12", hostname="www"))

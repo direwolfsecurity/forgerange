@@ -290,8 +290,8 @@ says so: install it again.
 When the helper can't write (the guest agent was stopped, or the Proxmox server is unreachable), a box that ran
 `dw-register` fetches the same flags itself over HTTPS. It is also the way for boxes that aren't on Proxmox, such as
 Pis: pick them from the same list. `dw-register` gives the box a key only root can read, and running it again changes
-the key. ForgeRange's certificate must cover the name the boxes use (`register.lab`). During an event the white cell
-can reset a box's key on the Defense scoring page.
+the key. ForgeRange's certificate must cover the name the boxes use (`register.lab`). Get the key before the box holds flags in
+an event. After that the white cell has to press **Allow a box key** on the Defense scoring page first.
 
 **One login for the range's own servers.** On **Admin → Proxmox**, open the **⋯** menu of each
 practice, grey and red server and of the backup server, press **One login…** once, and type its root password (used once, never saved).
